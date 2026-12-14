@@ -148,7 +148,27 @@ dcp::net::Json SwitchBoardSnapshot() {
     }
     return entries;
 }
-void RequestSwitchBoard(const char* action, std::string name = {}) {
+// PS4NX: what was last sent, so a ranking opened after a new record sends it by itself (one publish carries every
+// board). The thread that sent it leaves the value here; the menu saves it to nx.ini (setenv is not thread safe).
+std::atomic<uint64_t> switch_board_sent_pending{0};
+uint64_t SwitchBoardHash(const dcp::net::Json& entries) {
+    uint64_t h = 1469598103934665603ULL;
+    for (unsigned char c : entries.dump()) h = (h ^ c) * 1099511628211ULL;
+    return h ? h : 1;
+}
+std::string SavedBoardName() {
+    const char* name = std::getenv("DCP_LEADERBOARD_NAME");
+    return name && *name ? std::string(name) : std::string();
+}
+bool SwitchBoardChanged() {
+    try {
+        const auto entries = SwitchBoardSnapshot();
+        if (!entries.size()) return false;
+        const char* sent = std::getenv("DCP_LEADERBOARD_SENT");
+        return !sent || std::strtoull(sent, nullptr, 16) != SwitchBoardHash(entries);
+    } catch (...) { return false; }
+}
+void RequestSwitchBoard(const char* action, std::string name = {}, bool then_list = false) {
     using namespace dcp::net;
     const std::string op(action);
     // Fixed, independently deployed WSS service. No nx.ini configuration required.
@@ -165,12 +185,13 @@ void RequestSwitchBoard(const char* action, std::string name = {}) {
         d.busy = true; d.status = "서버 연결 중...";
     }
     try {
-        run_detached([url, op, name, index, board, identity_dir] {
+        run_detached([url, op, name, index, board, identity_dir, then_list] {
             std::vector<SwitchBoardRow> rows;
             std::string status = "서버 연결 실패";
             try {
                 Json body = Json::Object();
                 body.set("board", board); body.set("edition", "dqp-nx-beta-1");
+                uint64_t sent_hash = 0;
                 bool ready = true;
                 if (op != "list") {
                     const auto id = load_identity(identity_dir, op == "publish");
@@ -181,6 +202,7 @@ void RequestSwitchBoard(const char* action, std::string name = {}) {
                             body.set("name", online_name(name));
                             auto entries = SwitchBoardSnapshot();
                             if (!entries.size()) { status = "등록할 기록 없음"; ready = false; }
+                            sent_hash = SwitchBoardHash(entries);
                             body.set("entries", std::move(entries));
                         }
                     }
@@ -189,6 +211,13 @@ void RequestSwitchBoard(const char* action, std::string name = {}) {
                 std::string error, code;
                 if (ready && session.connect(url, &error, 5000)) {
                     auto answer = session.call(op, std::move(body), &code);
+                    if (answer && op == "publish") switch_board_sent_pending = sent_hash;
+                    // An automatic publish (a ranking opened after a new record) then shows the board that was opened.
+                    if (answer && then_list) {
+                        Json list = Json::Object();
+                        list.set("board", board); list.set("edition", "dqp-nx-beta-1");
+                        answer = session.call("list", std::move(list), &code);
+                    }
                     if (answer) {
                         for (const auto& item : (*answer)["rows"].items()) {
                             const auto& n = item["name"].as_string();
@@ -203,7 +232,7 @@ void RequestSwitchBoard(const char* action, std::string name = {}) {
                                 rows.push_back(std::move(row));
                             }
                         }
-                        status = op == "publish" ? "기록 등록 완료" : op == "remove" ? "공개 기록 삭제 완료" :
+                        status = then_list ? "새 기록 자동 등록 완료" : op == "publish" ? "기록 등록 완료" : op == "remove" ? "공개 기록 삭제 완료" :
                                  rows.empty() ? "등록된 기록 없음" : "조회 완료";
                     } else status = code == "record_cooldown" ? "등록한 기록을 변경하려면 직전 등록 후 30초가 지나야 합니다." :
                                     code == "network_cooldown" ? "같은 네트워크에서 방금 등록했습니다. 2초 후 다시 시도하세요." :
@@ -239,7 +268,11 @@ void OpenSwitchLeaderboard(int category) {
     trophy_player=trophy_page=0;
     switch_board_rank_page=0;
     switch_board_index=board_category>=1 && board_category<=4 ? BOSS_BATTLE_ENCOUNTERS+board_category-1 : 0;
-    if (board_category<=4) RequestSwitchBoard("list");
+    if (board_category<=4) {
+        const std::string name = SavedBoardName();
+        if (board_participating() && !name.empty() && SwitchBoardChanged()) RequestSwitchBoard("publish", name, true);
+        else RequestSwitchBoard("list");
+    }
     if (board_category==5) {
         my_board_times.clear();
         try {
@@ -253,6 +286,11 @@ void OpenSwitchLeaderboard(int category) {
 }
 void ResetSwitchLeaderboard() { switch_board_open = false; switch_board_confirm = 0; }
 bool HandleSwitchLeaderboard() {
+    if (const uint64_t sent = switch_board_sent_pending.exchange(0)) {
+        char text[24];
+        std::snprintf(text, sizeof text, "%016llx", (unsigned long long)sent);
+        nx_platform_save_ini("LEADERBOARD_SENT", text);
+    }
     if (!switch_board_open) return false;
     const auto press = [](ImGuiKey key) { return ImGui::IsKeyPressed(key, false); };
     if (press(ImGuiKey_GamepadFaceRight) || press(ImGuiKey_Escape)) { ResetSwitchLeaderboard(); return true; }
@@ -290,14 +328,27 @@ bool HandleSwitchLeaderboard() {
     else if (board_participating() && press(ImGuiKey_GamepadFaceLeft)) {
         if (switch_board_confirm == 1) {
             switch_board_confirm = 0;
-            char name[32] = {};
-            const char* old = std::getenv("DCP_LEADERBOARD_NAME");
-            if (nx_platform_keyboard(old ? old : "SwitchPlayer", "공개 순위 이름 (영문/숫자)", 16, name, sizeof(name)) == 1 && name[0]) {
-                auto normalized = dcp::net::online_name(name);
-                nx_platform_save_ini("LEADERBOARD_NAME", normalized.c_str());
-                RequestSwitchBoard("publish", normalized);
+            // PS4NX: the name is asked once; later registrations use it (+ changes it).
+            const std::string saved = SavedBoardName();
+            if (!saved.empty()) RequestSwitchBoard("publish", saved);
+            else {
+                char name[32] = {};
+                if (nx_platform_keyboard("SwitchPlayer", "공개 순위 이름 (영문/숫자)", 16, name, sizeof(name)) == 1 && name[0]) {
+                    auto normalized = dcp::net::online_name(name);
+                    nx_platform_save_ini("LEADERBOARD_NAME", normalized.c_str());
+                    RequestSwitchBoard("publish", normalized);
+                }
             }
         } else { switch_board_confirm = 1; switch_board_confirm_until = std::chrono::steady_clock::now() + std::chrono::seconds(6); }
+    } else if (board_participating() && press(ImGuiKey_GamepadStart)) {
+        switch_board_confirm = 0;
+        char name[32] = {};
+        const std::string saved = SavedBoardName();
+        if (nx_platform_keyboard(saved.empty() ? "SwitchPlayer" : saved.c_str(), "공개 순위 이름 (영문/숫자)", 16, name, sizeof(name)) == 1 && name[0]) {
+            auto normalized = dcp::net::online_name(name);
+            nx_platform_save_ini("LEADERBOARD_NAME", normalized.c_str());
+            RequestSwitchBoard("publish", normalized);
+        }
     } else if (press(ImGuiKey_GamepadFaceUp)) {
         if (switch_board_confirm == 2) { switch_board_confirm = 0; RequestSwitchBoard("remove"); }
         else { switch_board_confirm = 2; switch_board_confirm_until = std::chrono::steady_clock::now() + std::chrono::seconds(6); }
@@ -476,7 +527,7 @@ void DrawLargeSwitchRankList(float em) {
         draw->AddText(font,ns,{nx,cy-ns*.5f},ivory,row.name.c_str(),nullptr,0,&clip);
         draw->AddText(font,recordSize,{tx,cy-recordSize*.5f},color,record);
     }
-    if(switch_board_confirm==1)status="X 다시 누르면 이름·보스 시간·처치 종수·승리·획득 트로피 목록 공개";
+    if(switch_board_confirm==1)status="X 다시 누르면 이름·보스 시간·처치 종수·승리·획득 트로피 목록 공개 (+ 버튼: 이름 바꾸기)";
     if(switch_board_confirm==2)status="Y 다시 누르면 서버 공개 기록 삭제";
     if(rows.empty()&&status.empty())status="등록된 기록 없음";
     const std::string nav="상하  순위 페이지  "+std::to_string(switch_board_rank_page+1)+"/"+std::to_string(pages);
@@ -638,7 +689,7 @@ void DrawSwitchLeaderboard(float em) {
         draw->AddText(font,ns,{nx,cy-ns*.5f},ivory,rows[i].name.c_str(),nullptr,0,&clip);
         draw->AddText(font,recordSize,{tx,cy-recordSize*.5f},rankColor,time);
     }
-    if (switch_board_confirm == 1) status = "X 다시 누르면 이름·보스 시간·처치 종수·승리·획득 트로피 목록 공개";
+    if (switch_board_confirm == 1) status = "X 다시 누르면 이름·보스 시간·처치 종수·승리·획득 트로피 목록 공개 (+ 버튼: 이름 바꾸기)";
     if (switch_board_confirm == 2) status = "Y 다시 누르면 서버 공개 기록 삭제";
     centered(H*.835f, em, gold, status.c_str());
     const char* keys[] = {"A","X","Y","B"};
