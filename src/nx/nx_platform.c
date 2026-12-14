@@ -862,5 +862,4 @@ void nx_platform_error_dialog(const char *message, const char *details) {
     ErrorSystemConfig c;
     if (R_FAILED(errorSystemCreate(&c, message ? message : "", details ? details : ""))) return;
     errorSystemShow(&c);
-    errorSystemClose(&c);
 }
