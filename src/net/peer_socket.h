@@ -32,9 +32,10 @@ enum class LinkPath { kConnectingDirect, kRelayOffered, kDirect, kRelay, kFailed
 inline constexpr uint32_t kRelayAddress = 0x7F524C59;
 inline Endpoint relay_endpoint(uint16_t member) { return {kRelayAddress, member}; }
 inline bool is_relay_endpoint(const Endpoint& e) { return e.ip == kRelayAddress; }
-// What the game is told about a room member: its public endpoint, or the relay's for that member when it has none.
-inline Endpoint signaling_endpoint(const Endpoint& address, uint16_t member) {
-    return address.valid() ? address : relay_endpoint(member);
+// What the game is told about a room member: its public endpoint, or the relay's for that member when it has none or
+// another member has the same one (PS4NX: from the PC port 2.0, two players behind one router).
+inline Endpoint signaling_endpoint(const Endpoint& address, uint16_t member, bool shared = false) {
+    return address.valid() && !shared ? address : relay_endpoint(member);
 }
 
 enum class EndpointSource { kLan, kUpnp, kStun, kLobby, kRelayFallback };
@@ -108,6 +109,7 @@ public:
         int connect_timeout_ms = 15000;
         int idle_timeout_ms = 10000;
         int relay_after_ms = 2500; // direct-only head start; the direct candidates keep being tried after it
+        int stun_refresh_ms = 25000; // keeps the NAT mapping open for players who join later, and notices a new one
         // Tests only: datagrams go here instead of to a UDP socket, and nothing runs on its own; the caller drives the
         // clock with the simulated_* calls.
         std::function<void(const Endpoint& to, const uint8_t* data, size_t size)> simulated_network;
@@ -324,6 +326,7 @@ private:
     // STUN
     StunState stun_state_ = StunState::kIdle;
     Endpoint stun_mapped_;
+    Endpoint stun_server_; // the one that answered first; later refreshes go to it
     std::vector<Endpoint> stun_addresses_;
     std::thread stun_resolver_;
     bool stun_resolved_ = false;

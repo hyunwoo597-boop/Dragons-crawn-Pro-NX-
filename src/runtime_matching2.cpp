@@ -553,7 +553,13 @@ std::vector<net::Endpoint> Candidates(const Signal& s) {
 }
 
 net::Endpoint GameEndpoint(uint16_t member, const Signal& s) {
-    return s.account ? net::signaling_endpoint(s.address, member) : s.address;
+    if (!s.account) return s.address;
+    // PS4NX (PC port 2.0): two members behind one router report the same public endpoint; the game would send both
+    // one player's traffic, so each of them goes through the relay.
+    const bool shared = std::any_of(g.signals.begin(), g.signals.end(), [&](const auto& other) {
+        return other.first != member && other.second.account && other.second.address == s.address;
+    });
+    return net::signaling_endpoint(s.address, member, shared);
 }
 
 // The relay's two ends must not take g_mutex. While the lobby link reconnects, the seat is not ours again until

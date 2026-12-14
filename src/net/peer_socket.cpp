@@ -851,8 +851,16 @@ void PeerSocket::Receive(const uint8_t* data, size_t size, const Endpoint& from,
         if (stun_state_ == StunState::kRunning && stun::parse_response(data, size, stun_id_, mapped)) {
             stun_state_ = StunState::kDone;
             stun_mapped_ = mapped;
+            stun_server_ = from;
+            stun_next_ms_ = now + uint64_t(options_.stun_refresh_ms);
             std::printf("P2P: STUN: public endpoint %s (local port %u, server %s)\n", endpoint_text(mapped).c_str(), port_,
                         endpoint_text(from).c_str());
+        } else if (stun_state_ == StunState::kDone && from == stun_server_ &&
+                   stun::parse_response(data, size, stun_id_, mapped) && mapped != stun_mapped_) {
+            // PS4NX: a refresh answer; the lobby is told the new endpoint by ReportEndpoint.
+            std::printf("P2P: STUN: public endpoint changed from %s to %s\n", endpoint_text(stun_mapped_).c_str(),
+                        endpoint_text(mapped).c_str());
+            stun_mapped_ = mapped;
         }
         return;
     }
@@ -1156,6 +1164,17 @@ void PeerSocket::Timers(uint64_t now) {
 }
 
 void PeerSocket::StunStep(uint64_t now) {
+    // PS4NX (PC port 2.0): ask the same server again now and then, so the router keeps the mapping peers were given open
+    // for players who join later.
+    if (stun_state_ == StunState::kDone && stun_server_.valid() && options_.stun_refresh_ms > 0) {
+        if (now < stun_next_ms_) return;
+        stun_next_ms_ = now + uint64_t(options_.stun_refresh_ms);
+        random_bytes(stun_id_.data(), stun_id_.size());
+        uint8_t request[stun::kRequestSize];
+        stun::make_request(stun_id_, request);
+        SendRaw(stun_server_, request, sizeof(request));
+        return;
+    }
     if (stun_state_ != StunState::kRunning || !stun_resolved_) return;
     if (stun_index_ >= stun_addresses_.size()) {
         stun_state_ = StunState::kFailed;
