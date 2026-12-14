@@ -252,22 +252,20 @@ void RequestSwitchBoard(const char* action, std::string name = {}, bool then_lis
 }
 void OpenSwitchLeaderboard(int category) {
     if (category==6) {
-        const bool joining = !board_participating();
-        if (!nx_platform_save_ini("LEADERBOARD_PARTICIPATE",joining?"1":"0")) { state.status = "Could not save nx.ini."; return; }
+        // PS4NX: one press registers every record at once (boss times, 20 bosses, characters, wins, trophies) and joins
+        // the rankings; the name is asked only the first time. Y twice in a ranking deletes the records and leaves.
+        if (!board_participating() && !nx_platform_save_ini("LEADERBOARD_PARTICIPATE","1")) { state.status = "Could not save nx.ini."; return; }
         state.status.clear();
-        if (!joining) return;
-        // PS4NX: turning it on registers every record at once (boss times, 20 bosses, characters, wins, trophies);
-        // the name is asked only the first time.
         {
             auto& data=SwitchBoard();
             std::lock_guard<std::mutex> lock(data.mutex);
-            if (data.busy) { state.status="순위표 서버와 통신 중입니다. 잠시 후 다시 켜 주세요."; return; }
+            if (data.busy) { state.status="순위표 서버와 통신 중입니다. 잠시 후 다시 눌러 주세요."; return; }
         }
         std::string name = SavedBoardName();
         if (name.empty()) {
             char typed[32] = {};
             if (nx_platform_keyboard("SwitchPlayer", "공개 순위 이름 (영문/숫자)", 16, typed, sizeof(typed)) != 1 || !typed[0]) {
-                state.status = "이름을 정하지 않아 아직 등록하지 않았어요. 순위표를 열고 X로 등록할 수 있어요.";
+                state.status = "이름을 정하지 않아 등록하지 않았어요.";
                 return;
             }
             name = dcp::net::online_name(typed);
@@ -378,7 +376,7 @@ bool HandleSwitchLeaderboard() {
             RequestSwitchBoard("publish", normalized);
         }
     } else if (press(ImGuiKey_GamepadFaceUp)) {
-        if (switch_board_confirm == 2) { switch_board_confirm = 0; RequestSwitchBoard("remove"); }
+        if (switch_board_confirm == 2) { switch_board_confirm = 0; nx_platform_save_ini("LEADERBOARD_PARTICIPATE","0"); RequestSwitchBoard("remove"); }
         else { switch_board_confirm = 2; switch_board_confirm_until = std::chrono::steady_clock::now() + std::chrono::seconds(6); }
     }
     return true;
@@ -556,7 +554,7 @@ void DrawLargeSwitchRankList(float em) {
         draw->AddText(font,recordSize,{tx,cy-recordSize*.5f},color,record);
     }
     if(switch_board_confirm==1)status="X 다시 누르면 이름·보스 시간·처치 종수·승리·획득 트로피 목록 공개 (+ 버튼: 이름 바꾸기)";
-    if(switch_board_confirm==2)status="Y 다시 누르면 서버 공개 기록 삭제";
+    if(switch_board_confirm==2)status="Y 다시 누르면 서버 공개 기록 삭제 · 등록 중지";
     if(rows.empty()&&status.empty())status="등록된 기록 없음";
     const std::string nav="상하  순위 페이지  "+std::to_string(switch_board_rank_page+1)+"/"+std::to_string(pages);
     centered(H*.775f,em,ivory,nav.c_str());
@@ -718,7 +716,7 @@ void DrawSwitchLeaderboard(float em) {
         draw->AddText(font,recordSize,{tx,cy-recordSize*.5f},rankColor,time);
     }
     if (switch_board_confirm == 1) status = "X 다시 누르면 이름·보스 시간·처치 종수·승리·획득 트로피 목록 공개 (+ 버튼: 이름 바꾸기)";
-    if (switch_board_confirm == 2) status = "Y 다시 누르면 서버 공개 기록 삭제";
+    if (switch_board_confirm == 2) status = "Y 다시 누르면 서버 공개 기록 삭제 · 등록 중지";
     centered(H*.835f, em, gold, status.c_str());
     const char* keys[] = {"A","X","Y","B"};
     const char* captions[] = {"새로고침","기록 등록","기록 삭제","닫기"};

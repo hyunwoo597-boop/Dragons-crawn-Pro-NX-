@@ -185,11 +185,11 @@ const char* NxUiText(const char* ko, const char* en, const char* ja) {
 }
 #if defined(__SWITCH__) && defined(DCP_SWITCH_OPENGL_ONLY)
 void OpenSwitchLeaderboard(int category);
-constexpr const char* board_titles[] = {"보스 배틀 순위","20보스 연속전 순위","캐릭터 순위","전투 기록 순위","트로피 순위","나의 기록","순위표 참여"};
+constexpr const char* board_titles[] = {"보스 배틀 순위","20보스 연속전 순위","캐릭터 순위","전투 기록 순위","트로피 순위","나의 기록","순위표 등록"};
 constexpr const char* board_help[] = {
     "보스별 최단 클리어 시간을 확인합니다.", "20보스 연속전의 최단 클리어 시간을 확인합니다.",
     "한 캐릭터로 처치한 보스 종류 수를 비교합니다.", "보스 배틀 누적 승리 수를 비교합니다.", "획득한 트로피와 순위를 확인합니다.",
-    "내가 달성한 기록을 확인합니다.", "온라인 순위표에 내 기록을 등록할 수 있도록 설정합니다."
+    "내가 달성한 기록을 확인합니다.", "A 버튼으로 내 기록 전체를 온라인 순위표에 등록합니다."
 };
 static_assert(std::size(board_titles)==std::size(board_help));
 bool HandleSwitchLeaderboard();
@@ -840,7 +840,7 @@ std::string Label(const RowRef& row, const CheatRows& cheats) {
     case Kind::MultiplayerRoom: return NxUiText("온라인 커뮤니티","Online community","オンラインコミュニティ");
     case Kind::Leaderboard:
 #if defined(__SWITCH__) && defined(DCP_SWITCH_OPENGL_ONLY)
-        { const char* titles[]={NxUiText("보스 배틀 순위","Boss battle rankings","ボスバトルランキング"),NxUiText("20보스 연속전 순위","20-boss streak rankings","20ボス連戦ランキング"),NxUiText("캐릭터 순위","Character rankings","キャラクターランキング"),NxUiText("전투 기록 순위","Battle record rankings","戦闘記録ランキング"),NxUiText("트로피 순위","Trophy rankings","トロフィーランキング"),NxUiText("나의 기록","My records","自分の記録"),NxUiText("순위표 참여","Join rankings","ランキング参加")}; return titles[row.index]; }
+        { const char* titles[]={NxUiText("보스 배틀 순위","Boss battle rankings","ボスバトルランキング"),NxUiText("20보스 연속전 순위","20-boss streak rankings","20ボス連戦ランキング"),NxUiText("캐릭터 순위","Character rankings","キャラクターランキング"),NxUiText("전투 기록 순위","Battle record rankings","戦闘記録ランキング"),NxUiText("트로피 순위","Trophy rankings","トロフィーランキング"),NxUiText("나의 기록","My records","自分の記録"),NxUiText("순위표 등록","Register my records","記録を登録")}; return titles[row.index]; }
 #else
         return dcp::Tr("Online Rankings");
 #endif
@@ -926,7 +926,7 @@ std::string Help(const RowRef& row, const CheatRows& cheats) {
         return NxUiText("드래곤즈 크라운 온라인 커뮤니티에서 함께할 동료들을 찾아보세요.", "Find companions in the Dragon\'s Crown online community.", "ドラゴンズクラウンのオンラインコミュニティで仲間を見つけましょう。");
     case Kind::Leaderboard:
 #if defined(__SWITCH__) && defined(DCP_SWITCH_OPENGL_ONLY)
-        { const char* helps[]={NxUiText("보스별 최단 클리어 시간을 확인합니다.","View fastest clear times for each boss.","ボスごとの最短クリアタイムを確認します。"),NxUiText("20보스 연속전의 최단 클리어 시간을 확인합니다.","View the fastest 20-boss streak times.","20ボス連戦の最短クリアタイムを確認します。"),NxUiText("한 캐릭터로 처치한 보스 종류 수를 비교합니다.","Compare distinct bosses defeated by one character.","1キャラクターで倒したボスの種類数を比較します。"),NxUiText("보스 배틀 누적 승리 수를 비교합니다.","Compare total boss battle wins.","ボスバトルの累計勝利数を比較します。"),NxUiText("획득한 트로피와 순위를 확인합니다.","View earned trophies and rankings.","獲得したトロフィーと順位を確認します。"),NxUiText("내가 달성한 기록을 확인합니다.","View your own records.","自分の記録を確認します。"),NxUiText("A로 켜면 내 기록 전체(보스 시간·20보스·캐릭터·전투 기록·트로피)가 바로 순위표에 등록됩니다. 그 뒤로는 순위표를 열 때 새 기록이 자동으로 등록됩니다.","Turn it on with A to register all your records at once. After that, new records are sent by themselves when a ranking is opened.","Aでオンにすると自分の記録がすべてランキングに登録されます。以後はランキングを開くと新しい記録が自動で登録されます。")}; return helps[row.index]; }
+        { const char* helps[]={NxUiText("보스별 최단 클리어 시간을 확인합니다.","View fastest clear times for each boss.","ボスごとの最短クリアタイムを確認します。"),NxUiText("20보스 연속전의 최단 클리어 시간을 확인합니다.","View the fastest 20-boss streak times.","20ボス連戦の最短クリアタイムを確認します。"),NxUiText("한 캐릭터로 처치한 보스 종류 수를 비교합니다.","Compare distinct bosses defeated by one character.","1キャラクターで倒したボスの種類数を比較します。"),NxUiText("보스 배틀 누적 승리 수를 비교합니다.","Compare total boss battle wins.","ボスバトルの累計勝利数を比較します。"),NxUiText("획득한 트로피와 순위를 확인합니다.","View earned trophies and rankings.","獲得したトロフィーと順位を確認します。"),NxUiText("내가 달성한 기록을 확인합니다.","View your own records.","自分の記録を確認します。"),NxUiText("A 버튼으로 내 기록 전체(보스 시간·20보스·캐릭터·전투 기록·트로피)를 순위표에 등록합니다. 이름은 처음 한 번만 입력하고, 그 뒤로는 순위표를 열 때 새 기록이 자동으로 등록됩니다. 서버 기록 삭제와 등록 중지는 순위표 화면에서 Y 두 번.","Press A to register all your records at once. The name is asked once; after that, new records are sent by themselves when a ranking is opened. Y twice in a ranking deletes them and stops.","Aで自分の記録をすべてランキングに登録します。名前は最初の一回だけ。以後はランキングを開くと新しい記録が自動で登録されます。ランキング画面でYを二回押すと削除して停止します。")}; return helps[row.index]; }
 #else
         return {};
 #endif
@@ -1785,11 +1785,6 @@ void DrawRows(const std::vector<RowRef>& rows, int visible, const CheatRows& che
         case Kind::Info: value = Hotkeys()[row.index].value; break;
         case Kind::Leaderboard:
 #if defined(__SWITCH__) && defined(DCP_SWITCH_OPENGL_ONLY)
-            if (row.index==6) {
-                value = dcp::Tr(board_participating() ? "On" : "Off");
-                lit = board_participating();
-                break;
-            }
 #endif
             prompt_if_idle = true;
             break;
