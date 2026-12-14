@@ -1,0 +1,152 @@
+// SPDX-FileCopyrightText: Copyright 2024 shadPS4 Emulator Project
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#pragma once
+
+#include <array>
+#include <limits>
+#include <memory>
+#include <optional>
+#include <tuple>
+#include <unordered_set>
+#include <vector>
+#include <tsl/robin_map.h>
+#include "shader_recompiler/backend/glsl/emit_glsl.h"
+#include "shader_recompiler/profile.h"
+#include "shader_recompiler/recompiler.h"
+#include "shader_recompiler/specialization.h"
+#include "video_core/amdgpu/regs.h"
+#include "video_core/renderer_opengl/gl_api.h"
+
+namespace OpenGL {
+
+class GlState;
+
+/// One recompilation of a guest shader: a permutation chosen by its specialization.
+struct StageModule {
+    std::unique_ptr<Shader::Info> info;
+    Shader::StageSpecialization spec;
+    Shader::Backend::GLSL::Stage glsl;
+};
+
+struct StageLocations {
+    GLint user_data = -1;
+    GLint buffers = -1;
+    std::vector<GLuint> sampler_units;
+    std::vector<GLint> sampler_shifts; ///< <name>_sh of each fetch sampler, or -1
+    std::vector<u8> sent_shifts;
+    std::optional<std::array<u32, Shader::NUM_USER_DATA_REGS>> sent_user_data;
+    std::optional<std::array<std::array<u32, 2>, Shader::NUM_BUFFERS>> sent_buffers;
+};
+
+struct GraphicsProgram {
+    GLuint handle{};
+    StageModule* vertex{};
+    StageModule* fragment{};
+    StageLocations vs;
+    StageLocations fs;
+    GLint transform = -1;
+    GLint flip_y = -1;
+    GLint base_vertex = -1;
+    GLint base_instance = -1;
+    GLint vertex_id_base = -1;
+    GLint rect_draw = -1;
+    GLint rect_inputs = -1;
+    std::optional<std::array<float, 4>> sent_transform;
+    std::optional<float> sent_flip_y;
+    std::optional<u32> sent_base_vertex;
+    std::optional<u32> sent_base_instance;
+    std::optional<u32> sent_vertex_id_base;
+};
+
+class ShaderCache {
+public:
+    ShaderCache(GlState& state, u32 max_viewport_width, u32 max_viewport_height,
+                Shader::Backend::GLSL::Target target);
+    ~ShaderCache();
+
+    /// Null when the draw needs something this backend cannot do yet (logged once per cause).
+    GraphicsProgram* GetGraphics(const AmdGpu::Regs& regs, bool rect_tables);
+    /// Compute shaders are not run, but their resources identify known fill and clear passes.
+    Shader::Info* GetCompute(const AmdGpu::ComputeProgram& program);
+
+private:
+    using Programs = tsl::robin_map<u64, std::vector<std::unique_ptr<StageModule>>>;
+
+    struct VsRuntimeKey {
+        u32 common{};
+        u32 clipper{};
+        u32 vs_output_control{};
+        u32 step_rate_0{};
+        u32 step_rate_1{};
+        bool tess_emulated{};
+    };
+
+    struct FsRuntimeKey {
+        u32 common{};
+        AmdGpu::PsInput en_flags{};
+        AmdGpu::PsInput addr_flags{};
+        u8 num_interp{};
+        u8 front_face_all_bits{};
+        u8 num_samples{1};
+        u8 mrtz_mask{};
+        u8 active_cb_mask{};
+        bool dual_source_blending{};
+        AmdGpu::ShaderExportFormat z_export_format{};
+        std::array<u16, 32> ps_inputs{};
+        std::array<Shader::PsColorBuffer, Shader::MaxColorBuffers> color_buffers{};
+    };
+
+    struct FastGraphicsSlot {
+        const u32* vs_code{};
+        const u32* ps_code{};
+        u64 vs_hash{};
+        u64 ps_hash{};
+        Shader::Backend::GLSL::PrimitiveExpansion expansion{};
+        GraphicsProgram* program{};
+        VsRuntimeKey vs_key{};
+        FsRuntimeKey fs_key{};
+    };
+
+    static constexpr u32 FastSlotCount = 64;
+
+    static void FillVsRuntimeKey(const AmdGpu::Regs& regs, VsRuntimeKey& key);
+    static bool MatchesVsRuntimeKey(const AmdGpu::Regs& regs, const VsRuntimeKey& key);
+    static void FillFsRuntimeKey(const AmdGpu::Regs& regs, FsRuntimeKey& key);
+    static bool MatchesFsRuntimeKey(const AmdGpu::Regs& regs, const FsRuntimeKey& key);
+
+    StageModule* GetModule(Shader::HwStage hw_stage, Shader::SwStage sw_stage,
+                           const Shader::ShaderParams& params,
+                           const Shader::RuntimeInfo& runtime_info);
+    Shader::RuntimeInfo BuildRuntimeInfo(const AmdGpu::Regs& regs, Shader::HwStage hw_stage,
+                                         Shader::SwStage sw_stage) const;
+    GraphicsProgram* Link(StageModule* vertex, StageModule* fragment,
+                          Shader::Backend::GLSL::PrimitiveExpansion expansion);
+    void ReportOnce(u64 key, const std::string& what);
+
+    GlState& state;
+    Shader::Backend::GLSL::Target target;
+    Shader::Profile profile{};
+    Shader::Pools pools;
+    Programs programs;
+    std::array<FastGraphicsSlot, FastSlotCount> fast_graphics{};
+    using ProgramKey =
+        std::tuple<StageModule*, StageModule*, Shader::Backend::GLSL::PrimitiveExpansion>;
+    struct ProgramKeyHash {
+        size_t operator()(const ProgramKey& key) const {
+            const u64 a = reinterpret_cast<uintptr_t>(std::get<0>(key));
+            const u64 b = reinterpret_cast<uintptr_t>(std::get<1>(key));
+            const u64 c = static_cast<u64>(std::get<2>(key));
+            return size_t(a ^ (b * 0x9E3779B97F4A7C15ULL) ^ (c * 0xBF58476D1CE4E5B9ULL));
+        }
+    };
+    tsl::robin_map<ProgramKey, std::unique_ptr<GraphicsProgram>, ProgramKeyHash> graphics;
+    std::unordered_set<u64> reported;
+};
+
+/// `target` decides whether a list needs a program of its own: GLSL ES quads are plain triangles.
+Shader::Backend::GLSL::PrimitiveExpansion ExpansionOf(AmdGpu::PrimitiveType type,
+                                                      Shader::Backend::GLSL::Target target,
+                                                      bool rect_tables = false);
+
+} // namespace OpenGL

@@ -1,0 +1,149 @@
+#ifndef DCP_RUNTIME_H
+#define DCP_RUNTIME_H
+#include <stdint.h>
+#include <stddef.h>
+#ifdef _WIN32
+#include "compat_win.h"
+/* No signals on Windows: the exception handler resumes the thread in dcp_longjmp
+ * (gpu/shim/dcp_toggles.h uses the same buffer type). */
+typedef dcp_jmp_buf sigjmp_buf;
+#define sigsetjmp(buffer, save) dcp_setjmp(buffer)
+#else
+#include <setjmp.h>
+#ifdef __SWITCH__
+typedef jmp_buf sigjmp_buf;
+#define sigsetjmp(buffer, save) setjmp(buffer)
+#endif
+#endif
+/* Recovery point for speculative guest memory reads on this thread (probe.c fault handler). */
+extern __thread sigjmp_buf *runtime_fault_recover;
+#define ABI __attribute__((sysv_abi))
+typedef void (ABI *GuestCallback)(void);
+void runtime_start(uint64_t capabilities);
+uintptr_t runtime_resolve(const char *name, int is_data);
+void runtime_report(void);
+void runtime_finalize(void *dso);
+uintptr_t runtime_mutex_resolve(const char *name);
+void runtime_mutex_report(void);
+uintptr_t runtime_memory_resolve(const char *name);
+void runtime_memory_report(void);
+int runtime_memory_is_mapped(uintptr_t address, uint64_t size);
+/* The runtime itself wrote guest memory the GPU may read as a texture (font glyphs): it is uploaded again. */
+void runtime_memory_note_host_write(uintptr_t address, uint64_t size);
+const char *runtime_import_name(const char *name);
+uintptr_t runtime_rwlock_resolve(const char *name);
+void runtime_rwlock_report(void);
+void runtime_set_libc_tls(const void *data, uint64_t filesz, uint64_t memsz);
+void runtime_set_module_tls(uint64_t module, const void *data, uint64_t filesz, uint64_t memsz);
+void runtime_set_procparam(void *param);
+void **runtime_application_heap_api(void);
+uintptr_t runtime_thread_resolve(const char *name);
+void runtime_thread_report(void);
+void runtime_set_main_tls(const void *data, uint64_t filesz, uint64_t memsz, uint64_t align);
+void runtime_thread_attach_main(void);
+int32_t *runtime_errno(void);
+uintptr_t runtime_sema_resolve(const char *name);
+uintptr_t runtime_fiber_resolve(const char *name);
+void runtime_fiber_report(void);
+uintptr_t runtime_audio_resolve(const char *name);
+void runtime_audio_report(void);
+uintptr_t runtime_dcp_resolve(const char *name);
+void runtime_dcp_set_neo_mode(int on);
+void runtime_set_language(int ps4_language);
+void runtime_user_login(int player);
+/* Players 2-4: their controller is gone, the user logs out (the game drops that player); a later login brings them back. */
+void runtime_user_logout(int player);
+int runtime_user_player(int32_t user);
+uintptr_t runtime_font_resolve(const char *name);
+/* The accented letters composed into the font atlas, `cell` pixels square; the data must outlive the process's fonts. */
+typedef struct { uint32_t code, base; const uint8_t *alpha, *base_alpha; } RuntimeComposedGlyph;
+void runtime_font_set_composed_glyphs(const RuntimeComposedGlyph *glyphs, size_t count, int cell);
+uintptr_t runtime_eventflag_resolve(const char *name);
+/* The dcp.ini whose keyboard bindings the pad reads, once, at the first sample. */
+void runtime_pad_set_settings(const char *settings_file);
+/* Seeds whether scePadSetVibration reaches the controllers (the Options menu changes it later); the request still succeeds when off. */
+void runtime_pad_set_rumble(int enabled);
+/* 1 when the slot is Player 1 or has a live gamepad; 0 for a slot the game may drive with AI. */
+int runtime_pad_slot_human(int slot);
+uintptr_t runtime_pad_resolve(const char *name);
+void runtime_pad_report(void);
+void runtime_sema_report(void);
+unsigned runtime_sema_waiters(uint32_t id);
+uintptr_t runtime_time_resolve(const char *name);
+void runtime_content_configure(const uint32_t values[5]);
+uintptr_t runtime_content_resolve(const char *name);
+void runtime_content_report(void);
+typedef struct { const char *name; void *function; } RuntimeExport;
+#define RUNTIME_LOOKUP(table, nid) runtime_lookup(table, sizeof(table)/sizeof(*(table)), nid)
+const char *runtime_symbol(const char *nid);
+uintptr_t runtime_lookup(const RuntimeExport *table, size_t count, const char *nid);
+uintptr_t runtime_kernel_resolve(const char *name);
+uintptr_t runtime_file_resolve(const char *name);
+uintptr_t runtime_services_resolve(const char *name);
+void runtime_file_report(void);
+void runtime_file_configure(const char *app0, const char *user);
+int runtime_file_mount(const char *guest, const char *host);
+void runtime_file_unmount(const char *guest);
+typedef struct {
+    uint64_t offset, size;
+    const void *data;
+} RuntimeFilePatch;
+/* The guest sees `guest` as `length` bytes: the host file, zeros past its end, and the patches on top. The patches'
+ * data is borrowed and must outlive the process. Before the guest starts only; -1 with nothing registered when the
+ * table is full, the path already has one or a patch falls outside `length`. */
+int runtime_file_overlay(const char *guest, uint64_t length, const RuntimeFilePatch *patches, size_t count);
+/* The patch count of the overlay registered for `guest` (0 with none), its length in `length`, and up to `capacity` of its
+ * patches in `out` (may be NULL). */
+size_t runtime_file_overlay_describe(const char *guest, uint64_t *length, RuntimeFilePatch *out, size_t capacity);
+/* Before the guest starts only: the overlay of `guest` grows to `length` and gains `patches` after its own, so they win
+ * where they overlap. -1 and nothing changed when it has none, would shrink or a patch falls outside `length`. */
+int runtime_file_overlay_extend(const char *guest, uint64_t length, const RuntimeFilePatch *patches, size_t count);
+/* Any time: the registered patch at exactly `offset` and `size` reads `data` from now on (borrowed, like the patches').
+ * A read already copying the old data finishes with it, so the old data must stay valid a while. 0, or -1 when there is
+ * no such patch. */
+int runtime_file_overlay_replace(const char *guest, uint64_t offset, uint64_t size, const void *data);
+int runtime_file_translate(const char *guest, char *out, size_t size);
+int64_t runtime_file_open(const char *path, int flags, int mode);
+int64_t runtime_file_close(int fd);
+int64_t runtime_file_read(int fd, void *buffer, uint64_t size);
+int64_t runtime_file_pread(int fd, void *buffer, uint64_t size, int64_t offset);
+/* Called after every successful read with the guest path, the file offset and the size (Discord presence). It runs on
+ * the reading thread and must not block. */
+void runtime_file_set_read_observer(void (*observe)(const char *guest, uint64_t offset, uint64_t size));
+int64_t runtime_file_write(int fd, const void *buffer, uint64_t size);
+int64_t runtime_file_lseek(int fd, int64_t offset, int whence);
+int64_t runtime_file_stat(const char *path, void *guest_stat);
+int64_t runtime_file_fstat(int fd, void *guest_stat);
+int64_t runtime_file_getdents(int fd, char *buffer, uint64_t size, int64_t *base);
+void runtime_thread_keys_cleanup(void);
+/* Guest-visible errno values are FreeBSD's. */
+int32_t runtime_guest_errno(int host_errno);
+void *runtime_low_map(size_t size, int prot);
+#ifndef _WIN32
+/* Stacks below 1 TiB with a guard page at the bottom; released stacks are reused. */
+void *runtime_stack_acquire(size_t size);
+void runtime_stack_release(void *stack, size_t size);
+#endif
+/* Windows: reserves the PS4 user address range as a placeholder (no-op elsewhere). */
+void runtime_memory_reserve(void);
+/* Creates the guest memory pool and commits a first page; nonzero when that fails. */
+int runtime_memory_prepare(void);
+uintptr_t runtime_rtc_resolve(const char *name);
+const char *runtime_file_user_dir(void);
+void runtime_savedata_configure(const char *title);
+uintptr_t runtime_savedata_resolve(const char *name);
+void runtime_savedata_report(void);
+/* OrbisSaveDataParam (1328 bytes) of a save directory of the current title. */
+#define RUNTIME_SAVE_PARAM_SIZE 1328
+int runtime_savedata_param(int32_t user, const char *dir, void *param);
+int runtime_savedata_icon(int32_t user, const char *dir, char *out, size_t size);
+/* Boss Battle: moves every save operation to a fresh copy of the campaign saves until released; 1 on success. */
+int runtime_savedata_isolate(void);
+void runtime_savedata_release(void);
+int runtime_savedata_isolated(void);
+int runtime_savedata_protects(const char *host_path);
+void runtime_thread_attach_host(const char *name);
+/* Name of a guest thread handle, or NULL when it is not a live thread. */
+const char *runtime_thread_name(void *handle);
+uint64_t runtime_memory_flexible_available(void);
+#endif

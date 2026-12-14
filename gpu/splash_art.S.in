@@ -1,0 +1,16 @@
+/* Compressed art included in the runtime so ExeFS-only updates can add it. */
+.section .rodata
+.macro splash number
+.global dcp_splash_\number
+.global dcp_splash_size_\number
+dcp_splash_\number:
+.incbin "@DCP_SPLASH_DIR@/splash_\number\().jpg"
+.Lend_\number:
+.balign 4
+dcp_splash_size_\number:
+.word .Lend_\number - dcp_splash_\number
+.endm
+splash 4
+splash 5
+splash 6
+.section .note.GNU-stack,"",%progbits

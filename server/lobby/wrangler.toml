@@ -1,0 +1,16 @@
+name = "dcp-lobby"
+main = "src/worker.js"
+compatibility_date = "2025-09-01"
+
+[[durable_objects.bindings]]
+name = "LOBBY"
+class_name = "LobbyObject"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["LobbyObject"]
+
+[[ratelimits]]
+name = "WS_UPGRADE_LIMITER"
+namespace_id = "1001"
+simple = { limit = 30, period = 60 }

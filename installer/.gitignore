@@ -1,0 +1,8 @@
+build/
+*.nro
+*.nacp
+*.elf
+*.map
+romfs/runtime/
+tests/test_*
+!tests/test_*.c

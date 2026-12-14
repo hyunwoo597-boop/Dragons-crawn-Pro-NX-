@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="48" height="48" viewBox="0 0 48 48">
+  <defs>
+    <path id="frame" d="M5 22v2a11 11 0 0 0 22 0v-2 M16 35v8 M10 43h12"/>
+    <path id="waves" d="M31 12c3.5 4 3.5 10 0 14 M38 7c6.5 7 6.5 17 0 24"/>
+  </defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <rect x="10" y="5" width="12" height="23" rx="6" fill="#45AEFF" stroke="#102034" stroke-width="2.8"/>
+    <g fill="none" stroke="#102034" stroke-width="5.7"><use xlink:href="#frame"/><use xlink:href="#waves"/></g>
+    <g fill="none" stroke="#45AEFF" stroke-width="2.8"><use xlink:href="#frame"/><use xlink:href="#waves"/></g>
+  </g>
+</svg>

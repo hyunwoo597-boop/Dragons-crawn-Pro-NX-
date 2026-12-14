@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// The video core's view of dcp.ini: read once at start, changed live by F11, the HUD keys and the Options menu.
+// Readers load the atomics every frame.
+
+#pragma once
+
+#include <atomic>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <SDL3/SDL_scancode.h>
+
+namespace DcpSettings {
+
+enum Feature : unsigned {
+    RenderResolution = 1u << 0,
+    TrueUltrawide = 1u << 1,
+    JapaneseNpcVoices = 1u << 2,
+    UnlockGallery = 1u << 3,
+    BossBattle = 1u << 4,
+    AllFeatures = (1u << 5) - 1,
+};
+
+// PS4NX Switch defaults: A confirms (Japanese menu buttons) and 720p rendering.
+#ifdef __SWITCH__
+#define DCP_DEFAULT_JAPANESE_MENU_BUTTONS true
+#define DCP_DEFAULT_RENDER_RESOLUTION "720p"
+#else
+#define DCP_DEFAULT_JAPANESE_MENU_BUTTONS false
+#define DCP_DEFAULT_RENDER_RESOLUTION "native"
+#endif
+
+struct Values {
+    // Frame counter overlay: font size in percent and corner (0 top left, 1 top right, 2 bottom left, 3 bottom right).
+#ifdef __SWITCH__
+    std::atomic<bool> show_fps{false};
+    std::atomic<int> overlay_scale{100}, overlay_corner{0};
+#else
+    std::atomic<bool> show_fps{false};
+    std::atomic<int> overlay_scale{100}, overlay_corner{1};
+#endif
+    // The Ping panel (Online Play only), below the frame counter. F3 switches it for the session; never saved here.
+    std::atomic<bool> show_ping{false};
+    std::atomic<int> display_mode{0};
+#ifdef __SWITCH__
+    // PresentThread already paces flips to 60 Hz; Horizon NWindow scans out on Display VSync,
+    // while swap interval 1 stalls GpuCommandProcessor whenever the two 60 Hz clocks drift.
+    std::atomic<bool> vsync{false};
+#else
+    std::atomic<bool> vsync{true};
+#endif
+    std::atomic<int> presentation{0}; ///< DcpGraphics::Presentation: letterbox or stretch
+    std::atomic<bool> fsr1{false};
+    std::atomic<bool> rcas{true};
+    std::atomic<int> rcas_strength{75};
+    std::atomic<bool> smaa{false};
+    std::string graphics_card; ///< exact Vulkan device name; empty: the first usable device. Set by Load() only
+    std::atomic<int> renderer{0}; ///< DcpRenderer::Choice; read once at start
+    std::atomic<int> anisotropy{0}; ///< 0: the game's own; 2, 4, 8 or 16 times
+    // Set by the presenter: sharpening ran on the last frame, the game's image and the window it is shown in.
+    std::atomic<bool> rcas_applied{false};
+    std::atomic<int> image_width{0}, image_height{0}, window_width{0}, window_height{0};
+    // The game window: size in pixels (0: the loader's size), 1-based monitor (dcp_displays.h), frame rate and render
+    // resolution in the title.
+    std::atomic<int> requested_width{0}, requested_height{0};
+    std::atomic<int> monitor{1};
+    std::atomic<bool> show_fps_title{false}, show_resolution_title{false};
+    // Skip Intro, Japanese Menu Buttons, Unlock Gallery, the Skip Offers and the endgame unlocks as the file had them at
+    // start; the loader applies them once, so the Options menu never changes these.
+    std::atomic<bool> skip_intro{false}, japanese_menu_buttons{DCP_DEFAULT_JAPANESE_MENU_BUTTONS}, unlock_gallery{false}, story_skip_offer{false},
+        tutorial_skip_offer{false}, unlock_labyrinth{false}, unlock_ultimate_tower{false};
+    // Read once at start: render_resolution and aspect_ratio as dcp.ini names them (Load() only), True Ultrawide and
+    // Japanese NPC Voices.
+    std::string render_resolution{DCP_DEFAULT_RENDER_RESOLUTION}, aspect_ratio{"16:9"};
+    std::atomic<bool> true_ultrawide{false}, japanese_npc_voices{false};
+    // Whether the game's vibration requests reach the controllers; the pad reads it on every request.
+    std::atomic<bool> controller_rumble{true};
+    // Mouse Controls: the Options menu mirrors it for the running mouse input (dcp_mouse.h).
+    std::atomic<bool> mouse_controls{true};
+    std::atomic<int> mouse_sensitivity{100};
+    // Whether the Inn menu offers Boss Battle; read each time the Inn builds its menu.
+    std::atomic<bool> enable_boss_battle{false};
+    // What the running game build supports (Feature bits), set by the loader.
+    std::atomic<unsigned> features{AllFeatures};
+    // Set by the window: the refresh rate of the display it opened on; 0 when unknown.
+    std::atomic<double> display_refresh_hz{0.0};
+    // Presentation pacing (driver.cpp). 0: Unlimited.
+    std::atomic<int> frame_rate{60};
+    // Port hotkeys as SDL scancodes (dcp_keys.h): the Cheats menu, the window mode switch and the Comms Wheel.
+    std::atomic<int> menu_key{SDL_SCANCODE_F10}, window_mode_key{SDL_SCANCODE_F11}, comms_key{SDL_SCANCODE_T};
+};
+
+Values& Get();
+
+/// Reads the file into `values`; a missing file, key or invalid value keeps what `values` holds. False when the
+/// file cannot be read.
+bool Read(const std::string& path, Values& values);
+/// Read() into Get() and the file SaveDisplayMode() updates. Once, before the window and the renderer start.
+void Load(const std::string& path);
+/// Writes the display mode alone (F11); every other line of the file is kept.
+bool SaveDisplayMode();
+
+using Entries = std::vector<std::pair<std::string, std::string>>;
+/// Writes the given keys as the Options menu changes them; every other line of the file is kept.
+bool SaveEntries(const Entries& entries);
+/// PS4NX: the value of one key of the settings file as written there (empty when it has none).
+std::string ReadValue(const std::string& key);
+
+/// One "key = value" line as the launcher's settings file reads it; false for comments and other lines.
+bool ParseLine(const std::string& line, std::string& key, std::string& value);
+/// "1", "on", "yes" and "true" are true, "0", "off", "no" and "false" are false; anything else is `fallback`.
+bool ParseBool(const std::string& value, bool fallback);
+
+} // namespace DcpSettings

@@ -1,0 +1,627 @@
+#include "settings.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <deque>
+#include <fstream>
+#include <initializer_list>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+#include "dcp_keys.h"
+#include "dcp_launcher.h"
+#include "dcp_resolution.h"
+#include "game_files.h"
+#include "game_process.h"
+#include "net/online_version.h"
+#include "online_settings.h"
+#include "text_languages.h"
+#include "utf8.h"
+
+namespace dcp {
+namespace {
+
+constexpr ManagedSetting kBaseSettings[] = {
+    {kShowLauncherKey, "1"},
+    {kDisplayModeKey, "windowed"},
+    {kWindowWidthKey, "1920"},
+    {kWindowHeightKey, "1080"},
+    {kMonitorKey, "1"},
+    {kVSyncKey, "1"},
+    {kPresentationKey, kDefaultPresentation},
+    {kUpscaleKey, "0"},
+    {kSharpenKey, "1"},
+    {kSharpenStrengthKey, "75"},
+#ifdef __SWITCH__
+    {kRenderResolutionKey, "720p"},
+#else
+    {kRenderResolutionKey, kNativeResolution},
+#endif
+    {kAspectRatioKey, kDefaultAspectRatio},
+    {kTrueUltrawideKey, "0"},
+    {kGraphicsCardKey, ""},
+    {kRendererKey, kDefaultRenderer},
+    {kAntiAliasingKey, "0"},
+    {kAnisotropyKey, "0"},
+    {kTextLanguageKey, "english"},
+    {kFrameRateKey, "60"},
+    {kShowFpsTitleKey, "0"},
+    {kShowResolutionTitleKey, "0"},
+    {kShowFrameCounterKey, "0"},
+    {kDetailedLoggingKey, "1"},
+    {kControllerPromptsKey, "playstation"},
+    {kArachnophobiaSafeModeKey, "0"},
+    {kJapaneseNpcVoicesKey, "0"},
+    {kAllowOverlayProgramsKey, "0"},
+    {kSkipIntroKey, "0"},
+#ifdef __SWITCH__
+    {kJapaneseMenuButtonsKey, "1"},   // PS4NX: A confirms
+#else
+    {kJapaneseMenuButtonsKey, "0"},
+#endif
+    {kControllerRumbleKey, "1"},
+    {kMouseControlsKey, "1"},
+    {kMouseSensitivityKey, "100"},
+    {kStorySkipOfferKey, "0"},
+    {kTutorialSkipOfferKey, "0"},
+    {kUnlockGalleryKey, "0"},
+    {kEnableBossBattleKey, "0"},
+    {kUnlockLabyrinthKey, "0"},
+    {kUnlockUltimateTowerKey, "0"},
+    {kOnlineEnabledKey, "0"},
+    {kOnlineNameKey, net::kDefaultOnlineName},
+    {kOnlineUdpPortKey, "0"},
+    {kOnlineStunKey, net::kDefaultStunServers},
+    {kConnectionTestPortKey, "0"},
+    {kPingDisplayKey, "0"},
+    {kLobbyVisibleKey, "0"},
+#ifdef __SWITCH__
+    {kEarlyStoryOnlineKey, "1"}, // PS4NX: on by default, so the Network Menu is there before story step 45
+#else
+    {kEarlyStoryOnlineKey, "0"},
+#endif
+    {cheats::kInfiniteHealthKey, "0"},
+    {cheats::kInfiniteAllyHealthKey, "0"},
+    {cheats::kInfiniteManaKey, "0"},
+    {cheats::kInfiniteAllyManaKey, "0"},
+    {cheats::kInfiniteLivesKey, "0"},
+    {cheats::kInfiniteDurabilityKey, "0"},
+    {cheats::kInfiniteAllyDurabilityKey, "0"},
+    {cheats::kInfiniteArrowsKey, "0"},
+    {cheats::kInfiniteSkillPointsKey, "0"},
+    {cheats::kInfiniteSkillUsesKey, "0"},
+    {cheats::kInfiniteItemsKey, "0"},
+    {cheats::kInfiniteAllySkillUsesKey, "0"},
+    {cheats::kInfiniteAllyItemsKey, "0"},
+    {cheats::kInfiniteGoldKey, "0"},
+    {cheats::kMovementSpeedKey, "1"},
+    {cheats::kLegacyMovementSpeedKey, "0"},
+    {cheats::kExperienceMultiplierKey, "1"},
+    {cheats::kDamageTakenKey, "100"},
+    {cheats::kDamageMultiplierKey, "1"},
+    {kLauncherXKey, ""},
+    {kLauncherYKey, ""},
+    {kLauncherWidthKey, ""},
+    {kLauncherHeightKey, ""},
+    {kLauncherMaximizedKey, "0"},
+    {kLauncherFullscreenKey, "0"},
+};
+
+constexpr std::string_view kPlacementKeys[] = {kLauncherXKey,         kLauncherYKey,         kLauncherWidthKey,
+                                                kLauncherHeightKey,    kLauncherMaximizedKey, kLauncherFullscreenKey};
+
+constexpr char kFileHeader[] =
+    "# Dragon's Crown Pro user settings (written by the launcher; F11 saves the display mode).\n"
+    "# Remove a line to use the default.\n";
+
+} // namespace
+
+std::span<const ManagedSetting> ManagedSettings() {
+    static const std::vector<ManagedSetting> settings = [] {
+        static std::deque<std::string> default_names;
+        std::vector<ManagedSetting> all(std::begin(kBaseSettings), std::end(kBaseSettings));
+        for (const DcpKeyInfo& action : dcp_key_actions) {
+            char name[32];
+            default_names.emplace_back(dcp_key_name(action.default_scancode, name, sizeof(name)));
+            all.push_back({action.ini_key, default_names.back()});
+        }
+        for (const DcpMouseActionInfo& action : dcp_mouse_actions) {
+            all.push_back({action.ini_key, dcp_mouse_button_name(action.default_button)});
+        }
+        all.push_back({dcp_wheel_up_key, dcp_wheel_target_name(DCP_WHEEL_NONE)});
+        all.push_back({dcp_wheel_down_key, dcp_wheel_target_name(DCP_WHEEL_NONE)});
+        return all;
+    }();
+    return settings;
+}
+
+bool IsValidSetting(std::string_view key, std::string_view value) {
+    const auto one_of = [&](std::initializer_list<std::string_view> values) {
+        return std::find(values.begin(), values.end(), value) != values.end();
+    };
+    if (std::any_of(std::begin(dcp_key_actions), std::end(dcp_key_actions),
+                    [&](const DcpKeyInfo& action) { return key == action.ini_key; })) {
+        return dcp_key_from_name(std::string(value).c_str()) != 0;
+    }
+    if (const std::string mouse_key(key); dcp_mouse_setting_key(mouse_key.c_str())) {
+        return dcp_mouse_setting_value_valid(mouse_key.c_str(), std::string(value).c_str()) != 0;
+    }
+    if (key == kDisplayModeKey) {
+        return one_of({"windowed", "borderless"});
+    }
+    if (key == kAnisotropyKey) {
+        return one_of({"0", "2", "4", "8", "16"});
+    }
+    if (key == kTextLanguageKey) {
+        const std::span<const GameBuild> builds = SupportedBuilds();
+        return std::any_of(builds.begin(), builds.end(), [&](const GameBuild& build) {
+            const std::span<const TextLanguage> languages = TextLanguagesOf(&build);
+            return std::any_of(languages.begin(), languages.end(),
+                               [&](const TextLanguage& language) { return value == language.key; });
+        });
+    }
+    if (key == kFrameRateKey) {
+        return one_of({"30", "60", "90", "120", "144", "165", "240", "0"});
+    }
+    if (key == kPresentationKey) {
+        return std::any_of(std::begin(kPresentationChoices), std::end(kPresentationChoices),
+                           [&](const PresentationChoice& choice) { return value == choice.key; });
+    }
+    if (key == kRendererKey) {
+        return std::any_of(std::begin(kRendererChoices), std::end(kRendererChoices),
+                           [&](const RendererChoice& choice) { return value == choice.key; });
+    }
+    if (key == kControllerPromptsKey) {
+        return one_of({"playstation", "xbox"});
+    }
+    if (key == cheats::kDamageTakenKey) {
+        return std::any_of(std::begin(cheats::kDamageTakenChoices), std::end(cheats::kDamageTakenChoices),
+                           [&](const cheats::Choice& choice) { return value == choice.saved; });
+    }
+    if (key == cheats::kDamageMultiplierKey) {
+        return std::any_of(std::begin(cheats::kDamageMultiplierChoices), std::end(cheats::kDamageMultiplierChoices),
+                           [&](const cheats::Choice& choice) { return value == choice.saved; });
+    }
+    if (key == cheats::kExperienceMultiplierKey) {
+        return std::any_of(std::begin(cheats::kExperienceChoices), std::end(cheats::kExperienceChoices),
+                           [&](const cheats::Choice& choice) { return value == choice.saved; });
+    }
+    if (key == cheats::kMovementSpeedKey) {
+        return std::any_of(std::begin(cheats::kMovementSpeedChoices), std::end(cheats::kMovementSpeedChoices),
+                           [&](const cheats::Choice& choice) { return value == choice.saved; });
+    }
+    if (key == kRenderResolutionKey) {
+        return std::any_of(std::begin(dcp_resolutions), std::end(dcp_resolutions),
+                           [&](const DcpResolution& resolution) { return value == resolution.key; });
+    }
+    if (key == kAspectRatioKey) {
+        return std::any_of(std::begin(dcp_aspect_ratios), std::end(dcp_aspect_ratios),
+                           [&](const DcpAspectRatio& aspect) { return value == aspect.key; });
+    }
+    if (IsOnlineSetting(key)) {
+        return IsValidOnlineSetting(key, value);
+    }
+    return true;
+}
+
+bool IsLauncherPlacementSetting(std::string_view key) {
+    for (const std::string_view placement_key : kPlacementKeys) {
+        if (placement_key == key) {
+            return true;
+        }
+    }
+    return false;
+}
+
+LauncherSettings::LauncherSettings(std::filesystem::path file) : file_(std::move(file)) {
+    true_value = "1";
+    false_value = "0";
+    const trg::TextFileSettings stored(Utf8(file_));
+    for (const ManagedSetting& setting : ManagedSettings()) {
+        if (stored.Has(setting.key)) {
+            saved_[std::string(setting.key)] = stored.Get(setting.key);
+        }
+    }
+    pending_ = saved_;
+}
+
+std::string LauncherSettings::Get(std::string_view key, std::string_view def) const {
+    const auto it = pending_.find(key);
+    if (it == pending_.end() || it->second.empty() || !IsValidSetting(key, it->second)) {
+        return std::string(def);
+    }
+    return it->second;
+}
+
+void LauncherSettings::Set(std::string_view key, std::string value) {
+    pending_[std::string(key)] = std::move(value);
+}
+
+bool LauncherSettings::Save() {
+    Values changes;
+    for (const auto& [key, value] : pending_) {
+        const auto saved = saved_.find(key);
+        if (saved == saved_.end() || saved->second != value) {
+            changes.emplace(key, value);
+        }
+    }
+    if (changes.empty()) {
+        return true;
+    }
+    if (!WriteFile(changes)) {
+        return false;
+    }
+    for (const auto& [key, value] : changes) {
+        saved_[key] = value;
+    }
+    return true;
+}
+
+bool LauncherSettings::SaveNow(const Values& values) {
+    if (!WriteFile(values)) {
+        return false;
+    }
+    for (const auto& [key, value] : values) {
+        saved_[key] = value;
+        pending_[key] = value;
+    }
+    return true;
+}
+
+void LauncherSettings::ResetToDefaults() {
+    for (const ManagedSetting& setting : ManagedSettings()) {
+        if (!IsLauncherPlacementSetting(setting.key) && !IsOnlineSetting(setting.key)) {
+            pending_[std::string(setting.key)] = std::string(setting.default_value);
+        }
+    }
+}
+
+bool LauncherSettings::WriteFile(const Values& changes) {
+    std::error_code ec;
+    std::filesystem::create_directories(file_.parent_path(), ec);
+    if (!std::filesystem::exists(file_, ec)) {
+        std::ofstream(file_) << kFileHeader;
+    }
+    trg::TextFileSettings file(Utf8(file_));
+    for (const auto& [key, value] : changes) {
+        file.Set(key, value);
+    }
+    return file.Save();
+}
+
+std::string FrameRateLabel(int fps) {
+    if (fps == 0) {
+        return "Unlimited";
+    }
+    if (fps == 60) {
+        return "60 FPS (Original)";
+    }
+    return std::to_string(fps) + " FPS";
+}
+
+bool TurnCheatsOff(trg::SettingsStore& settings) {
+    bool changed = false;
+    for (const cheats::CheatInfo& cheat : cheats::kCheats) {
+        if (settings.GetBool(cheat.key, cheats::kCheatDefault)) {
+            settings.SetBool(cheat.key, false);
+            changed = true;
+        }
+    }
+    if (settings.GetBool(cheats::kLegacyMovementSpeedKey, false)) {
+        settings.SetBool(cheats::kLegacyMovementSpeedKey, false);
+        changed = true;
+    }
+    for (const char* key : {cheats::kMovementSpeedKey, cheats::kExperienceMultiplierKey, cheats::kDamageMultiplierKey}) {
+        if (settings.Get(key, "1") != "1") {
+            settings.Set(key, "1");
+            changed = true;
+        }
+    }
+    if (settings.Get(cheats::kDamageTakenKey, "100") != "100") {
+        settings.Set(cheats::kDamageTakenKey, "100");
+        changed = true;
+    }
+    return changed;
+}
+
+bool NormalizeTextLanguage(trg::SettingsStore& settings, std::span<const TextLanguage> languages) {
+    const std::string saved = settings.Get(kTextLanguageKey, languages.front().key);
+    const std::string_view effective = ResolveTextLanguage(languages, saved).key;
+    if (saved == effective) {
+        return false;
+    }
+    settings.Set(kTextLanguageKey, std::string(effective));
+    return true;
+}
+
+bool LauncherWanted(bool game_ready, bool show_setting, bool shift_held, bool skip_once) {
+    if (!game_ready) {
+        return true;
+    }
+    return !skip_once && (shift_held || show_setting);
+}
+
+} // namespace dcp
+
+extern "C" int dcp_render_resolution(const char* settings_file, const char* image_dir) {
+    using namespace dcp;
+    if (RestrictedToNativeResolution(BuildOfImageDir(image_dir))) {
+        return 0;
+    }
+    const LauncherSettings settings(PathFromUtf8(settings_file ? settings_file : ""));
+#ifdef __SWITCH__
+    return dcp_resolution_index(settings.Get(kRenderResolutionKey, "720p").c_str());   // PS4NX default
+#else
+    return dcp_resolution_index(settings.Get(kRenderResolutionKey, kNativeResolution).c_str());
+#endif
+}
+
+extern "C" int dcp_aspect_ratio(const char* settings_file, const char* image_dir) {
+    using namespace dcp;
+    if (RestrictedToNativeResolution(BuildOfImageDir(image_dir))) {
+        return 0;
+    }
+    const LauncherSettings settings(PathFromUtf8(settings_file ? settings_file : ""));
+    return dcp_aspect_index(settings.Get(kAspectRatioKey, kDefaultAspectRatio).c_str());
+}
+
+extern "C" unsigned dcp_saved_cheats(const char* settings_file) {
+    using namespace dcp;
+    const LauncherSettings settings(PathFromUtf8(settings_file ? settings_file : ""));
+    unsigned mask = 0;
+    for (const cheats::CheatInfo& cheat : cheats::kCheats) {
+        if (settings.GetBool(cheat.key, cheats::kCheatDefault)) {
+            mask |= cheats::Bit(cheat.cheat);
+        }
+    }
+    return mask;
+}
+
+extern "C" int dcp_saved_experience_multiplier(const char* settings_file) {
+    using namespace dcp;
+    const LauncherSettings settings(PathFromUtf8(settings_file ? settings_file : ""));
+    return cheats::ExperienceMultiplierFromSaved(settings.Get(cheats::kExperienceMultiplierKey, "1"));
+}
+
+extern "C" int dcp_saved_damage_taken(const char* settings_file) {
+    using namespace dcp;
+    const LauncherSettings settings(PathFromUtf8(settings_file ? settings_file : ""));
+    return cheats::DamageTakenFromSaved(settings.Get(cheats::kDamageTakenKey, "100"));
+}
+
+extern "C" int dcp_saved_damage_multiplier(const char* settings_file) {
+    using namespace dcp;
+    const LauncherSettings settings(PathFromUtf8(settings_file ? settings_file : ""));
+    return cheats::DamageMultiplierFromSaved(settings.Get(cheats::kDamageMultiplierKey, "1"));
+}
+
+extern "C" int dcp_saved_movement_speed(const char* settings_file) {
+    using namespace dcp;
+    const LauncherSettings settings(PathFromUtf8(settings_file ? settings_file : ""));
+    if (settings.Has(cheats::kMovementSpeedKey)) {
+        return cheats::MovementSpeedFromSaved(settings.Get(cheats::kMovementSpeedKey));
+    }
+    return cheats::MovementSpeedFromLegacy(settings.Get(cheats::kLegacyMovementSpeedKey));
+}
+
+extern "C" int dcp_japanese_npc_voices(const char* settings_file) {
+    using namespace dcp;
+    if (!settings_file || !*settings_file) {
+        return 0;
+    }
+    const LauncherSettings settings(PathFromUtf8(settings_file));
+    return settings.GetBool(kJapaneseNpcVoicesKey, false) ? 1 : 0;
+}
+
+extern "C" int dcp_true_ultrawide(const char* settings_file) {
+    using namespace dcp;
+    if (!settings_file || !*settings_file) {
+        return 0;
+    }
+    const LauncherSettings settings(PathFromUtf8(settings_file));
+    return settings.GetBool(kTrueUltrawideKey, false) ? 1 : 0;
+}
+
+extern "C" int dcp_skip_intro(const char* settings_file) {
+    using namespace dcp;
+    const LauncherSettings settings(PathFromUtf8(settings_file ? settings_file : ""));
+    return settings.GetBool(kSkipIntroKey, false) ? 1 : 0;
+}
+
+extern "C" int dcp_japanese_menu_buttons(const char* settings_file) {
+    using namespace dcp;
+    const LauncherSettings settings(PathFromUtf8(settings_file ? settings_file : ""));
+#ifdef __SWITCH__
+    return settings.GetBool(kJapaneseMenuButtonsKey, true) ? 1 : 0;   // PS4NX default: A confirms
+#else
+    return settings.GetBool(kJapaneseMenuButtonsKey, false) ? 1 : 0;
+#endif
+}
+
+extern "C" int dcp_controller_rumble(const char* settings_file) {
+    using namespace dcp;
+    const LauncherSettings settings(PathFromUtf8(settings_file ? settings_file : ""));
+    return settings.GetBool(kControllerRumbleKey, true) ? 1 : 0;
+}
+
+extern "C" int dcp_unlock_gallery(const char* settings_file) {
+    using namespace dcp;
+    const LauncherSettings settings(PathFromUtf8(settings_file ? settings_file : ""));
+    return settings.GetBool(kUnlockGalleryKey, false) ? 1 : 0;
+}
+
+extern "C" int dcp_enable_boss_battle(const char* settings_file) {
+    using namespace dcp;
+    const LauncherSettings settings(PathFromUtf8(settings_file ? settings_file : ""));
+    return settings.GetBool(kEnableBossBattleKey, false) ? 1 : 0;
+}
+
+extern "C" unsigned dcp_endgame_unlocks(const char* settings_file) {
+    using namespace dcp;
+    const LauncherSettings settings(PathFromUtf8(settings_file ? settings_file : ""));
+    return (settings.GetBool(kUnlockLabyrinthKey, false) ? 1u : 0u) | (settings.GetBool(kUnlockUltimateTowerKey, false) ? 2u : 0u);
+}
+
+extern "C" int dcp_early_story_online(const char* settings_file) {
+    using namespace dcp;
+    if (const char* forced = std::getenv("DCP_EARLY_STORY_ONLINE"); forced && *forced) {
+        if (!std::strcmp(forced, "1") || !std::strcmp(forced, "on") || !std::strcmp(forced, "true")) return 1;
+        if (!std::strcmp(forced, "0") || !std::strcmp(forced, "off") || !std::strcmp(forced, "false")) return 0;
+    }
+    const LauncherSettings settings(PathFromUtf8(settings_file ? settings_file : ""));
+#ifdef __SWITCH__
+    return settings.GetBool(kEarlyStoryOnlineKey, true) ? 1 : 0;
+#else
+    return settings.GetBool(kEarlyStoryOnlineKey, false) ? 1 : 0;
+#endif
+}
+
+extern "C" unsigned dcp_skip_offers(const char* settings_file) {
+    using namespace dcp;
+    const LauncherSettings settings(PathFromUtf8(settings_file ? settings_file : ""));
+    return (settings.GetBool(kStorySkipOfferKey, false) ? 1u : 0u) | (settings.GetBool(kTutorialSkipOfferKey, false) ? 2u : 0u);
+}
+
+extern "C" int dcp_detailed_logging(const char* settings_file) {
+    using namespace dcp;
+    if (!settings_file || !*settings_file) {
+        return 1;
+    }
+    const LauncherSettings settings(PathFromUtf8(settings_file));
+    return settings.GetBool(kDetailedLoggingKey, true) ? 1 : 0;
+}
+
+namespace dcp {
+namespace {
+
+const char* OnOff(bool on) { return on ? "on" : "off"; }
+
+} // namespace
+
+std::string SettingsSummary(const LauncherSettings& settings, const GameBuild* build,
+                            std::span<const TextLanguage> languages, const DcpRunSettings* run) {
+    std::string out;
+    const auto line = [&out](const std::string& text) { out += "Settings: " + text + "\n"; };
+    const char* build_label = run ? run->game_build : build ? build->label : nullptr;
+    line("Dragon's Crown Pro PC v" + net::port_version() + ", " + net::host_platform() + ", online protocol " +
+         std::to_string(net::kOnlineProtocolVersion) + ", game build " +
+         (build_label ? build_label : "not a supported build"));
+
+    if (!SameLanguages(languages, TextLanguagesOf(build))) {
+        line(std::string("Menu & Subtitles languages in ") + build->translation->archive + ": " + LanguageNames(languages));
+    }
+    const std::string saved_language = settings.Get(kTextLanguageKey);
+    const TextLanguage& language = ResolveTextLanguage(languages, saved_language);
+    if (const std::string note = UnavailableLanguageNote(saved_language, language); !note.empty()) {
+        line(note);
+    }
+
+    bool online_play = run && run->online_play;
+    if (!run) {
+        net::OnlineConfig online = ReadOnlineConfig(settings.file());
+        net::apply_environment(online);
+        online_play = online.enabled;
+    }
+    line(online_play ? std::string("Online Play on, Ping display ") + OnOff(settings.GetBool(kPingDisplayKey, false)) +
+                           ", cheats locked for Online Play"
+                     : std::string("Online Play off"));
+
+    const std::string mode = settings.Get(kDisplayModeKey, "windowed");
+    line(std::string("Window ") + (mode == "borderless" ? "Borderless Fullscreen" : "Windowed") + ", frame rate " +
+         FrameRateLabel(std::atoi(settings.Get(kFrameRateKey, "60").c_str())) + ", frame counter " +
+         OnOff(settings.GetBool(kShowFrameCounterKey, false)) + ", frame rate in title " +
+         OnOff(settings.GetBool(kShowFpsTitleKey, false)) + ", render resolution in title " +
+         OnOff(settings.GetBool(kShowResolutionTitleKey, false)));
+
+    const bool ultrawide = settings.GetBool(kTrueUltrawideKey, false);
+    if (run) {
+        line("Render resolution " + std::to_string(run->render_width) + "x" + std::to_string(run->render_height) + " (" +
+             run->render_resolution + "), aspect ratio " + run->aspect_ratio + ", True Ultrawide " +
+             OnOff(run->true_ultrawide_effective) + (ultrawide && !run->true_ultrawide_effective ? " (requested on)" : ""));
+    } else {
+        line("Render resolution " + settings.Get(kRenderResolutionKey, kNativeResolution) + ", aspect ratio " +
+             settings.Get(kAspectRatioKey, kDefaultAspectRatio) + ", True Ultrawide requested " + OnOff(ultrawide));
+    }
+
+    const bool voices_supported = SupportsJapaneseNpcVoices(build);
+    line(std::string("Menu & Subtitles ") + std::string(language.name) + ", Japanese NPC Voices " +
+         (voices_supported ? OnOff(settings.GetBool(kJapaneseNpcVoicesKey, false)) : "unsupported") +
+         ", Arachnophobia Safe Mode " + OnOff(settings.GetBool(kArachnophobiaSafeModeKey, false)));
+
+    const bool story = run ? (run->skip_offers & 1u) != 0 : settings.GetBool(kStorySkipOfferKey, false);
+    const bool tutorial = run ? (run->skip_offers & 2u) != 0 : settings.GetBool(kTutorialSkipOfferKey, false);
+    const bool intro = run ? run->skip_intro != 0 : settings.GetBool(kSkipIntroKey, false);
+    const bool buttons = run ? run->japanese_menu_buttons != 0 : settings.GetBool(kJapaneseMenuButtonsKey, false);
+    const bool gallery = run ? run->unlock_gallery != 0 : settings.GetBool(kUnlockGalleryKey, false);
+    const bool labyrinth = run ? (run->endgame_unlocks & 1u) != 0 : settings.GetBool(kUnlockLabyrinthKey, false);
+    const bool ultimate_tower = run ? (run->endgame_unlocks & 2u) != 0 : settings.GetBool(kUnlockUltimateTowerKey, false);
+    line(std::string("Skip Intro ") + OnOff(intro) + ", Japanese Menu Buttons " + OnOff(buttons) + ", Story Skip Offer " + OnOff(story) + ", Tutorial Skip Offer " +
+         OnOff(tutorial) + ", Unlock Gallery " + OnOff(gallery) + ", Boss Battle " +
+         OnOff(settings.GetBool(kEnableBossBattleKey, false)) + ", Unlock Labyrinth of Chaos " + OnOff(labyrinth) +
+         ", Unlock Ultimate + Tower of Mirages " + OnOff(ultimate_tower) +
+         ", overlay programs " +
+         (kSeparateGameProcessAvailable ? OnOff(settings.GetBool(kAllowOverlayProgramsKey, false)) : "unsupported"));
+    return out;
+}
+
+} // namespace dcp
+
+extern "C" void dcp_log_settings_summary(const char* settings_file, const char* image_dir, const char* app0,
+                                         const DcpRunSettings* run) {
+    using namespace dcp;
+    const LauncherSettings settings(PathFromUtf8(settings_file ? settings_file : ""));
+    const GameBuild* build = BuildOfImageDir(image_dir);
+    const std::vector<TextLanguage> languages = InstalledTextLanguages(PathFromUtf8(app0 ? app0 : ""), build);
+    std::fputs(SettingsSummary(settings, build, languages, run).c_str(), stdout);
+}
+
+namespace {
+// PS4NX: on Switch a text language the game does not have (the "english" default, on the Asian release) means Korean
+// when the game has it, not the first language of the list (Traditional Chinese). An NSP made without a dcp.ini, or
+// run where the installer's dcp.ini is missing (another SD card, an emulator), still shows Korean.
+std::string TextLanguageSetting(const dcp::LauncherSettings& settings, const std::vector<dcp::TextLanguage>& languages) {
+    std::string key = settings.Get(dcp::kTextLanguageKey);
+#ifdef __SWITCH__
+    bool offered = false;
+    for (const dcp::TextLanguage& language : languages) offered = offered || language.key == key;
+    if (!offered) {
+        for (const dcp::TextLanguage& language : languages) {
+            if (language.key == "korean") return "korean";
+        }
+    }
+#else
+    (void)languages;
+#endif
+    return key;
+}
+} // namespace
+
+extern "C" int dcp_text_language_is_portuguese_brazil(const char* settings_file, const char* image_dir, const char* app0) {
+    using namespace dcp;
+    const GameBuild* build = BuildOfImageDir(image_dir);
+    const LauncherSettings settings(PathFromUtf8(settings_file ? settings_file : ""));
+    const std::vector<TextLanguage> languages = InstalledTextLanguages(PathFromUtf8(app0 ? app0 : ""), build);
+    return ResolveTextLanguage(languages, TextLanguageSetting(settings, languages)).key == kPortugueseBrazilKey;
+}
+
+extern "C" void dcp_text_language_key(const char* settings_file, const char* image_dir, const char* app0, char* out,
+                                      size_t size) {
+    using namespace dcp;
+    if (!out || !size) return;
+    const GameBuild* build = BuildOfImageDir(image_dir);
+    const LauncherSettings settings(PathFromUtf8(settings_file ? settings_file : ""));
+    const std::vector<TextLanguage> languages = InstalledTextLanguages(PathFromUtf8(app0 ? app0 : ""), build);
+    const std::string_view key = ResolveTextLanguage(languages, TextLanguageSetting(settings, languages)).key;
+    std::snprintf(out, size, "%.*s", int(key.size()), key.data());
+}
+
+extern "C" int dcp_text_language(const char* settings_file, const char* image_dir, const char* app0) {
+    using namespace dcp;
+    const GameBuild* build = BuildOfImageDir(image_dir);
+    const LauncherSettings settings(PathFromUtf8(settings_file ? settings_file : ""));
+    const std::vector<TextLanguage> languages = InstalledTextLanguages(PathFromUtf8(app0 ? app0 : ""), build);
+    return ResolveTextLanguage(languages, TextLanguageSetting(settings, languages)).ps4_id;
+}
