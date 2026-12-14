@@ -49,8 +49,8 @@ jobs:
           export CCACHE_DIR=$PWD/.ccache CCACHE_BASEDIR=$PWD CCACHE_COMPILERCHECK=content CCACHE_MAXSIZE=2G
           export CMAKE_C_COMPILER_LAUNCHER=ccache CMAKE_CXX_COMPILER_LAUNCHER=ccache
           ccache -z || true
-          # This public build repository numbers its runs from 1: the build number continues the private one (run 3 = 307).
-          build=$(( ${{ github.run_number }} + 304 ))
+          # This public build repository numbers its runs from 1: the build number continues the private one (run 4 = 312, DQP-NX 15.1: the party gift test builds were 15.0).
+          build=$(( ${{ github.run_number }} + 308 ))
           printf 'const char ps4nx_build_tag[] = "ps4nx-%s";\n' "$build" > src/nx/build_tag.c
           echo "PS4NX_BUILD=$build" >> "$GITHUB_ENV"
           # the version players see, as src/nx/build_version.h: 3.0 from build 191, one step per build
