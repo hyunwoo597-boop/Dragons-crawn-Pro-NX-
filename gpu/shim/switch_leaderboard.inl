@@ -151,6 +151,7 @@ dcp::net::Json SwitchBoardSnapshot() {
 // PS4NX: what was last sent, so a ranking opened after a new record sends it by itself (one publish carries every
 // board). The thread that sent it leaves the value here; the menu saves it to nx.ini (setenv is not thread safe).
 std::atomic<uint64_t> switch_board_sent_pending{0};
+bool switch_board_report = false;
 uint64_t SwitchBoardHash(const dcp::net::Json& entries) {
     uint64_t h = 1469598103934665603ULL;
     for (unsigned char c : entries.dump()) h = (h ^ c) * 1099511628211ULL;
@@ -251,9 +252,31 @@ void RequestSwitchBoard(const char* action, std::string name = {}, bool then_lis
 }
 void OpenSwitchLeaderboard(int category) {
     if (category==6) {
-        if (!nx_platform_save_ini("LEADERBOARD_PARTICIPATE",board_participating()?"0":"1"))
-            state.status = "Could not save nx.ini.";
-        else state.status.clear();
+        const bool joining = !board_participating();
+        if (!nx_platform_save_ini("LEADERBOARD_PARTICIPATE",joining?"1":"0")) { state.status = "Could not save nx.ini."; return; }
+        state.status.clear();
+        if (!joining) return;
+        // PS4NX: turning it on registers every record at once (boss times, 20 bosses, characters, wins, trophies);
+        // the name is asked only the first time.
+        {
+            auto& data=SwitchBoard();
+            std::lock_guard<std::mutex> lock(data.mutex);
+            if (data.busy) { state.status="순위표 서버와 통신 중입니다. 잠시 후 다시 켜 주세요."; return; }
+        }
+        std::string name = SavedBoardName();
+        if (name.empty()) {
+            char typed[32] = {};
+            if (nx_platform_keyboard("SwitchPlayer", "공개 순위 이름 (영문/숫자)", 16, typed, sizeof(typed)) != 1 || !typed[0]) {
+                state.status = "이름을 정하지 않아 아직 등록하지 않았어요. 순위표를 열고 X로 등록할 수 있어요.";
+                return;
+            }
+            name = dcp::net::online_name(typed);
+            nx_platform_save_ini("LEADERBOARD_NAME", name.c_str());
+        }
+        switch_board_index = 0;
+        RequestSwitchBoard("publish", name);
+        switch_board_report = true;
+        state.status = "순위표에 내 기록 전체를 등록하는 중...";
         return;
     }
     {
@@ -290,6 +313,11 @@ bool HandleSwitchLeaderboard() {
         char text[24];
         std::snprintf(text, sizeof text, "%016llx", (unsigned long long)sent);
         nx_platform_save_ini("LEADERBOARD_SENT", text);
+    }
+    if (switch_board_report) { // the result of the registration started by turning participation on
+        auto& d = SwitchBoard();
+        std::lock_guard<std::mutex> lock(d.mutex);
+        if (!d.busy) { switch_board_report = false; state.status = d.status == "기록 등록 완료" ? "순위표에 내 기록 전체를 등록했어요." : d.status; }
     }
     if (!switch_board_open) return false;
     const auto press = [](ImGuiKey key) { return ImGui::IsKeyPressed(key, false); };
