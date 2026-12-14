@@ -1,0 +1,128 @@
+# PS4NX: Switch runtime build in the public build repository (GitHub Actions is free for public repositories).
+# Same steps as switch-nro.yml's build job; the files come back as a workflow artifact.
+name: PS4NX Switch build (public)
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ps4nx-public-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    container:
+      image: devkitpro/devkita64:latest
+    timeout-minutes: 180
+    steps:
+      - name: Host tools
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            git ca-certificates python3 python3-venv python3-pip flex bison pkg-config build-essential xz-utils ccache
+      - uses: actions/checkout@v4
+      # Mesa only changes with its pinned commit or patch: built once, then restored (about 10 minutes saved).
+      - name: Mesa SDK cache
+        uses: actions/cache@v4
+        with:
+          path: third_party/mesa-switch/mesa-install
+          key: mesa-${{ hashFiles('tools/build_nx.sh', 'patches/mesa-switch.patch') }}
+      # Compiler cache for the runtime itself (Box64, the renderer, the HLE): only changed files are compiled again.
+      - name: ccache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-${{ github.sha }}
+          restore-keys: ccache-
+      - name: devkitPro packages
+        run: |
+          dkp-pacman -Syu --noconfirm || true
+          dkp-pacman -S --needed --noconfirm switch-dev switch-sdl2 switch-freetype switch-libpng switch-glad switch-mesa switch-mbedtls switch-zlib switch-bzip2 switch-pkg-config switch-harfbuzz
+      - name: Build runtime
+        run: |
+          git config --global --add safe.directory '*'
+          export CCACHE_DIR=$PWD/.ccache CCACHE_BASEDIR=$PWD CCACHE_COMPILERCHECK=content CCACHE_MAXSIZE=2G
+          export CMAKE_C_COMPILER_LAUNCHER=ccache CMAKE_CXX_COMPILER_LAUNCHER=ccache
+          ccache -z || true
+          # This public build repository numbers its runs from 1: the build number continues the private one (305).
+          build=$(( ${{ github.run_number }} + 305 ))
+          printf 'const char ps4nx_build_tag[] = "ps4nx-%s";\n' "$build" > src/nx/build_tag.c
+          echo "PS4NX_BUILD=$build" >> "$GITHUB_ENV"
+          # the version players see, as src/nx/build_version.h: 3.0 from build 191, one step per build
+          if [ "$build" -ge 191 ]; then step=$((build - 191)); ver="$((3 + step / 10)).$((step % 10))"
+          else ver=$(printf '%d.%02d' "$((1 + build / 100))" "$((build % 100))"); fi
+          display="DQP-NX $ver"
+          echo "DQP_NX_VERSION=$ver" >> "$GITHUB_ENV"
+          echo "DQP_NX_DISPLAY=$display" >> "$GITHUB_ENV"
+          bash tools/build_nx.sh
+          ccache -s || true
+          ls -la build-nx/bin/*.elf build-nx/*.nro
+      - name: Build installer
+        run: |
+          export PATH=$DEVKITPRO/tools/bin:$PATH
+          mkdir -p installer/romfs/runtime
+          elf2nso build-nx/bin/dragons_crown_pro.elf installer/romfs/runtime/main
+          npdmtool installer/runtime_npdm/ps4nx.json installer/romfs/runtime/main.npdm
+          cp installer/runtime_nx.ini installer/romfs/runtime/nx.ini
+          mkdir -p installer/third_party
+          git clone --depth 1 --branch v0.8.3 https://github.com/Cyan4973/xxHash.git installer/third_party/xxhash
+          command -v g++ >/dev/null || (apt-get update && apt-get install -y g++)
+          g++ -std=c++20 -O2 -Iinstaller/third_party/xxhash installer/tests/test_texprep.cpp installer/source/texprep_codec.cpp -o /tmp/test-texprep
+          /tmp/test-texprep
+          make -C installer -j4
+          mkdir -p out
+          cp "installer/Dragons Crown Nx _installer.nro" out/
+          cp build-nx/dragons_crown_pro.nro out/ps4nx_runtime.nro
+          # The installed NSP's exefs/main alone: an update without rebuilding the NSP
+          # (sdmc:/atmosphere/contents/<title id>/exefs/main).
+          cp installer/romfs/runtime/main out/main
+          cp installer/romfs/runtime/main.npdm out/main.npdm
+          python3 - <<'PYZIP'
+          import os, zipfile
+          import struct
+          from pathlib import Path
+          installer = Path("out/Dragons Crown Nx _installer.nro")
+          with installer.open("rb") as f:
+              f.seek(0x18)
+              aset = struct.unpack("<I", f.read(4))[0]
+              f.seek(aset)
+              assert f.read(4) == b"ASET"
+              f.seek(aset + 0x08)
+              icon_offset, icon_size = struct.unpack("<QQ", f.read(16))
+              f.seek(aset + icon_offset)
+              assert f.read(icon_size) == Path("installer/icon.jpg").read_bytes()
+              f.seek(aset + 0x18)
+              offset, size = struct.unpack("<QQ", f.read(16))
+              assert size >= 0x300
+              f.seek(aset + offset)
+              assert f.read(0x200).split(b"\0", 1)[0] == b"Dragons Crown Nx"
+              f.seek(aset + offset + 0x3060)
+              assert f.read(16).split(b"\0", 1)[0] == b"1.0"
+          with zipfile.ZipFile("out/Dragons_Crown_Nx_installer.zip", "w", zipfile.ZIP_DEFLATED) as bundle:
+              bundle.write(installer, "switch/" + installer.name)
+          version = os.environ["DQP_NX_VERSION"]
+          with zipfile.ZipFile(f"out/DQP-NX_{version}_main.zip", "w", zipfile.ZIP_DEFLATED) as archive:
+              archive.write("out/main", "atmosphere/contents/01C9940004FC2000/exefs/main")
+          PYZIP
+          # Symbols for reading crash.log addresses (main+0x...); not needed to play.
+          aarch64-none-elf-objcopy --only-keep-debug build-nx/bin/dragons_crown_pro.elf out/ps4nx_runtime_symbols.elf 2>/dev/null \
+            || cp build-nx/bin/dragons_crown_pro.elf out/ps4nx_runtime_symbols.elf
+          gzip -9 out/ps4nx_runtime_symbols.elf
+          cp installer/ps4nx_installer.elf out/ps4nx_installer_symbols.elf && gzip -9 out/ps4nx_installer_symbols.elf
+          ls -la out installer/romfs/runtime
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: ps4nx-${{ env.PS4NX_BUILD }}
+          path: |
+            out/main
+            out/main.npdm
+            out/DQP-NX_*_main.zip
+            out/ps4nx_runtime_symbols.elf.gz
+            out/Dragons_Crown_Nx_installer.zip
+          retention-days: 30

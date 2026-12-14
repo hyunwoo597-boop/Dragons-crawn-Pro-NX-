@@ -1,0 +1,5 @@
+-d
+/tmp/jc
+-cp
+/dev/null
+Native.java

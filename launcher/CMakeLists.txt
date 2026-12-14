@@ -1,0 +1,297 @@
+# The launcher: TRG Launcher (third_party/trg-launcher, fetched by tools\build.ps1) in a window of its own that is
+# closed before the loader creates the game window.
+set(TRG_DIR ${PROJECT_SOURCE_DIR}/third_party/trg-launcher)
+if (NOT EXISTS ${TRG_DIR}/include/trg/launcher.h)
+    message(FATAL_ERROR "TRG Launcher is missing: run tools\\build.ps1, which fetches it (gpu\\deps.txt).")
+endif()
+set(IMGUI_DIR ${PROJECT_SOURCE_DIR}/gpu/third_party/imgui)
+
+# TRG's settings file, platform helpers and HTTPS downloads do not need Dear ImGui.
+add_library(trg_core STATIC ${TRG_DIR}/src/settings.cpp ${TRG_DIR}/src/platform.cpp ${TRG_DIR}/src/download.cpp)
+target_include_directories(trg_core PUBLIC ${TRG_DIR}/include)
+target_compile_definitions(trg_core PRIVATE _CRT_SECURE_NO_WARNINGS)
+if (WIN32)
+    target_link_libraries(trg_core PRIVATE shell32 ole32 comdlg32 winhttp)
+else()
+    target_link_libraries(trg_core PRIVATE Threads::Threads)
+endif()
+
+# The launcher draws with the Dear ImGui compiled into the video core library.
+add_library(trg_launcher STATIC ${TRG_DIR}/src/launcher.cpp ${TRG_DIR}/src/headers.cpp)
+target_include_directories(trg_launcher PUBLIC ${IMGUI_DIR})
+target_compile_definitions(trg_launcher PRIVATE _CRT_SECURE_NO_WARNINGS)
+target_link_libraries(trg_launcher PUBLIC trg_core dcpgpu)
+
+# Written for C++17: in C++20 and later u8string() is a different type.
+set_target_properties(trg_core trg_launcher PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+
+add_library(dcp_imgui_sdl STATIC ${IMGUI_DIR}/backends/imgui_impl_sdl3.cpp ${IMGUI_DIR}/backends/imgui_impl_sdlrenderer3.cpp)
+target_include_directories(dcp_imgui_sdl PUBLIC ${IMGUI_DIR})
+target_link_libraries(dcp_imgui_sdl PUBLIC SDL3::SDL3)
+
+# Game files (check, PKG unpacking, install, boot image), the trophies (src/trophies), the settings file, the Display options and the Controller prompts patch:
+# no window needed (tests link only this).
+find_package(ZLIB REQUIRED)
+add_library(dcp_launcher_core STATIC boot_image.cpp build_diagnostics.cpp build_scan.cpp build_scan_sites.cpp controller_prompts.cpp cpk_patch.cpp file_browser.cpp fms_sheet.cpp game_files.cpp
+    feature_sites.cpp game_install.cpp game_patches.cpp game_process.cpp game_profile.cpp game_translation.cpp header_art.cpp incident_report.cpp latin_font.cpp cyrillic_font.cpp ${PROJECT_SOURCE_DIR}/src/latin_glyphs.c ${PROJECT_SOURCE_DIR}/src/cyrillic_glyphs.c log_scrubber.cpp report_history.cpp online_client.cpp online_settings.cpp online_view.cpp npc_voice_resources.cpp options.cpp page_icons.cpp paths.cpp pkg_extract.cpp resolution.c resolution_probe.c settings.cpp text_languages.cpp trophy_content.cpp
+    save_edit.cpp save_backup.cpp save_data.cpp save_discovery.cpp save_import.cpp game_texture.cpp game_mbs.cpp
+    sprite_render.cpp character_art.cpp editor_model.cpp appearance_custom.cpp appearance_runtime.cpp appearance_loader.cpp fighter_horns.cpp fighter_bare_head.cpp
+    appearance_remote.cpp ${PROJECT_SOURCE_DIR}/src/appearance_net.cpp
+    ${PROJECT_SOURCE_DIR}/src/trophies/trophy_data.cpp ${PROJECT_SOURCE_DIR}/src/trophies/trophy_key.cpp ${PROJECT_SOURCE_DIR}/src/trophies/trophy_pack.cpp
+    ${PROJECT_SOURCE_DIR}/src/trophies/trophy_runtime.cpp ${PROJECT_SOURCE_DIR}/src/trophies/trophy_service.cpp
+    ${PROJECT_SOURCE_DIR}/src/trophies/trophy_store.cpp ${PROJECT_SOURCE_DIR}/src/trophies/trophy_view.cpp
+    ${PROJECT_SOURCE_DIR}/src/trophies/trp_archive.cpp
+    ${PROJECT_SOURCE_DIR}/src/skip_intro.c ${PROJECT_SOURCE_DIR}/src/gallery_unlock.c ${PROJECT_SOURCE_DIR}/src/default_message_hook.c ${PROJECT_SOURCE_DIR}/src/menu_buttons.c ${PROJECT_SOURCE_DIR}/src/appearance_hooks.c
+    ${PROJECT_SOURCE_DIR}/src/guest_hook.c)
+target_include_directories(dcp_launcher_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(dcp_launcher_core PUBLIC trg_core SDL3::SDL3 dcp_ui_text dcp_keys dcp_net dcp_startup_phase PRIVATE ZLIB::ZLIB)
+# Hashes and ciphers: CNG on Windows, OpenSSL's libcrypto elsewhere.
+if (WIN32)
+    target_sources(dcp_launcher_core PRIVATE crypto_win.cpp)
+    target_link_libraries(dcp_launcher_core PRIVATE bcrypt)
+    set(DCP_LOG_SOURCE ${PROJECT_SOURCE_DIR}/src/runtime_log.c)
+else()
+    find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+    target_sources(dcp_launcher_core PRIVATE crypto_openssl.cpp)
+    target_link_libraries(dcp_launcher_core PRIVATE OpenSSL::Crypto)
+    set(DCP_LOG_SOURCE ${PROJECT_SOURCE_DIR}/src/runtime_log_posix.c)
+endif()
+set(DCP_LOG_SOURCES ${DCP_LOG_SOURCE} ${PROJECT_SOURCE_DIR}/src/runtime_session_log.c)
+
+# The Brazilian Portuguese translation (localization/pt-BR/sheets/*.json) as a table of byte arrays, game_translation.h.
+file(GLOB DCP_PTBR_SHEETS CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/localization/pt-BR/sheets/*.json)
+list(SORT DCP_PTBR_SHEETS)
+# Rewritten only when the list changes, so adding or removing a sheet regenerates the source.
+set(DCP_PTBR_LIST ${CMAKE_BINARY_DIR}/generated/ptbr_sheets.txt)
+file(CONFIGURE OUTPUT ${DCP_PTBR_LIST} CONTENT "${DCP_PTBR_SHEETS}")
+set(DCP_PTBR_SOURCE ${CMAKE_BINARY_DIR}/generated/ptbr_translation_data.cpp)
+add_custom_command(OUTPUT ${DCP_PTBR_SOURCE}
+    COMMAND ${CMAKE_COMMAND} -DINPUT_LIST=${DCP_PTBR_LIST} -DOUTPUT=${DCP_PTBR_SOURCE} -DSYMBOL=kPtBrTranslation
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/embed_files.cmake
+    DEPENDS ${DCP_PTBR_LIST} ${DCP_PTBR_SHEETS} ${CMAKE_CURRENT_SOURCE_DIR}/embed_files.cmake
+    COMMENT "Embedding the pt-BR translation")
+target_sources(dcp_launcher_core PRIVATE ${DCP_PTBR_SOURCE})
+
+# The source record hashes of the slots PT-BR maps by index (localization/pt-BR/sources/*.json), game_translation.h.
+file(GLOB DCP_PTBR_SOURCE_MAPS CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/localization/pt-BR/sources/*.json)
+list(SORT DCP_PTBR_SOURCE_MAPS)
+set(DCP_PTBR_SOURCE_MAP_LIST ${CMAKE_BINARY_DIR}/generated/ptbr_sources.txt)
+file(CONFIGURE OUTPUT ${DCP_PTBR_SOURCE_MAP_LIST} CONTENT "${DCP_PTBR_SOURCE_MAPS}")
+set(DCP_PTBR_SOURCE_MAP_SOURCE ${CMAKE_BINARY_DIR}/generated/ptbr_source_maps.cpp)
+add_custom_command(OUTPUT ${DCP_PTBR_SOURCE_MAP_SOURCE}
+    COMMAND ${CMAKE_COMMAND} -DINPUT_LIST=${DCP_PTBR_SOURCE_MAP_LIST} -DOUTPUT=${DCP_PTBR_SOURCE_MAP_SOURCE}
+            -DSYMBOL=kPtBrSources -P ${CMAKE_CURRENT_SOURCE_DIR}/embed_files.cmake
+    DEPENDS ${DCP_PTBR_SOURCE_MAP_LIST} ${DCP_PTBR_SOURCE_MAPS} ${CMAKE_CURRENT_SOURCE_DIR}/embed_files.cmake
+    COMMENT "Embedding the pt-BR source maps")
+target_sources(dcp_launcher_core PRIVATE ${DCP_PTBR_SOURCE_MAP_SOURCE})
+
+# The English translation (localization/en/sheets/*.json) as a table of byte arrays, game_translation.h.
+file(GLOB DCP_EN_SHEETS CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/localization/en/sheets/*.json)
+list(SORT DCP_EN_SHEETS)
+set(DCP_EN_SHEET_LIST ${CMAKE_BINARY_DIR}/generated/en_sheets.txt)
+file(CONFIGURE OUTPUT ${DCP_EN_SHEET_LIST} CONTENT "${DCP_EN_SHEETS}")
+set(DCP_EN_SHEET_SOURCE ${CMAKE_BINARY_DIR}/generated/en_translation_data.cpp)
+add_custom_command(OUTPUT ${DCP_EN_SHEET_SOURCE}
+    COMMAND ${CMAKE_COMMAND} -DINPUT_LIST=${DCP_EN_SHEET_LIST} -DOUTPUT=${DCP_EN_SHEET_SOURCE} -DSYMBOL=kEnTranslation
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/embed_files.cmake
+    DEPENDS ${DCP_EN_SHEET_LIST} ${DCP_EN_SHEETS} ${CMAKE_CURRENT_SOURCE_DIR}/embed_files.cmake
+    COMMENT "Embedding the English translation")
+target_sources(dcp_launcher_core PRIVATE ${DCP_EN_SHEET_SOURCE})
+
+# The English record hashes and slot maps (localization/en/sources/*.json), game_translation.h.
+file(GLOB DCP_EN_SOURCE_MAPS CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/localization/en/sources/*.json)
+list(SORT DCP_EN_SOURCE_MAPS)
+set(DCP_EN_SOURCE_MAP_LIST ${CMAKE_BINARY_DIR}/generated/en_sources.txt)
+file(CONFIGURE OUTPUT ${DCP_EN_SOURCE_MAP_LIST} CONTENT "${DCP_EN_SOURCE_MAPS}")
+set(DCP_EN_SOURCE_MAP_SOURCE ${CMAKE_BINARY_DIR}/generated/en_source_maps.cpp)
+add_custom_command(OUTPUT ${DCP_EN_SOURCE_MAP_SOURCE}
+    COMMAND ${CMAKE_COMMAND} -DINPUT_LIST=${DCP_EN_SOURCE_MAP_LIST} -DOUTPUT=${DCP_EN_SOURCE_MAP_SOURCE}
+            -DSYMBOL=kEnSources -P ${CMAKE_CURRENT_SOURCE_DIR}/embed_files.cmake
+    DEPENDS ${DCP_EN_SOURCE_MAP_LIST} ${DCP_EN_SOURCE_MAPS} ${CMAKE_CURRENT_SOURCE_DIR}/embed_files.cmake
+    COMMENT "Embedding the English source maps")
+target_sources(dcp_launcher_core PRIVATE ${DCP_EN_SOURCE_MAP_SOURCE})
+
+# The Russian translation (localization/ru): its sheets, its slot map deltas and its letters, game_translation.h.
+function(dcp_embed_folder SYMBOL NAME PATTERN)
+    file(GLOB files CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/${PATTERN})
+    list(SORT files)
+    set(list_file ${CMAKE_BINARY_DIR}/generated/${NAME}.txt)
+    file(CONFIGURE OUTPUT ${list_file} CONTENT "${files}")
+    set(source ${CMAKE_BINARY_DIR}/generated/${NAME}_data.cpp)
+    add_custom_command(OUTPUT ${source}
+        COMMAND ${CMAKE_COMMAND} -DINPUT_LIST=${list_file} -DOUTPUT=${source} -DSYMBOL=${SYMBOL}
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/embed_files.cmake
+        DEPENDS ${list_file} ${files} ${CMAKE_CURRENT_SOURCE_DIR}/embed_files.cmake
+        COMMENT "Embedding ${PATTERN}")
+    target_sources(dcp_launcher_core PRIVATE ${source})
+endfunction()
+dcp_embed_folder(kRuTranslation ru_sheets localization/ru/sheets/*.json)
+dcp_embed_folder(kRuSources ru_sources localization/ru/sources/*.json)
+dcp_embed_folder(kRuFont ru_font localization/ru/font/*.glyphs.z)
+
+# The PT-BR visual patches (localization/pt-BR/visual/*.dcpx.z) as a table of byte arrays, game_translation.h.
+file(GLOB DCP_PTBR_VISUAL_PATCHES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/localization/pt-BR/visual/*.dcpx.z)
+list(SORT DCP_PTBR_VISUAL_PATCHES)
+set(DCP_PTBR_VISUAL_LIST ${CMAKE_BINARY_DIR}/generated/ptbr_visual_patches.txt)
+file(CONFIGURE OUTPUT ${DCP_PTBR_VISUAL_LIST} CONTENT "${DCP_PTBR_VISUAL_PATCHES}")
+set(DCP_PTBR_VISUAL_SOURCE ${CMAKE_BINARY_DIR}/generated/ptbr_visual_data.cpp)
+add_custom_command(OUTPUT ${DCP_PTBR_VISUAL_SOURCE}
+    COMMAND ${CMAKE_COMMAND} -DINPUT_LIST=${DCP_PTBR_VISUAL_LIST} -DOUTPUT=${DCP_PTBR_VISUAL_SOURCE}
+            -DSYMBOL=kPtBrVisualPatches -P ${CMAKE_CURRENT_SOURCE_DIR}/embed_files.cmake
+    DEPENDS ${DCP_PTBR_VISUAL_LIST} ${DCP_PTBR_VISUAL_PATCHES} ${CMAKE_CURRENT_SOURCE_DIR}/embed_files.cmake
+    COMMENT "Embedding the pt-BR visual patches")
+target_sources(dcp_launcher_core PRIVATE ${DCP_PTBR_VISUAL_SOURCE})
+
+# The sidebar's page icons (assets/launcher/icons/*.svg) as a table of byte arrays, page_icons.cpp.
+file(GLOB DCP_PAGE_ICONS CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/assets/launcher/icons/*.svg)
+list(SORT DCP_PAGE_ICONS)
+set(DCP_PAGE_ICON_LIST ${CMAKE_BINARY_DIR}/generated/page_icons.txt)
+file(CONFIGURE OUTPUT ${DCP_PAGE_ICON_LIST} CONTENT "${DCP_PAGE_ICONS}")
+set(DCP_PAGE_ICON_SOURCE ${CMAKE_BINARY_DIR}/generated/page_icon_data.cpp)
+add_custom_command(OUTPUT ${DCP_PAGE_ICON_SOURCE}
+    COMMAND ${CMAKE_COMMAND} -DINPUT_LIST=${DCP_PAGE_ICON_LIST} -DOUTPUT=${DCP_PAGE_ICON_SOURCE} -DSYMBOL=kPageIconFiles
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/embed_files.cmake
+    DEPENDS ${DCP_PAGE_ICON_LIST} ${DCP_PAGE_ICONS} ${CMAKE_CURRENT_SOURCE_DIR}/embed_files.cmake
+    COMMENT "Embedding the page icons")
+target_sources(dcp_launcher_core PRIVATE ${DCP_PAGE_ICON_SOURCE})
+
+# The Controller prompts patch (prompts/xbox-prompts.dcpx) as a byte array, prompts_patch.h.
+set(DCP_PROMPTS_PATCH ${CMAKE_CURRENT_SOURCE_DIR}/prompts/xbox-prompts.dcpx)
+set(DCP_PROMPTS_PATCH_SOURCE ${CMAKE_BINARY_DIR}/generated/prompts_patch_data.cpp)
+add_custom_command(OUTPUT ${DCP_PROMPTS_PATCH_SOURCE}
+    COMMAND ${CMAKE_COMMAND} -DINPUT=${DCP_PROMPTS_PATCH} -DOUTPUT=${DCP_PROMPTS_PATCH_SOURCE} -DSYMBOL=kXboxPromptsPatch
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/embed.cmake
+    DEPENDS ${DCP_PROMPTS_PATCH} ${CMAKE_CURRENT_SOURCE_DIR}/embed.cmake
+    COMMENT "Embedding prompts/xbox-prompts.dcpx")
+
+set(DCP_SPIDER_PATCH ${CMAKE_CURRENT_SOURCE_DIR}/prompts/arachnophobia-spider.dcpx)
+set(DCP_SPIDER_PATCH_SOURCE ${CMAKE_BINARY_DIR}/generated/spider_patch_data.cpp)
+add_custom_command(OUTPUT ${DCP_SPIDER_PATCH_SOURCE}
+    COMMAND ${CMAKE_COMMAND} -DINPUT=${DCP_SPIDER_PATCH} -DOUTPUT=${DCP_SPIDER_PATCH_SOURCE} -DSYMBOL=kSpiderSafeModePatch
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/embed.cmake
+    DEPENDS ${DCP_SPIDER_PATCH} ${CMAKE_CURRENT_SOURCE_DIR}/embed.cmake
+    COMMENT "Embedding prompts/arachnophobia-spider.dcpx")
+
+add_library(dcp_launcher STATIC host.cpp incident_page.cpp launcher.cpp my_reports.cpp online_page.cpp package_browser.cpp problem_dialog.cpp shift_key.cpp trophy_page.cpp update_config.cpp
+    editor_page.cpp
+    updater/github_release.cpp updater/json.cpp updater/sha256.cpp updater/third_party/miniz/miniz.c
+    updater/update_controller.cpp updater/update_job.cpp updater/update_paths.cpp updater/update_platform.cpp
+    updater/update_ui.cpp updater/update_zip.cpp updater/version.cpp
+    ${DCP_PROMPTS_PATCH_SOURCE} ${DCP_SPIDER_PATCH_SOURCE})
+set_source_files_properties(updater/third_party/miniz/miniz.c PROPERTIES COMPILE_OPTIONS "-w")
+target_compile_definitions(dcp_launcher PRIVATE DCP_PORT_VERSION="${PROJECT_VERSION}")
+target_include_directories(dcp_launcher PRIVATE ${PROJECT_SOURCE_DIR}/gpu/shim)
+target_link_libraries(dcp_launcher PUBLIC dcp_launcher_core trg_launcher dcp_imgui_sdl ${CMAKE_DL_LIBS})
+
+# Windows helper that replaces the launcher after it exits; not part of the Linux package.
+if (WIN32)
+    add_executable(trg-updater WIN32 updater/helper_main.cpp updater/install_transaction.cpp updater/sha256.cpp
+        updater/update_job.cpp updater/update_paths.cpp updater/update_platform.cpp)
+    target_include_directories(trg-updater PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(trg-updater PRIVATE shell32)
+    target_link_options(trg-updater PRIVATE -static)
+    set_target_properties(trg-updater PROPERTIES OUTPUT_NAME "trg-updater" CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON
+        CXX_EXTENSIONS OFF)
+    target_compile_options(trg-updater PRIVATE -Wall -Wextra)
+
+    add_executable(dcp-update-restart-marker EXCLUDE_FROM_ALL WIN32 ../tests/update_restart_marker.cpp)
+    target_link_libraries(dcp-update-restart-marker PRIVATE shell32)
+    target_link_options(dcp-update-restart-marker PRIVATE -static)
+    set_target_properties(dcp-update-restart-marker PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON
+        CXX_EXTENSIONS OFF)
+
+    add_executable(dcp-update-helper-tests EXCLUDE_FROM_ALL ../tests/update_helper_tests.cpp)
+    target_compile_definitions(dcp-update-helper-tests PRIVATE
+        DCP_UPDATER_EXE="$<TARGET_FILE:trg-updater>"
+        DCP_MARKER_EXE="$<TARGET_FILE:dcp-update-restart-marker>")
+    add_dependencies(dcp-update-helper-tests trg-updater dcp-update-restart-marker)
+    set_target_properties(dcp-update-helper-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON
+        CXX_EXTENSIONS OFF)
+    target_compile_options(dcp-update-helper-tests PRIVATE -Wall -Wextra)
+endif()
+
+set_target_properties(dcp_launcher_core dcp_launcher PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_compile_options(dcp_launcher_core PRIVATE -Wall -Wextra)
+target_compile_options(dcp_launcher PRIVATE -Wall -Wextra)
+
+# Page screenshots from a hidden launcher window (tests/launcher_shots.cpp); not part of the default build.
+add_executable(dcp-launcher-shots EXCLUDE_FROM_ALL ../tests/launcher_shots.cpp)
+target_link_libraries(dcp-launcher-shots PRIVATE dcp_launcher)
+set_target_properties(dcp-launcher-shots PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+
+# Focused tests with synthetic data and temporary folders (tools\test.ps1); not part of the default build.
+find_package(PNG REQUIRED)
+add_executable(dcp-launcher-tests EXCLUDE_FROM_ALL ../tests/launcher_tests.cpp ${DCP_LOG_SOURCES}
+    ../gpu/shim/dcp_settings.cpp ../gpu/shim/dcp_png.cpp ${PROJECT_SOURCE_DIR}/src/exit_game_text.c)
+target_compile_definitions(dcp-launcher-tests PRIVATE DCP_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+target_link_libraries(dcp-launcher-tests PRIVATE dcp_launcher_core PNG::PNG)
+target_include_directories(dcp-launcher-tests PRIVATE ${PROJECT_SOURCE_DIR}/gpu/shim)
+set_target_properties(dcp-launcher-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_compile_options(dcp-launcher-tests PRIVATE -Wall -Wextra)
+
+# Unsupported-build diagnostics: SELF parsing, signature scan, relations, classification and report, on synthetic images
+# (plus the local game fixtures under game\prepared when present).
+add_executable(dcp-build-diagnostics-tests EXCLUDE_FROM_ALL ../tests/build_diagnostics_tests.cpp)
+target_compile_definitions(dcp-build-diagnostics-tests PRIVATE DCP_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+target_link_libraries(dcp-build-diagnostics-tests PRIVATE dcp_launcher_core)
+set_target_properties(dcp-build-diagnostics-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_compile_options(dcp-build-diagnostics-tests PRIVATE -Wall -Wextra)
+
+# Focused updater tests: versions, release JSON, SHA-256, ZIP safety, staging, jobs and rollback; no network.
+add_executable(dcp-update-tests EXCLUDE_FROM_ALL ../tests/update_tests.cpp
+    updater/github_release.cpp updater/install_transaction.cpp updater/json.cpp updater/sha256.cpp
+    updater/update_job.cpp updater/update_paths.cpp updater/update_platform.cpp updater/update_zip.cpp
+    updater/version.cpp updater/third_party/miniz/miniz.c)
+target_include_directories(dcp-update-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(dcp-update-tests PRIVATE DCP_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
+    DCP_UPDATER_SRC_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+if (WIN32)
+    target_link_libraries(dcp-update-tests PRIVATE shell32)
+endif()
+set_target_properties(dcp-update-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_compile_options(dcp-update-tests PRIVATE -Wall -Wextra)
+
+# Update failures against a scripted loopback HTTP server: 504, dropped connections, stalls, redirects and retries.
+add_executable(dcp-update-network-tests EXCLUDE_FROM_ALL ../tests/update_network_tests.cpp
+    updater/github_release.cpp updater/install_transaction.cpp updater/json.cpp updater/sha256.cpp
+    updater/update_controller.cpp updater/update_job.cpp updater/update_paths.cpp updater/update_platform.cpp
+    updater/update_zip.cpp updater/version.cpp updater/third_party/miniz/miniz.c)
+target_include_directories(dcp-update-network-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(dcp-update-network-tests PRIVATE trg_core)
+if (WIN32)
+    target_link_libraries(dcp-update-network-tests PRIVATE shell32 ws2_32)
+endif()
+set_target_properties(dcp-update-network-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_compile_options(dcp-update-network-tests PRIVATE -Wall -Wextra)
+
+# Focused tests of the Bug Report page's logic, on synthetic logs in temporary folders: no window, no network.
+add_executable(dcp-incident-tests EXCLUDE_FROM_ALL ../tests/incident_tests.cpp)
+target_compile_definitions(dcp-incident-tests PRIVATE DCP_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+target_link_libraries(dcp-incident-tests PRIVATE dcp_launcher_core)
+set_target_properties(dcp-incident-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_compile_options(dcp-incident-tests PRIVATE -Wall -Wextra)
+
+# Focused tests of the local trophies (tools/test.ps1); not part of the default build.
+add_executable(dcp-trophy-tests EXCLUDE_FROM_ALL ../tests/trophy_tests.cpp ${DCP_LOG_SOURCES} ../gpu/shim/dcp_png.cpp)
+target_link_libraries(dcp-trophy-tests PRIVATE dcp_launcher_core PNG::PNG)
+target_include_directories(dcp-trophy-tests PRIVATE ${PROJECT_SOURCE_DIR}/gpu/shim)
+target_compile_definitions(dcp-trophy-tests PRIVATE DCP_TROPHY_SOURCE_DIR="${PROJECT_SOURCE_DIR}/src/trophies")
+set_target_properties(dcp-trophy-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_compile_options(dcp-trophy-tests PRIVATE -Wall -Wextra)
+
+# Focused tests of the Editor's SAVE0.DAT parsing, CRC32, validation, writing, backups and appearance sidecar; no window,
+# no game, and real saves are copied to a temporary folder before being read.
+add_executable(dcp-save-editor-tests EXCLUDE_FROM_ALL ../tests/save_editor_tests.cpp)
+target_link_libraries(dcp-save-editor-tests PRIVATE dcp_launcher_core)
+target_compile_definitions(dcp-save-editor-tests PRIVATE DCP_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+set_target_properties(dcp-save-editor-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_compile_options(dcp-save-editor-tests PRIVATE -Wall -Wextra)
+
+# Online custom looks: the recipe codec, the room session, the remote textures and the seat-aware hooks; the real-archive
+# parity check runs when game/prepared/v1.03 is present. Not part of the default build.
+add_executable(dcp-appearance-online-tests EXCLUDE_FROM_ALL ../tests/appearance_online_tests.cpp
+    ${PROJECT_SOURCE_DIR}/src/appearance_session.cpp)
+target_link_libraries(dcp-appearance-online-tests PRIVATE dcp_launcher_core)
+target_compile_definitions(dcp-appearance-online-tests PRIVATE DCP_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+set_target_properties(dcp-appearance-online-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_compile_options(dcp-appearance-online-tests PRIVATE -Wall -Wextra)
