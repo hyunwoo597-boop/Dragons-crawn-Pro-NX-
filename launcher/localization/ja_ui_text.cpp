@@ -57,6 +57,9 @@ Cheats	チート
 Controls	操作
 Online	オンライン
 Trophies	トロフィー
+Help	ヘルプ
+Rankings	ランキング
+Settings manual. Move up and down to read each item.	設定項目の説明です。上下に動かして一つずつ読んでください。
 Optional gameplay modifiers	選択 ゲームプレイ 変更
 Quit	終了
 Save	保存

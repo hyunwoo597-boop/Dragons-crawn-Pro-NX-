@@ -175,7 +175,7 @@ struct PadChord {
 };
 std::map<uint32_t, PadChord> pad_chords;
 
-enum class Kind { Setting, NxSetting, Cheat, Info, Online, Restart, Update, ModPack, TexPrep, GraphicsRecovery, LogRecording, Chat, LogShare, RoomPin, GameLanguage, UiLanguage, Prompts, DeleteLogs, RuneChart, Credits, Leaderboard, MultiplayerRoom, Gift };
+enum class Kind { Setting, NxSetting, Cheat, Info, Online, Restart, Update, ModPack, TexPrep, GraphicsRecovery, LogRecording, Chat, LogShare, RoomPin, GameLanguage, UiLanguage, Prompts, DeleteLogs, RuneChart, Credits, Leaderboard, MultiplayerRoom, Gift, Manual };
 void SelectPage(Page page);
 const char* NxUiText(const char* ko, const char* en, const char* ja) {
     const char* lang = std::getenv("DCP_UI_LANG");
@@ -192,6 +192,50 @@ constexpr const char* board_help[] = {
     "내가 달성한 기록을 확인합니다.", "A 버튼으로 내 기록 전체를 온라인 순위표에 등록합니다."
 };
 static_assert(std::size(board_titles)==std::size(board_help));
+#ifdef __SWITCH__
+// PS4NX: the Help tab, the settings manual (Korean) one item a row: name, value or button, one or two lines of help.
+struct ManualItem { const char* label; const char* value; const char* help; };
+constexpr ManualItem kManual[] = {
+    {"[사용법] 설정 메뉴 열기", "L3 + R3", "게임 중 L 스틱과 R 스틱을 같이 누르면 설정 메뉴가 열립니다. B로 닫습니다."},
+    {"[사용법] 탭 이동", "L / R", "위쪽 탭을 옮깁니다. 설정 탭 안의 하위 탭은 십자키 좌우로 옮깁니다."},
+    {"[사용법] (재시작) 표시", "", "(재시작)이 붙은 설정은 시스템 탭의 게임 재시작 후에 적용됩니다."},
+    {"[그래픽] 해상도", "720p / 1080p", "기본은 720p입니다. 1080p는 더 선명하지만 느려집니다."},
+    {"[그래픽] 큰 텍스처", "최적화 / 원본", "최적화는 큰 그림을 절반 해상도로 써서 멈춤과 그림 누락을 줄입니다."},
+    {"[조작] 버튼 아이콘", "스위치 / PS", "게임 화면에 나오는 버튼 그림을 고릅니다."},
+    {"[조작] 일본식 메뉴 버튼", "켬 / 끔", "메뉴의 확인과 취소 버튼을 바꿉니다. 전투 조작은 그대로입니다."},
+    {"[조작] 컨트롤러 진동", "켬 / 끔", "컨트롤러 진동을 켜거나 끕니다."},
+    {"[조작] 버튼 배치", "", "스위치 버튼을 PS4의 × ○ □ △ 중 어느 동작에 쓸지 정합니다."},
+    {"[조작] 터치 포인터", "켬 / 끔", "켜면 화면을 터치한 곳으로 래니의 포인터가 바로 갑니다."},
+    {"[조작] 채팅&대화 버튼", "", "음성 채팅 중 누르고 있으면 말하는 버튼을 정합니다."},
+    {"[게임플레이] 음성 채팅", "켬 / 끔", "마이크로 같은 방의 스위치 사용자와 대화합니다. PC에는 들리지 않습니다."},
+    {"[게임플레이] 채팅", "켬 / 끔", "같은 방 플레이어와 문자로 대화합니다. ZL로 입력합니다."},
+    {"[게임플레이] 갤러리 열기", "켬 / 끔", "세이브를 바꾸지 않고 갤러리를 모두 엽니다."},
+    {"[게임플레이] 보스 배틀 켜기", "켬 / 끔", "여관 메뉴에 보스 배틀을 추가합니다. 온라인에서는 방장만 켜면 됩니다."},
+    {"[게임플레이] 혼돈의 미궁 열기", "켬 / 끔", "마구간이 열리면 바로 혼돈의 미궁을 엽니다."},
+    {"[게임플레이] 얼티밋 + 신기루의 탑", "켬 / 끔", "신전에서 얼티밋 난이도를 고를 수 있습니다. 끄기 전에 노멀로 되돌리세요."},
+    {"[게임플레이] 룬 마법 조합", "A", "룬 3개로 어떤 마법이 되는지 표를 봅니다."},
+    {"[게임플레이] 세이브 넣기·가져오기", "A", "QR 코드를 휴대폰으로 찍어 세이브를 받거나 넣습니다. 넣은 뒤 재시작하세요."},
+    {"[모드] 휴대폰에서 모드 받기", "A", "QR 코드를 휴대폰으로 찍고 모드 zip이나 .ftx/.mbs 파일을 보냅니다."},
+    {"[모드] 모드 켜기·삭제", "A / X 두 번", "A는 켜기/끄기, X 두 번은 삭제입니다. 재시작 후 적용됩니다."},
+    {"[시스템] 업데이트 확인", "A", "최신 버전을 받아 설치합니다. 설치 후 A로 재시작합니다."},
+    {"[시스템] 메모리 최적화", "A", "글자나 그래픽이 깨질 때 누르면 그래픽 메모리를 비우고 글꼴을 다시 불러옵니다."},
+    {"[시스템] 로그 기록 활성화", "켬 / 끔", "오류를 제보할 때 켭니다. 켜면 로그 전송·삭제 항목이 나옵니다."},
+    {"[시스템] CPU / GPU 부스트", "부스트 / 기본", "CPU와 GPU 클럭을 올려 더 부드럽게 돌립니다. 기본은 부스트입니다."},
+    {"[시스템] 게임 재시작", "A", "(재시작) 설정을 적용합니다. 마지막 저장 이후 진행은 사라집니다."},
+    {"[시스템] 시스템 언어", "", "메뉴와 안내 문구의 언어입니다. 게임 본문은 바뀌지 않습니다."},
+    {"[시스템] 큰 텍스처 미리 준비", "A", "큰 텍스처를 미리 만들어 로딩을 줄입니다. 모드를 바꾼 뒤 다시 누르세요."},
+    {"[온라인] 온라인 플레이", "켬 / 끔", "PC·안드로이드판과 같이 합니다. 게임 옵션의 크로스플레이도 켜 두세요."},
+    {"[온라인] 온라인 이름", "A", "다른 사람에게 보이는 이름입니다. 앞에 NX_가 붙습니다."},
+    {"[온라인] 파티 선물", "A", "비밀번호 방 2인 파티에서 착용하지 않은 장비를 옮겨 줍니다."},
+    {"[온라인] 방 비밀번호", "A", "내가 여는 방의 숫자 4자리 비밀번호입니다. 비우면 해제됩니다."},
+    {"[순위표] 순위표 등록", "A", "내 기록 전체를 등록합니다. 순위표 화면에서 +는 이름 변경, Y 두 번은 삭제입니다."},
+    {"[친구] 친구 추가", "A", "상대 친구 코드(XXXX-XXXX)를 입력해 요청을 보냅니다. X로 친구를 삭제합니다."},
+    {"[공개 로비] 이용자 목록", "A", "로비의 이용자에게 A로 친구 요청을 보냅니다."},
+    {"[문제 해결] 글자가 깨짐", "", "시스템 > 메모리 최적화를 누르고, 그래도 안 되면 재시작하세요."},
+    {"[문제 해결] 오래 하면 멈춤", "", "큰 텍스처를 최적화로 두고 큰 텍스처 미리 준비를 한 번 실행하세요."},
+    {"[문제 해결] 다른 기종 방이 안 보임", "", "게임 옵션의 크로스플레이를 켜고 연결 테스트를 해 보세요."},
+};
+#endif
 bool HandleSwitchLeaderboard();
 void DrawSwitchLeaderboard(float em);
 void ResetSwitchLeaderboard();
@@ -697,6 +741,10 @@ std::vector<RowRef> RowsOf(Page page, const CheatRows& cheats) {
         }
     }
 #ifdef __SWITCH__
+    if (page == Page::Help) {
+        for (size_t i = 0; i < std::size(kManual); ++i) rows.push_back({Kind::Manual, i});
+        return rows;
+    }
     if (page == Page::Gameplay) {
         rows.push_back({Kind::RuneChart, 0});
 #ifdef DCP_SWITCH_OPENGL_ONLY
@@ -845,6 +893,11 @@ std::string Label(const RowRef& row, const CheatRows& cheats) {
         return dcp::Tr("Online Rankings");
 #endif
     case Kind::Gift: return NxUiText("파티 선물", "Party gift", "アイテムを渡す");
+#ifdef __SWITCH__
+    case Kind::Manual: return row.index < std::size(kManual) ? kManual[row.index].label : "";
+#else
+    case Kind::Manual: return {};
+#endif
     case Kind::Chat:
         if (row.index == kChatOpenRow) return dcp::Tr("Chat");
         if (row.index == 0) return dcp::Tr("Send message");
@@ -932,6 +985,11 @@ std::string Help(const RowRef& row, const CheatRows& cheats) {
 #endif
     case Kind::Credits:
         return dcp::Tr("Press A to roll the makers' names up the screen like ending credits. A or B closes them.");
+#ifdef __SWITCH__
+    case Kind::Manual: return row.index < std::size(kManual) ? kManual[row.index].help : "";
+#else
+    case Kind::Manual: return {};
+#endif
     case Kind::DeleteLogs:
         return dcp::Tr("Press A twice to delete the old log files on the SD card: every run log but this run's, the start log and the crash log. Send log files first if they are needed.");
     case Kind::Prompts:
@@ -1106,6 +1164,7 @@ void Change(const RowRef& row, int direction, const CheatRows& cheats) {
 #endif
     case Kind::Cheat: cheats.activate(row.index, direction); break;
     case Kind::Info: break;
+    case Kind::Manual: break;
     case Kind::Restart:
 #ifdef DCP_SWITCH_OPENGL_ONLY
         if (direction == 0) nx_platform_restart();
@@ -1783,6 +1842,9 @@ void DrawRows(const std::vector<RowRef>& rows, int visible, const CheatRows& che
             break;
         }
         case Kind::Info: value = Hotkeys()[row.index].value; break;
+#ifdef __SWITCH__
+        case Kind::Manual: value = row.index < std::size(kManual) ? kManual[row.index].value : ""; break;
+#endif
         case Kind::Leaderboard:
 #if defined(__SWITCH__) && defined(DCP_SWITCH_OPENGL_ONLY)
 #endif
@@ -3431,6 +3493,10 @@ void Draw(const CheatRows& cheats, const DcpOptions::PageList& pages, int page_i
     for (size_t i = 0; i < pages.count; ++i) {
         const Page candidate = pages.pages[i];
         const std::vector<RowRef> rows = RowsOf(candidate, cheats);
+#if defined(__SWITCH__) && defined(DCP_SWITCH_OPENGL_ONLY)
+        // PS4NX: the Help tab's long list scrolls; it must not make every tab as tall as the screen.
+        if (candidate != Page::Help)
+#endif
         max_rows = std::max(max_rows, rows.size());
         note_capacity = std::max(note_capacity, WrappedHeight(NoteOf(candidate, cheats), wrap_width));
         for (const RowRef& row : rows) {
