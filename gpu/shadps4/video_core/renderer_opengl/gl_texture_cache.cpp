@@ -485,6 +485,18 @@ static u64 MisalignedMacroShift(const VideoCore::ImageInfo& info, u32 level);
 static bool IsGlyphAtlas(const Image& image) {
     return !image.gpu_written && GlyphAtlasLayout(image.info);
 }
+
+// Guest memory holds the image again: the next Refresh hashes and uploads it whole.
+static void ReleaseGpuCopy(Image& image) {
+    image.gpu_written = false;
+    image.content_hash = 0;
+    image.full_hash = 0;
+    image.sampled_hash = 0;
+    image.full_checked_frame = 0;
+    image.checked_frame = ~0ull;
+    image.watched = false;
+    image.stable_checks = 0;
+}
 #endif
 
 void TextureCache::Refresh(Image& image) {
@@ -500,6 +512,33 @@ void TextureCache::Refresh(Image& image) {
             return;
         }
         image.content_hash = 0;
+    }
+    // The game's font texture can be one the GPU wrote before (a clear, or an earlier target at the same address).
+    // Glyphs reach it from sceFont on the host afterwards; keeping the GPU copy then showed old glyph cells, letters
+    // chopped into pieces, and graphics memory recovery skipped it. Guest memory is the font texture again.
+    if (image.gpu_written && GlyphAtlasLayout(image.info) && image.checked_frame != frame) {
+        const u64 generation = host_write_generation.load(std::memory_order_acquire);
+        bool changed = generation != image.host_write_seen &&
+            HostWrittenSince(image.info.guest_address, image.info.guest_size, image.host_write_seen);
+        // The game copies sceFont's glyphs into it itself, a cell at a time: while text is being drawn, compare the
+        // whole of it with what it held when the GPU wrote it.
+        const u64 last_glyph = host_write_frame.load(std::memory_order_relaxed);
+        if (!changed && last_glyph && frame - last_glyph <= 8) {
+            const u64 readable = ReadableSize(image.info.guest_address, image.info.guest_size);
+            if (readable == image.info.guest_size) {
+                const u64 full = XXH3_64bits(reinterpret_cast<const u8*>(image.info.guest_address), readable);
+                changed = image.full_hash != 0 && full != image.full_hash;
+                image.full_hash = full;
+            }
+        }
+        if (changed) {
+            static u32 logged = 0;
+            if (logged++ < 16)
+                nx_platform_trace("GlyphAtlas: new glyphs in a GPU-written font texture %#llx; using guest memory\n",
+                                  (unsigned long long)image.info.guest_address);
+            ReleaseGpuCopy(image);
+            ++resolve_generation;
+        }
     }
 #endif
     const auto& info = image.info;
@@ -762,6 +801,11 @@ void TextureCache::MarkTarget(Image& image) {
     const u64 size = ReadableSize(info.guest_address, info.guest_size);
     image.content_hash =
         size ? HashTextureContent(reinterpret_cast<const u8*>(info.guest_address), size, info.num_bits) : 0;
+#ifdef __SWITCH__
+    // What a font-texture-shaped target held when the GPU took it over (Refresh compares against it).
+    image.full_hash = size == info.guest_size && GlyphAtlasLayout(info)
+        ? XXH3_64bits(reinterpret_cast<const u8*>(info.guest_address), size) : 0;
+#endif
 }
 
 // Refresh would see this only at the next frame's first use, or not at all when the bytes match
@@ -1226,7 +1270,10 @@ void TextureCache::NextFrame() {
             (void)address;
             for (auto& image : list) {
                 const auto& info = image->info;
-                if (image->gpu_written || info.props.is_depth) continue;
+                if (info.props.is_depth) continue;
+                // A font texture the GPU wrote once is rebuilt from guest memory too (see Refresh).
+                if (image->gpu_written && GlyphAtlasLayout(info)) ReleaseGpuCopy(*image);
+                if (image->gpu_written) continue;
                 const bool atlas = IsGlyphAtlas(*image);
                 const bool text_candidate = !info.props.is_block &&
                     HashedWhole(info.num_bits, info.guest_size);
