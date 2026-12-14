@@ -57,6 +57,9 @@ Cheats	치트
 Controls	조작
 Online	온라인
 Trophies	트로피
+Help	도움말
+Rankings	순위표
+Settings manual. Move up and down to read each item.	설정 항목 설명입니다. 위아래로 움직여 하나씩 읽어 보세요.
 Optional gameplay modifiers	선택 게임플레이 변경
 Quit	종료
 Save	저장

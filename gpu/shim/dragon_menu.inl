@@ -44,7 +44,7 @@ MenuIcon IconForRow(const RowRef& row) {
     case Kind::MultiplayerRoom:
     case Kind::Chat: return MenuIcon::Message;
     case Kind::RoomPin: return MenuIcon::Globe;
-    case Kind::Credits: case Kind::LogShare: case Kind::DeleteLogs: return MenuIcon::Scroll;
+    case Kind::Credits: case Kind::LogShare: case Kind::DeleteLogs: case Kind::Manual: return MenuIcon::Scroll;
     case Kind::Update: case Kind::Restart: return MenuIcon::Arrow;
     case Kind::Prompts: return MenuIcon::Pad;
     case Kind::ModPack: case Kind::RuneChart: return MenuIcon::Crystal;
