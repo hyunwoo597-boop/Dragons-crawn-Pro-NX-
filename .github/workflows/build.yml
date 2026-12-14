@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: ps4nx-public-${{ github.ref }}
@@ -49,8 +49,8 @@ jobs:
           export CCACHE_DIR=$PWD/.ccache CCACHE_BASEDIR=$PWD CCACHE_COMPILERCHECK=content CCACHE_MAXSIZE=2G
           export CMAKE_C_COMPILER_LAUNCHER=ccache CMAKE_CXX_COMPILER_LAUNCHER=ccache
           ccache -z || true
-          # This public build repository numbers its runs from 1: the build number continues the private one (305).
-          build=$(( ${{ github.run_number }} + 305 ))
+          # This public build repository numbers its runs from 1: the build number continues the private one (run 3 = 307).
+          build=$(( ${{ github.run_number }} + 304 ))
           printf 'const char ps4nx_build_tag[] = "ps4nx-%s";\n' "$build" > src/nx/build_tag.c
           echo "PS4NX_BUILD=$build" >> "$GITHUB_ENV"
           # the version players see, as src/nx/build_version.h: 3.0 from build 191, one step per build
@@ -115,14 +115,18 @@ jobs:
           gzip -9 out/ps4nx_runtime_symbols.elf
           cp installer/ps4nx_installer.elf out/ps4nx_installer_symbols.elf && gzip -9 out/ps4nx_installer_symbols.elf
           ls -la out installer/romfs/runtime
-      - name: Upload
-        uses: actions/upload-artifact@v4
+      - name: Release
+        uses: softprops/action-gh-release@v2
         with:
-          name: ps4nx-${{ env.PS4NX_BUILD }}
-          path: |
+          tag_name: ps4nx-${{ env.PS4NX_BUILD }}
+          name: DQP-NX ${{ env.DQP_NX_VERSION }} (ps4nx-${{ env.PS4NX_BUILD }})
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          body: |
+            Built from ${{ github.sha }}. No game files or keys included.
+          files: |
             out/main
             out/main.npdm
             out/DQP-NX_*_main.zip
             out/ps4nx_runtime_symbols.elf.gz
             out/Dragons_Crown_Nx_installer.zip
-          retention-days: 30
