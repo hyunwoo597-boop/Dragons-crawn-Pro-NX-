@@ -893,15 +893,15 @@ int main(int argc, char **argv) {
         /* PS4NX: the save is left alone rather than risked; say why the game does not start instead of closing. */
         char details[900];
         snprintf(details, sizeof details,
-                 "파티 선물 거래가 저장 도중에 끊긴 기록이 있는데, 세이브를 안전하게 맞추지 못했어요.\n"
+                 "파티 거래가 저장 도중에 끊긴 기록이 있는데, 세이브를 안전하게 맞추지 못했어요.\n"
                  "세이브를 지키려고 게임을 시작하지 않았습니다.\n\n"
                  "아래 폴더와 파일을 지우거나 옮기지 말고 그대로 두세요.\n"
-                 "  %s/party09/ (backup.dat, original.dat, ticket)\n"
+                 "  %s/party11/ (backup.dat, ticket)\n"
                  "  %s/user/savedata/1/CUSA10209/SAVEDATA00/SAVE0.DAT\n\n"
                  "같이 거래한 상대도 게임을 그대로 두고, 두 사람의 위 파일과 로그를 제작자에게 보내 주세요.",
                  nx_platform_root(), nx_platform_root());
         fprintf(stderr, "Party gift: incomplete file swap. Restore backup before continuing.\n");
-        nx_platform_error_dialog("파티 선물 거래를 복구하지 못해서 게임을 시작하지 않았어요. 세이브는 그대로 보관돼 있어요.",
+        nx_platform_error_dialog("파티 거래를 복구하지 못해서 게임을 시작하지 않았어요. 세이브는 그대로 보관돼 있어요.",
                                  details);
         return 1;
     }

@@ -126,6 +126,7 @@ DCP_CREDIT_JPG(13)
 #endif
 #include "mod_packs.h"
 #include "gift_items.h"
+#include "trade_core.h"
 #include "party_gift.h"
 #include "gift_autosave.h"
 #include "dcp_touchscreen.h"
@@ -257,10 +258,10 @@ constexpr ManualItem kManual[] = {
      "온라인 기능 전체를 켜거나 끕니다.\n\n켜면 PC판, 안드로이드판과 같은 서버에 접속해 함께 플레이할 수 있습니다.\n\n다른 기종의 방이 보이려면 게임 자체 옵션의 '크로스플레이'도 켜 두어야 합니다. 꺼져 있으면 스위치끼리만 보입니다.\n\n재시작 후 적용됩니다.", "온라인 탭 › 온라인 플레이"},
     {"[온라인] 온라인 이름", "A", "다른 사람에게 보이는 이름입니다. 앞에 NX_가 붙습니다.",
      "다른 플레이어에게 보이는 이름입니다.\n\n영문, 숫자, -, _ 로 16자까지 쓸 수 있습니다. 스위치 사용자라는 표시로 이름 앞에 NX_가 붙습니다.\n\nA를 눌러 바꿉니다. 재시작 후 적용됩니다.", "온라인 탭 › 온라인 이름"},
-    {"[온라인] 파티 선물", "A", "비밀번호 방 2인 파티에서 착용하지 않은 장비를 옮겨 줍니다.",
-     "같은 방의 파티원에게 아이템을 옮겨 줍니다.\n\n비밀번호를 건 방에서 2인 파티일 때만 쓸 수 있습니다. 착용하지 않은 장비만 보낼 수 있고, 보낸 아이템은 내 가방에서 사라집니다.\n\n받는 사람은 받기나 거절을 고릅니다. 받은 아이템은 게임을 다시 시작하면 반영됩니다.", "온라인 탭 › 파티 선물"},
+    {"[온라인] 파티 거래", "A", "비밀번호 방 2인 파티에서 장비와 골드를 서로 바꿉니다.",
+     "같은 방 파티원과 장비와 골드를 서로 바꿉니다.\n\n비밀번호를 건 방에서 2인 파티일 때만 쓸 수 있고, 둘 다 같은 버전이어야 합니다. 각자 착용하지 않은 장비 0~3개와 골드를 올립니다.\n\n상대가 올린 장비의 옵션과 이름을 확인한 뒤, 둘 다 [제안]과 [확인]을 누르면 교환됩니다. 목록을 바꾸면 양쪽 확인이 취소됩니다.\n\n교환이 끝나면 각자 한 번 자동 저장됩니다. 캐릭터 생성 초기 장비와 비정상 아이템은 거래할 수 없습니다.", "온라인 탭 › 파티 거래"},
     {"[온라인] 방 비밀번호", "A", "내가 여는 방의 숫자 4자리 비밀번호입니다. 비우면 해제됩니다.",
-     "내가 여는 온라인 방에 숫자 4자리 비밀번호를 겁니다.\n\n비밀번호를 걸면 들어오는 사람은 먼저 비밀번호를 입력해야 하고, 모르면 들어올 수 없습니다. 비워 두면 비밀번호가 없어집니다.\n\n잠긴 방에 들어갈 때는 여기 적어 둔 비밀번호를 먼저 시도합니다. 파티 선물은 비밀번호 방에서만 됩니다.", "온라인 탭 › 방 비밀번호"},
+     "내가 여는 온라인 방에 숫자 4자리 비밀번호를 겁니다.\n\n비밀번호를 걸면 들어오는 사람은 먼저 비밀번호를 입력해야 하고, 모르면 들어올 수 없습니다. 비워 두면 비밀번호가 없어집니다.\n\n잠긴 방에 들어갈 때는 여기 적어 둔 비밀번호를 먼저 시도합니다. 파티 거래는 비밀번호 방에서만 됩니다.", "온라인 탭 › 방 비밀번호"},
     {"[순위표] 순위표 등록", "A", "내 기록 전체를 등록합니다. 순위표 화면에서 +는 이름 변경, Y 두 번은 삭제입니다.",
      "내 기록 전체를 스위치 온라인 순위표에 올립니다. 보스 시간, 20보스 연속전, 캐릭터, 전투 기록, 트로피가 모두 올라갑니다.\n\nA를 누르면 처음 한 번만 이름을 묻고, 그 뒤로는 순위표를 열 때 새 기록이 자동으로 올라갑니다.\n\n순위표 화면에서 + 버튼은 이름 바꾸기, Y를 두 번 누르면 서버의 내 기록을 지우고 등록을 멈춥니다. PC 순위와는 따로입니다.", "순위표 탭 › 순위표 등록 (맨 아래)"},
     {"[친구] 친구 추가", "A", "상대 친구 코드(XXXX-XXXX)를 입력해 요청을 보냅니다. X로 친구를 삭제합니다.",
@@ -931,7 +932,7 @@ std::string Label(const RowRef& row, const CheatRows& cheats) {
 #else
         return dcp::Tr("Online Rankings");
 #endif
-    case Kind::Gift: return NxUiText("파티 선물", "Party gift", "アイテムを渡す");
+    case Kind::Gift: return NxUiText("파티 거래", "Party trade", "アイテム交換");
 #ifdef __SWITCH__
     case Kind::Manual: return row.index < std::size(kManual) ? kManual[row.index].label : "";
 #else
@@ -1013,7 +1014,7 @@ std::string Help(const RowRef& row, const CheatRows& cheats) {
     case Kind::RuneChart:
         return dcp::Tr("Press A to see which three runes make which spell. A or B closes it.");
     case Kind::Gift:
-        return NxUiText("비밀번호 방 2인 전용 · 자동 저장 10 · 미착용 장비만 선물 가능합니다.", "Private party of two. Live transfer.", "二人のパーティーで使用。即時反映。");
+        return NxUiText("비밀번호 방 2인 전용 · 자동 저장 10 · 미착용 장비만 거래 가능합니다.", "Private party of two. Live transfer.", "二人のパーティーで使用。即時反映。");
     case Kind::MultiplayerRoom:
         return NxUiText("드래곤즈 크라운 온라인 커뮤니티에서 함께할 동료들을 찾아보세요.", "Find companions in the Dragon\'s Crown online community.", "ドラゴンズクラウンのオンラインコミュニティで仲間を見つけましょう。");
     case Kind::Leaderboard:

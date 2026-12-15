@@ -11,14 +11,19 @@ static uint64_t gs_now(void){
 }
 extern uint64_t gift_play_data(uint64_t save);
 static _Atomic uint64_t gs_id;
-static struct {int slot,target;unsigned off;uint64_t hash;uint8_t before[84],after[84];} transfer;
+static struct {int slot,count;uint64_t hash;uint32_t gold_before,gold_after;gift_edit edits[6];} transfer;
 uint64_t gift_transfer_id(void){return atomic_load(&gs_id);}
-int gift_transfer_queue(uint64_t id,int slot,int target,unsigned off,uint64_t hash,const uint8_t *before,const uint8_t *after){
-    if(!id||slot<0||slot>2||target<0||target>2||off<0xc0||off>0xaf8d4-84||!hash)return 0;
+int gift_trade_queue(uint64_t id,int slot,const gift_edit *edits,int count,
+                     uint32_t gold_before,uint32_t gold_after,uint64_t hash){
+    if(!id||slot<0||slot>2||count<0||count>6||!hash)return 0;
+    if(gold_before>99999999u||gold_after>99999999u)return 0;
+    for(int i=0;i<count;i++)
+        if(edits[i].data<0||edits[i].data>2||edits[i].off<0xc0||edits[i].off>0xaf8d4-84)return 0;
     int s=atomic_load(&gs_status);
     if(s==GS_WAIT||s==GS_START||s==GS_RUN||!atomic_compare_exchange_strong(&gs_status,&s,GS_START))return 0;
-    transfer.slot=slot;transfer.target=target;transfer.off=off;transfer.hash=hash;
-    memcpy(transfer.before,before,84);memcpy(transfer.after,after,84);
+    transfer.slot=slot;transfer.count=count;transfer.hash=hash;
+    transfer.gold_before=gold_before;transfer.gold_after=gold_after;
+    for(int i=0;i<count;i++)transfer.edits[i]=edits[i];
     atomic_store(&gs_id,id);atomic_store(&gs_deadline,gs_now()+8000);
     atomic_store(&gs_status,GS_WAIT);return 1;
 }
@@ -94,21 +99,77 @@ static void gift_save_frame(uint64_t scene){
         }
     }
     if(header<0){gs_end(GS_ENGINE);return;}
-    uint8_t *dest=NULL;
-    if(gift_transfer_id()){
-        int target=transfer.target;
-        if(slot!=transfer.slot||gift_inventory_hash(bytes,target)!=transfer.hash){gs_end(GS_CHANGED);return;}
-        uint8_t *record=bytes+target*0xaf8d4+transfer.off;
-        dest=target==slot?play+transfer.off-header:record;
-        if(memcmp(dest,transfer.before,84)||memcmp(record,transfer.before,84)){gs_end(GS_CHANGED);return;}
-        memcpy(dest,transfer.after,84);
+    int applied_edits=0;
+    const int queued=gift_transfer_id()!=0;
+    if(queued){
+        // The hash pins the active slot (warehouse+bags+gold); every edit
+        // additionally pins its exact before-bytes, in the slot copy and
+        // in the live play copy when the edit targets the active DATA.
+        if(slot!=transfer.slot||gift_inventory_hash(bytes,slot)!=transfer.hash){gs_end(GS_CHANGED);return;}
+        uint8_t *dests[6];
+        for(int i=0;i<transfer.count;i++){
+            gift_edit *e=&transfer.edits[i];
+            uint8_t *record=bytes+e->data*0xaf8d4+e->off;
+            dests[i]=e->data==slot?play+e->off-header:record;
+            if(memcmp(dests[i],e->before,84)||memcmp(record,e->before,84)){gs_end(GS_CHANGED);return;}
+        }
+        const int gold_edit=transfer.gold_before||transfer.gold_after;
+        uint8_t *slot_gold=bytes+slot*0xaf8d4+0xaf288;
+        uint8_t *play_gold=play+0xaf288-header;
+        // Live memory keeps two linked gold copies; the second may sit at
+        // play+0xAF288 (the cheat offset 0xAF238 is play_gold when the
+        // commit header is 0x50). Edit every copy that holds the old value.
+        uint8_t *play_gold2=play+0xaf288;
+        uint32_t cur_gold;memcpy(&cur_gold,slot_gold,4);
+        if(gold_edit&&cur_gold!=transfer.gold_before){gs_end(GS_CHANGED);return;}
+        for(int i=0;i<transfer.count;i++){memcpy(dests[i],transfer.edits[i].after,84);applied_edits++;}
+        if(gold_edit){
+            memcpy(play_gold,&transfer.gold_after,4);
+            uint32_t second;memcpy(&second,play_gold2,4);
+            if(play_gold2!=play_gold&&second==transfer.gold_before)
+                memcpy(play_gold2,&transfer.gold_after,4);
+        }
         save_functions.commit(save);
-        if(memcmp(record,transfer.after,84)){
-            memcpy(dest,transfer.before,84);save_functions.commit(save);gs_end(GS_CHANGED);return;
+        int ok=1;
+        for(int i=0;i<transfer.count;i++){
+            gift_edit *e=&transfer.edits[i];
+            if(memcmp(bytes+e->data*0xaf8d4+e->off,e->after,84))ok=0;
+        }
+        if(gold_edit){
+            uint32_t after_gold;memcpy(&after_gold,slot_gold,4);
+            if(after_gold!=transfer.gold_after)ok=0;
+        }
+        if(!ok){
+            for(int i=0;i<transfer.count;i++)memcpy(dests[i],transfer.edits[i].before,84);
+            if(gold_edit){
+                memcpy(play_gold,&transfer.gold_before,4);
+                uint32_t second;memcpy(&second,play_gold2,4);
+                if(play_gold2!=play_gold&&second==transfer.gold_after)
+                    memcpy(play_gold2,&transfer.gold_before,4);
+            }
+            save_functions.commit(save);gs_end(GS_CHANGED);return;
         }
     }
     atomic_store(&gs_hash,gift_inventory_hash((const uint8_t*)(uintptr_t)save,slot));
-    if(!save_functions.request(saver)){if(dest){memcpy(dest,transfer.before,84);save_functions.commit(save);}gs_end(GS_IO);return;}
+    if(!save_functions.request(saver)){
+        // Roll the live copies back so a failed save request cannot leave
+        // the swap half-applied in memory.
+        if(queued&&(applied_edits||transfer.gold_before||transfer.gold_after)){
+            for(int i=0;i<transfer.count;i++){
+                gift_edit *e=&transfer.edits[i];
+                uint8_t *record=bytes+e->data*0xaf8d4+e->off;
+                memcpy(e->data==slot?play+e->off-header:record,e->before,84);
+            }
+            if(transfer.gold_before||transfer.gold_after){
+                memcpy(play+0xaf288-header,&transfer.gold_before,4);
+                uint32_t second;memcpy(&second,play+0xaf288,4);
+                if(play+0xaf288!=play+0xaf288-header&&second==transfer.gold_after)
+                    memcpy(play+0xaf288,&transfer.gold_before,4);
+            }
+            save_functions.commit(save);
+        }
+        gs_end(GS_IO);return;
+    }
     gs_active=guest_u8(saver+SAVER_ACT)!=0;
     atomic_store(&gs_deadline,gs_now()+8000);
     atomic_store(&gs_status,GS_RUN);
