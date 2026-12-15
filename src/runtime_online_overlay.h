@@ -92,6 +92,9 @@ typedef struct {
     int lobby_count, lobby_total;
     char lobby_problem[96];
     RuntimeOnlineLobbyPlayer lobby[RUNTIME_ONLINE_SOCIAL_MAX];
+    /* PS4NX: 1 while signed in to our own Switch-only lobby (the game's crossplay option is off), 0 on the official
+       one. Friends, the public lobby and rooms are kept per server, so the menu says which one this is. */
+    int lobby_ours;
 } RuntimeOnlineSocial;
 void runtime_online_social_update(RuntimeOnlineSocial *social, int shown);
 void runtime_online_social_add(const char *code);

@@ -537,6 +537,16 @@ std::vector<DcpOptions::OnlineRow> SwitchOnlineRows(const RuntimeOnlinePage& pag
     return rows;
 }
 
+// PS4NX: which lobby this session is on. Friends, the public lobby and the rooms you can see are kept per server, so
+// an empty friend list after turning crossplay off is the other server's list, not a loss.
+std::string LobbyLine(const RuntimeOnlineSocial& social) {
+    return social.lobby_ours
+        ? NxUiText("\xEC\x84\x9C\xEB\xB2\x84: \xEC\x8A\xA4\xEC\x9C\x84\xEC\xB9\x98 \xEC\xA0\x84\xEC\x9A\xA9 (\xED\x81\xAC\xEB\xA1\x9C\xEC\x8A\xA4\xED\x94\x8C\xEB\xA0\x88\xEC\x9D\xB4 \xEB\x81\x94)",
+                   "Server: Switch only (crossplay off)", "\xE3\x82\xB5\xE3\x83\xBC\xE3\x83\x90\xE3\x83\xBC: Switch \xE5\xB0\x82\xE7\x94\xA8")
+        : NxUiText("\xEC\x84\x9C\xEB\xB2\x84: \xEA\xB3\xB5\xEC\x8B\x9D (\xED\x81\xAC\xEB\xA1\x9C\xEC\x8A\xA4\xED\x94\x8C\xEB\xA0\x88\xEC\x9D\xB4 \xEC\xBC\xA4)",
+                   "Server: official (crossplay on)", "\xE3\x82\xB5\xE3\x83\xBC\xE3\x83\x90\xE3\x83\xBC: \xE5\x85\xAC\xE5\xBC\x8F");
+}
+
 std::string SwitchOnlineNote(const RuntimeOnlineSocial& social) {
     std::string status;
     if (social.notice[0]) status = social.notice;
@@ -545,7 +555,8 @@ std::string SwitchOnlineNote(const RuntimeOnlineSocial& social) {
     else if (social.link != RUNTIME_ONLINE_LINK_UP) status = "Connecting to the online service...";
     else if (social.fetched && !social.friend_count && !social.incoming_count && !social.outgoing_count) status = "No friends yet.";
     const std::string tail = "Play online from the game's own Network menu.";
-    return status.empty() ? tail : status + "\n" + tail;
+    const std::string head = LobbyLine(social);
+    return head + "\n" + (status.empty() ? tail : status + "\n" + tail);
 }
 #endif
 std::vector<DcpOptions::OnlineRow> online_rows;
@@ -1122,11 +1133,16 @@ std::string NoteOf(Page page, const CheatRows& cheats) {
     }
 #ifdef DCP_SWITCH_OPENGL_ONLY
 #ifdef __SWITCH__
-    if (page == Page::Online && online_social.notice[0]) return TranslateLines(online_social.notice);
+    // PS4NX: the Friends and public Lobby tabs say which lobby they are reading, so an empty list is understood as
+    // the other server's rather than as lost friends.
+    if (page == Page::Online && online_social.notice[0])
+        return LobbyLine(online_social) + "\n" + TranslateLines(online_social.notice);
     if (page == Page::Friends) {
-        if (online_social.notice[0]) return TranslateLines(online_social.notice);
-        return state.friend_section == FriendSection::Registered ? FriendsNote() : std::string{};
+        const std::string head = LobbyLine(online_social) + "\n";
+        if (online_social.notice[0]) return head + TranslateLines(online_social.notice);
+        return state.friend_section == FriendSection::Registered ? head + FriendsNote() : head;
     }
+    if (page == Page::Lobby) return LobbyLine(online_social);
     if (page != Page::Room) return {};
 #endif
     if (page == Page::Online) return TranslateLines(SwitchOnlineNote(online_social));
