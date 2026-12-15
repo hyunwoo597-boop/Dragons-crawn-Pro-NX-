@@ -1,6 +1,8 @@
 // The Worker's edge: the private dashboard under /admin (DCP_DASHBOARD_TOKEN as a Bearer header) and the country the
 // lobby may count, which only the edge sets. No Cloudflare import, so Node runs it in the tests.
 import { ADMIN_CSS, ADMIN_HTML, ADMIN_JS } from './admin_page.js';
+// PS4NX: the Korean page Luka uses; the PC port's English dashboard keeps its own paths under /admin/full.
+import { ADMIN_KO_CSS, ADMIN_KO_HTML, ADMIN_KO_JS } from './admin_ko_page.js';
 import { isTicket, logDownloadName, readStatusChange } from './incidents.js';
 import { HISTORY_MAX_DAYS, countryCode } from './metrics.js';
 import { sha256Hex } from './sha256.js';
@@ -24,8 +26,12 @@ const SECURITY_HEADERS = {
 };
 
 const ASSETS = {
-  '/admin': [ADMIN_HTML, 'text/html; charset=utf-8'],
-  '/admin/': [ADMIN_HTML, 'text/html; charset=utf-8'],
+  '/admin': [ADMIN_KO_HTML, 'text/html; charset=utf-8'],
+  '/admin/': [ADMIN_KO_HTML, 'text/html; charset=utf-8'],
+  '/admin/ko.css': [ADMIN_KO_CSS, 'text/css; charset=utf-8'],
+  '/admin/ko.js': [ADMIN_KO_JS, 'text/javascript; charset=utf-8'],
+  '/admin/full': [ADMIN_HTML, 'text/html; charset=utf-8'],
+  '/admin/full/': [ADMIN_HTML, 'text/html; charset=utf-8'],
   '/admin/app.css': [ADMIN_CSS, 'text/css; charset=utf-8'],
   '/admin/app.js': [ADMIN_JS, 'text/javascript; charset=utf-8'],
 };
