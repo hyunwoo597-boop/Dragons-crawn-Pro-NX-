@@ -2542,3 +2542,8 @@ extern "C" int runtime_gift_peers(char (*names)[48], uint64_t* accounts, int* sw
     }
     return n;
 }
+
+#ifdef __SWITCH__
+// PS4NX: the settings menu's own lobby link (runtime_online.cpp) picks its lobby the same way the game link does.
+extern "C" int dcp_crossplay_on(void) { return dcp::online::CrossplayOn() ? 1 : 0; }
+#endif

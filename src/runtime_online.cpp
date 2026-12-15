@@ -475,6 +475,10 @@ extern "C" void runtime_online_social_update(RuntimeOnlineSocial* social, int sh
     }
 }
 
+#ifdef __SWITCH__
+extern "C" int dcp_crossplay_on(void);
+#endif
+
 namespace {
 void SocialUpdate(RuntimeOnlineSocial* social, int shown) {
     const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -491,6 +495,13 @@ void SocialUpdate(RuntimeOnlineSocial* social, int shown) {
         } catch (...) {
         }
         net::apply_environment(g_social_config);
+#ifdef __SWITCH__
+        // PS4NX: the friend list and the public lobby follow the game's crossplay option, like the game link does;
+        // otherwise they would stay on the official lobby while play moved to our own.
+        if (g_social_config.lobby == net::kDefaultLobbyUrl && !dcp_crossplay_on())
+            g_social_config.lobby = net::kSwitchLobbyUrl;
+        g_social_config.lobby_visible = true; // no on/off row in the Switch menu: always listed
+#endif
         g_social_config_at = now;
     }
     const net::OnlineConfig& config = g_social_config;
@@ -599,6 +610,11 @@ extern "C" void runtime_online_configure(const char* settings_file, const char* 
     s.enabled = false;
     s.config = ReadOnlineConfig(settings_file ? settings_file : "");
     net::apply_environment(s.config);
+#ifdef __SWITCH__
+    // PS4NX: the public lobby has no on/off row in the Switch menu, so every signed-in player is listed. Without this
+    // the setting stays at its PC default (off) and the Lobby tab is always empty.
+    s.config.lobby_visible = true;
+#endif
     s.game = net::kOnlineGame;
     if (const char* code = std::getenv("DCP_JOIN_CODE"); code && *code) {
         for (const char* p = code; *p && s.join_code.size() < 8; ++p)
