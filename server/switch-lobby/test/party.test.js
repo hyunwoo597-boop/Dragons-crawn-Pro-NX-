@@ -386,9 +386,11 @@ test('analytics hold no player, account, address, room or save information after
   }
   const tables = env.host.sql.all(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`)
     .map((r) => r.name).sort();
-  assert.deepEqual(tables, ['accounts', 'boss_parties', 'boss_plays', 'boss_users', 'comms_usage', 'friend_requests', 'friends', 'incident_quota', 'incident_tracking', 'incidents', 'members', 'meta',
+  // PS4NX: 'bans' is the admin's block list and names the players it blocks, on purpose; it is empty until one is added.
+  assert.deepEqual(tables, ['accounts', 'bans', 'boss_parties', 'boss_plays', 'boss_users', 'comms_usage', 'friend_requests', 'friends', 'incident_quota', 'incident_tracking', 'incidents', 'members', 'meta',
     'metrics_daily',
     'metrics_daily_dimensions', 'metrics_samples', 'registrations', 'rooms', 'story_users']);
+  assert.equal(env.host.sql.get('SELECT COUNT(*) AS n FROM bans').n, 0);
   assert.equal(env.host.sql.get('SELECT COUNT(*) AS n FROM story_users').n, 0);
   assert.deepEqual(env.host.sql.all('PRAGMA table_info(metrics_daily_dimensions)').map((c) => c.name),
     ['day', 'dimension', 'value', 'count']);

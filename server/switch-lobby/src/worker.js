@@ -2,7 +2,7 @@
 // API: "ping" is answered by the runtime without waking the object, and every socket's state is its attachment.
 import { DurableObject } from 'cloudflare:workers';
 
-import { COUNTRY_HEADER, handleAdmin, internalIncidentRoute, internalMetricsRoute, isAdminPath, limitedCount } from './admin.js';
+import { COUNTRY_HEADER, handleAdmin, internalBanRoute, internalIncidentRoute, internalMetricsRoute, isAdminPath, limitedCount } from './admin.js';
 import { handleUpgrade } from './edge.js';
 import { INCIDENT } from './incidents.js';
 import { Lobby, PROTOCOL } from './lobby.js';
@@ -72,6 +72,17 @@ export class LobbyObject extends DurableObject {
   }
 
   async fetch(request) {
+    const ban = internalBanRoute(request);
+    if (ban?.kind === 'list') return Response.json(this.lobby.banList());
+    if (ban?.kind === 'add') {
+      const body = await request.json();
+      const added = this.lobby.addBan(body.target, body.reason);
+      return added ? Response.json(added) : new Response('Bad request', { status: 400 });
+    }
+    if (ban?.kind === 'remove') {
+      const removed = this.lobby.removeBan(ban.key);
+      return removed ? Response.json(removed) : new Response('Not found', { status: 404 });
+    }
     const incident = internalIncidentRoute(request);
     if (incident?.kind === 'list') return Response.json(this.lobby.incidentList());
     if (incident?.kind === 'delete') {
@@ -151,6 +162,9 @@ export default {
         incident: (ticket) => report(`/incidents/${ticket}`),
         setIncidentStatus: (ticket, change) => report(`/incidents/${ticket}/status`, { method: 'POST', body: JSON.stringify(change) }),
         deleteIncident: (ticket) => report(`/incidents/${ticket}`, { method: 'DELETE' }),
+        bans: () => internal('/bans'),
+        addBan: (target, reason) => report('/bans', { method: 'POST', body: JSON.stringify({ target, reason }) }),
+        removeBan: (key) => report(`/bans/${encodeURIComponent(key)}`, { method: 'DELETE' }),
       }, (text) => console.log(text));
     }
     if (request.headers.get('Upgrade')?.toLowerCase() === 'websocket') return handleUpgrade(request, env, stub);
