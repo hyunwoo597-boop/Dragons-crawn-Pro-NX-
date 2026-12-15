@@ -459,9 +459,14 @@ void DrawGift(float em){
                 text+=item_label(tr["peer_items"].items()[i]);
                 marker=item_marker(tr["peer_items"].items()[i]);
             }
-            else if(i<int(tr["peer_count"].as_int()))text="(받는 중…)";
+            else if(i<int(tr["peer_count"].as_int())){
+                // PS4NX: a proposal that arrived but cannot be used says why instead of "receiving" forever.
+                const int issue=int(tr["peer_issue"].as_int());
+                text=issue==2?"(서명 키가 달라 받을 수 없음)":issue==1?"(받을 수 없는 아이템)":"(받는 중…)";
+            }
             else text="(비어 있음)";
-            row(4+i,.485f+i*.045f,text,text.find("(비어")==0?dim:ivory,marker);
+            const bool refused=text.find("(서명 키")==0||text.find("(받을 수 없는")==0;
+            row(4+i,.485f+i*.045f,text,refused?red:text.find("(비어")==0?dim:ivory,marker);
         }
         row(7,.62f,"상대 골드  "+std::to_string(tr["peer_gold"].as_int()),gold);
         std::string phase=tr["phase"].as_string();

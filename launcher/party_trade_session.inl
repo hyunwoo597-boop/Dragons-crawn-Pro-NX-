@@ -19,6 +19,9 @@ struct TradeSession {
     // Peer proposal assembly.
     Proposal peer{};
     bool peer_header = false, peer_complete = false, peer_signed = false;
+    // PS4NX: why a fully received peer proposal is not usable: 0 none (or still arriving), 1 an item this build
+    // refuses, 2 a developer signature that this build's key does not accept (another key, or a test build's).
+    int peer_issue = 0;
     uint32_t peer_seq = 0;
     Hash peer_hash{};              // full hash, recomputed from assembly
     std::array<uint8_t,16> peer_hash_prefix{}; // as sent in the header
@@ -90,11 +93,15 @@ struct TradeSession {
     // Recompute peer completeness after header/item/sig arrivals.
     void peer_refresh(uint64_t room, uint64_t me, uint64_t other, uint64_t id) {
         peer_complete = false;
+        peer_issue = 0;
         if (!peer_header) return;
         if (!proposal_assembled(peer, peer_got, peer_hash_prefix.data())) return;
         peer_hash = proposal_hash(peer);
-        if (!proposal_basic_ok(peer, true)) return;
-        if (!peer_abnormal_ok(room, me, other, id)) return;
+        if (!proposal_basic_ok(peer, true)) { peer_issue = 1; return; }
+        if (!peer_abnormal_ok(room, me, other, id)) {
+            if (!peer_sig.empty()) peer_issue = 2; // an empty one may still be on its way
+            return;
+        }
         peer_complete = true;
         confirm.peer_proposal_seen(peer_seq, peer_hash);
     }

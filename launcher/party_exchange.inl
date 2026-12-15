@@ -142,6 +142,10 @@ struct Link {
                 auto msg=signature_message(room,me,other,id,proposal_hash(p));
                 sig=trade_sig::sign(msg,key.data(),key.size());
                 if(sig.empty()){tr.error="개발자 서명에 실패했어요.";return;}
+                // PS4NX: a key file that is not this build's key signs fine but every peer refuses it; say so here.
+                if(!trade_sig::verify(msg,sig.data(),sig.size())){
+                    tr.error="개발자 키 파일(dev_trade_key.pem)이 이 버전의 서명 키와 맞지 않아요.";return;
+                }
             }
             bool unchanged = tr.phase==TradeSession::Proposing && p==tr.mine;
             if(!proposal_change_allowed(tr.confirm.my_confirm,unchanged)){
@@ -393,6 +397,7 @@ struct Link {
         v.set("my_confirm",tr.confirm.my_confirm);
         v.set("peer_confirm",tr.confirm.peer_confirm);
         v.set("peer_complete",tr.peer_complete);
+        v.set("peer_issue",tr.peer_issue);
         v.set("peer_typing",peer_typing_active(tr.peer_typing_until,last_now));
         v.set("stored",tr.stored);v.set("applied",tr.applied);
         v.set("peer_recorded",tr.peer_recorded);
