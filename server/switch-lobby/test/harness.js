@@ -4,10 +4,11 @@ import { LocalConn, LocalHost, sqliteStore } from '../local/host.js';
 
 let accounts = 0;
 
-export function makeLobby({ local = false, switchOnly = false, log = (text) => { throw new Error(text); } } = {}) {
+export function makeLobby({ local = false, switchOnly = false, relayDailyFrames = 0,
+  log = (text) => { throw new Error(text); } } = {}) {
   const clock = { now: 1_700_000_000_000 };
   const host = new LocalHost(sqliteStore(), { now: () => clock.now, log });
-  const lobby = new Lobby(host, { local, switchOnly });
+  const lobby = new Lobby(host, { local, switchOnly, relayDailyFrames });
   return {
     lobby,
     host,

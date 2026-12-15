@@ -17,6 +17,14 @@ export const RELAY = {
   // Frames already queued when the sender left or switched rooms, and the CLOSE packets to a member who just left.
   stale: { burst: 200, perSecond: 1 },
   bufferedBytes: 256 * 1024,
+  // Cloudflare's free plan counts every relay frame as a Worker request against a daily account quota, so a single
+  // relayed room can spend a whole day of lobby traffic in minutes. This is the frames the lobby forwards in one UTC
+  // day; past it the relay is refused and announced as unsupported, which leaves the lobby itself reachable. The
+  // deployment sets it through RELAY_DAILY_FRAMES; 0 means no daily limit.
+  dailyFrames: 20000,
+  // Frames counted in memory before the running total is written, so the budget survives the object's hibernation
+  // without a write per frame.
+  dailyFlushEvery: 50,
   loggedDrops: 5,
   loggedDropEvery: 1000,
 };
@@ -28,6 +36,9 @@ const MALFORMED = new Set(['not_negotiated', 'not_binary', 'truncated', 'bad_mag
 const STALE = new Set(['relay_closed', 'no_room', 'stale_membership', 'no_destination', 'bad_token']);
 
 export const CAPABILITIES = { relay_supported: true, relay_max_payload: RELAY.maxPayload };
+
+// The UTC day, because the free plan's request quota resets at 00:00 UTC.
+export function utcDay(ms) { return new Date(ms).toISOString().slice(0, 10); }
 
 export function parseRelayFrame(bytes) {
   if (!(bytes instanceof Uint8Array)) return { error: 'not_binary' };
@@ -81,6 +92,50 @@ export class Relay {
     this.connections = new Map();
     this.rooms = new Map();
     this.drops = new Map();
+    this.limit = Number.isFinite(lobby.relayDailyFrames) ? Math.max(0, lobby.relayDailyFrames) : RELAY.dailyFrames;
+    this.daily = null;
+  }
+
+  // Today's running total, read once per wake and then kept in memory.
+  today() {
+    const day = utcDay(this.lobby.host.now());
+    if (!this.daily || this.daily.day !== day) {
+      const row = this.lobby.host.sql.get('SELECT frames FROM relay_budget WHERE day = ?', day);
+      this.daily = { day, stored: Number(row?.frames || 0), pending: 0, announced: false };
+    }
+    return this.daily;
+  }
+
+  flushDaily(d) {
+    if (!d.pending) return;
+    this.lobby.host.sql.run(`INSERT INTO relay_budget (day, frames) VALUES (?, ?)
+      ON CONFLICT(day) DO UPDATE SET frames = frames + excluded.frames`, d.day, d.pending);
+    d.stored += d.pending;
+    d.pending = 0;
+  }
+
+  // False once the day's frames are spent; counts nothing, so hello can ask.
+  relayAvailable() {
+    if (!this.limit) return true;
+    const d = this.today();
+    return d.stored + d.pending < this.limit;
+  }
+
+  // False once the day's frames are spent, and otherwise takes one. Announced once so the log says why it stopped.
+  withinDailyBudget() {
+    if (!this.limit) return true;
+    const d = this.today();
+    if (d.stored + d.pending >= this.limit) {
+      this.flushDaily(d);
+      if (!d.announced) {
+        d.announced = true;
+        this.log(`daily budget of ${this.limit} frames spent; the relay is refused until 00:00 UTC`);
+      }
+      return false;
+    }
+    d.pending += 1;
+    if (d.pending >= RELAY.dailyFlushEvery) this.flushDaily(d);
+    return true;
   }
 
   log(text) {
@@ -104,6 +159,7 @@ export class Relay {
     const parsed = parseRelayFrame(bytes);
     if (parsed.error) return this.fault(conn, att, parsed.error);
     if (att.room && att.relayOff === att.room) return this.fault(conn, att, 'relay_closed');
+    if (!this.withinDailyBudget()) return this.drop('daily_budget');
     const now = this.lobby.host.now();
     if (!takeBudget(this.connection(att.cid).budget, RELAY.connection, now, bytes.length)) return this.overrun(conn, att, now);
     const route = this.routeFor(att, parsed.member);

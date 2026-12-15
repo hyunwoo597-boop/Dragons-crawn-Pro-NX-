@@ -114,6 +114,7 @@ const SCHEMA = [
      name TEXT NOT NULL, joined INTEGER NOT NULL, bin TEXT NOT NULL, conn TEXT, ip TEXT NOT NULL DEFAULT '',
      port INTEGER NOT NULL DEFAULT 0, lan TEXT NOT NULL DEFAULT '[]', grace_until INTEGER,
      held TEXT NOT NULL DEFAULT '[]', PRIMARY KEY (room, member))`,
+  `CREATE TABLE IF NOT EXISTS relay_budget (day TEXT PRIMARY KEY, frames INTEGER NOT NULL)`,
 ];
 
 // Applied once each, in order; meta 'schema' counts the ones done.
@@ -257,6 +258,7 @@ export class Lobby {
     // PS4NX: the Switch-only deployment. Our builds are the only ones that know this URL, but a leaked URL would
     // otherwise let any client in; the hello gate keeps the player base what the server says it is.
     this.switchOnly = Boolean(options.switchOnly);
+    this.relayDailyFrames = options.relayDailyFrames;
     for (const statement of SCHEMA) host.sql.run(statement);
     for (let done = Number(this.meta('schema') ?? 0); done < MIGRATIONS.length; done++) {
       for (const statement of MIGRATIONS[done]) host.sql.run(statement);
@@ -1323,7 +1325,8 @@ const HANDLERS = {
     else if (presence) this.diagnose('hello_reconnect_deduped');
     this.diagnose('hello_accepted');
     return { account, name, friend_code: formatFriendCode(row.code), ip: att.ip, time: now,
-      capabilities: { ...CAPABILITIES, story_session: true, boss_battle_session: true, appearance: true } };
+      capabilities: { ...CAPABILITIES, relay_supported: this.relays.relayAvailable(), story_session: true,
+        boss_battle_session: true, appearance: true } };
   },
 
   worlds(att) {

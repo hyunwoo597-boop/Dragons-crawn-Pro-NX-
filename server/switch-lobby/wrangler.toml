@@ -18,3 +18,5 @@ simple = { limit = 30, period = 60 }
 # PS4NX: this deployment is the Switch-only lobby; the hello gate below refuses other platforms.
 [vars]
 SWITCH_ONLY = "1"
+# Relay frames the lobby forwards in one UTC day; 0 means no limit. The free plan counts each as a request.
+RELAY_DAILY_FRAMES = "20000"

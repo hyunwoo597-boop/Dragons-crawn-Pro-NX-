@@ -67,7 +67,8 @@ export class LobbyObject extends DurableObject {
         now: () => Date.now(),
         setAlarm: (ms) => ctx.storage.setAlarm(ms),
         log: (text) => console.log(text),
-      }, { alarmAt: await ctx.storage.getAlarm(), switchOnly: env?.SWITCH_ONLY === '1' });
+      }, { alarmAt: await ctx.storage.getAlarm(), switchOnly: env?.SWITCH_ONLY === '1',
+        relayDailyFrames: Number(env?.RELAY_DAILY_FRAMES) });
     });
   }
 

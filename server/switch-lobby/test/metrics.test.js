@@ -244,8 +244,10 @@ test('no per-session or per-player analytics table exists; story_users is the on
   // PS4NX: 'bans' is the admin's block list and names the players it blocks, on purpose; it is empty until one is added.
   assert.deepEqual(tables, ['accounts', 'bans', 'boss_parties', 'boss_plays', 'boss_users', 'comms_usage', 'friend_requests', 'friends', 'incident_quota', 'incident_tracking', 'incidents', 'members', 'meta',
     'metrics_daily',
-    'metrics_daily_dimensions', 'metrics_samples', 'registrations', 'rooms', 'story_users']);
+    'metrics_daily_dimensions', 'metrics_samples', 'registrations', 'relay_budget', 'rooms', 'story_users']);
   assert.equal(env.host.sql.get('SELECT COUNT(*) AS n FROM bans').n, 0);
+  // PS4NX: 'relay_budget' is one row a day holding a frame count and nothing about who sent them.
+  assert.deepEqual(env.host.sql.all('PRAGMA table_info(relay_budget)').map((c) => c.name), ['day', 'frames']);
   assert.equal(env.host.sql.get('SELECT COUNT(*) AS n FROM story_users').n, 0);
   const forbidden = /account|name|ip|port|code|friend|room_id|session_id|user|device|machine|hash|city|lat|lon|postal/;
   for (const table of tables.filter((t) => t.startsWith('metrics_'))) {
