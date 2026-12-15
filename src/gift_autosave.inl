@@ -111,7 +111,7 @@ static void gift_save_frame(uint64_t scene){
             gift_edit *e=&transfer.edits[i];
             uint8_t *record=bytes+e->data*0xaf8d4+e->off;
             dests[i]=e->data==slot?play+e->off-header:record;
-            if(memcmp(dests[i],e->before,84)||memcmp(record,e->before,84)){gs_end(GS_CHANGED);return;}
+            if(!gift_cell_equal(dests[i],e->before)||!gift_cell_equal(record,e->before)){gs_end(GS_CHANGED);return;}
         }
         const int gold_edit=transfer.gold_before||transfer.gold_after;
         uint8_t *slot_gold=bytes+slot*0xaf8d4+0xaf288;
@@ -133,7 +133,7 @@ static void gift_save_frame(uint64_t scene){
         int ok=1;
         for(int i=0;i<transfer.count;i++){
             gift_edit *e=&transfer.edits[i];
-            if(memcmp(bytes+e->data*0xaf8d4+e->off,e->after,84))ok=0;
+            if(!gift_cell_equal(bytes+e->data*0xaf8d4+e->off,e->after))ok=0;
         }
         if(gold_edit){
             uint32_t after_gold;memcpy(&after_gold,slot_gold,4);
