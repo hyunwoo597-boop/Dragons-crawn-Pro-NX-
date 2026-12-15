@@ -1601,6 +1601,8 @@ std::string LevelBytes() {
 #endif
 }
 
+std::string g_note_link_url; // PS4NX: which lobby the open note link signed in to
+
 void CloseNoteLink() {
     if (!g_note_link) return;
     net::run_detached([link = std::shared_ptr<net::LobbyLink>(std::move(g_note_link))] { link->stop(); });
@@ -1619,10 +1621,17 @@ void PumpNoteLink(uint64_t now) {
         }
         return;
     }
+    // PS4NX: the game's crossplay option picks the lobby (LobbyUrl). Out of online mode the note link follows it at
+    // once, so turning crossplay off and opening the friend list already shows our own lobby.
+    if (g_note_link && !g_note_link_url.empty() && g_note_link_url != LobbyUrl(settings())) {
+        std::printf("Online: note link closed (the lobby changed to %s)\n", LobbyUrl(settings()).c_str());
+        CloseNoteLink();
+    }
     if (!g_note_link) {
         if (now < g_note_link_retry) return;
         net::LobbyLink::Options options;
         options.url = LobbyUrl(settings());
+        g_note_link_url = options.url;
         options.hello = [] { return net::hello_body(settings().identity, settings().name, settings().game, true); };
         g_note_link = std::make_unique<net::LobbyLink>(std::move(options));
         g_note_link->start();
