@@ -36,6 +36,9 @@ Inventory DecodeSavedBags(std::span<const uint8_t> buffer) {
     constexpr size_t first=0x248, stride=0x354, count=9, width=dcp::cheats::kBagItemSize;
     static_assert(first+kCharacterOffset==0xA648 && width*10+12==stride && first+stride*count<=kCharacterStride);
     Inventory result;
+    result.active=data[0x20eb14];
+    if(result.active>=0 && result.active<3 && model.Slot(result.active))
+        result.gold=model.Slot(result.active)->gold;
     for(int s=0;s<int(kDataSlotCount);++s){
         const auto* view=model.Slot(s);
         if(!view) continue;
@@ -66,7 +69,7 @@ Inventory DecodeSavedBags(std::span<const uint8_t> buffer) {
                 const size_t start=c.record_offset+first+stride*b;
                 if(start+stride>data.size()) return {false,"가방 범위 오류",{}};
                 for(size_t j=0;j<bag.rows.size();++j)
-                    bag.rows[j]=dcgift::Inspect(data.data()+start+width*j);
+                    bag.rows[j]=dcgift::DisplayRow(data.data()+start+width*j);
                 result.bags.push_back(std::move(bag));
             }
         }
@@ -81,7 +84,7 @@ Inventory DecodeSavedBags(std::span<const uint8_t> buffer) {
             b.klass=6;b.pockets.verified_capacity=10;
             for(int i=0;i<10;++i){
                 const auto* p=data.data()+s*kDataSlotStride+0xc0+(page*10+i)*84;
-                auto r=dcgift::Inspect(p);
+                auto r=dcgift::DisplayRow(p);
                 if(r.kind==dcgift::Kind::Empty && dcgift::load32(p+64)!=0x20000000u)r={};
                 b.rows[i]=r;
             }
@@ -97,4 +100,5 @@ Inventory DecodeSavedBags(std::span<const uint8_t> buffer) {
 #include <chrono>
 #include <algorithm>
 #include "party_store.inl"
+#include "party_trade.inl"
 #include "party_exchange.inl"

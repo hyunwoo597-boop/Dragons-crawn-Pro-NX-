@@ -18,6 +18,14 @@ struct Inventory {
     std::string error;
     std::vector<Bag> bags;
     uint32_t revision=0;
+    int active=-1;
+    uint32_t gold=0; // active DATA gold, display/verification only for now
+    int startPage(bool warehouse)const{
+        if(!loaded||active<0||active>=3)return -1;
+        for(int i=0;i<int(bags.size());i++)
+            if(bags[i].data==active && (bags[i].character==16)==warehouse)return i;
+        return -1;
+    }
 };
 // Asian definition table. Restrict special armour unless the target
 // already wears this definition or the source has the same class.

@@ -2238,11 +2238,12 @@ CommsRoom comms_room() {
 net::Json gift_sync(net::Json action){
     std::shared_ptr<net::PeerSocket> sock;
     const char* reason=nullptr;int members=0;
-    uint64_t room=0,self=0,peer=0;
+    uint64_t room=0,self=0,peer=0,cur_room=0;
     std::string name;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         members=int(g.members.size());
+        cur_room=g.room;
         if(!GameLinkUp())reason="offline";
         else if(!g.room)reason="noroom";
         else if(!g.members.count(g.me)||!g.members.count(g.owner))reason="migrating";
@@ -2256,6 +2257,25 @@ net::Json gift_sync(net::Json action){
             }
         }
     }
+    // The gold keyboard applet suspends the typing side and the
+    // lobby drops them, so members transiently falls to 1. Remember
+    // the last eligible context and keep driving the trade session
+    // with it during that window; the session itself decides (from
+    // the peer's code-25 typing announcement / grace) whether to
+    // show "상대 골드 입력 중" or give up. A third member joining
+    // (members>2), leaving the room, or going offline is a real
+    // party change and is never masked.
+    static std::shared_ptr<net::PeerSocket> keep_sock;
+    static uint64_t keep_room=0,keep_self=0,keep_peer=0;
+    static std::string keep_name;
+    const bool transient=reason&&(std::string(reason)=="members"||
+                                  std::string(reason)=="migrating")&&
+                         members<2&&keep_sock&&keep_room==cur_room&&cur_room;
+    if(!reason&&sock&&peer){
+        keep_sock=sock;keep_room=room;keep_self=self;keep_peer=peer;keep_name=name;
+    }else if(transient){
+        sock=keep_sock;room=keep_room;self=keep_self;peer=keep_peer;name=keep_name;
+    }
     if(action["action"].as_string()=="probe"){
         net::Json result;
         if(!reason && (!self||!peer||peer==self||!sock))reason="identity";
@@ -2263,6 +2283,10 @@ net::Json gift_sync(net::Json action){
         result.set("room",std::to_string(room));result.set("peer",std::to_string(peer));
         result.set("members",members);return result;
     }
+    // While the party is not exactly two, proposals may be edited
+    // but 확인 (which leads to recording) must wait for eligibility.
+    if(reason&&action["action"].as_string()=="trade_confirm")
+        action.set("action","");
 #ifdef __SWITCH__
     auto result=party_step(sock,room,self,peer,name,action);
 #else
@@ -2270,7 +2294,14 @@ net::Json gift_sync(net::Json action){
     result.set("state",std::string("disabled"));
 #endif
     if(!reason && (!self||!peer||peer==self))reason="identity";
-    if(reason){result.set("state",std::string(reason));result.set("members",members);}
+    if(reason){
+        // Typing/grace state from the session wins over the raw
+        // member-count warning; anything else reports as before.
+        std::string st=result["state"].as_string();
+        if(!(transient&&(st=="typing"||st=="ready")))
+            result.set("state",std::string(reason));
+        result.set("members",members);
+    }
     return result;
 }
 
