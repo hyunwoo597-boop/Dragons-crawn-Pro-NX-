@@ -241,9 +241,11 @@ test('no per-session or per-player analytics table exists; story_users is the on
   online(env);
   const tables = env.host.sql.all(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`)
     .map((r) => r.name).sort();
-  assert.deepEqual(tables, ['accounts', 'boss_parties', 'boss_plays', 'boss_users', 'comms_usage', 'friend_requests', 'friends', 'incident_quota', 'incident_tracking', 'incidents', 'members', 'meta',
+  // PS4NX: 'bans' is the admin's block list and names the players it blocks, on purpose; it is empty until one is added.
+  assert.deepEqual(tables, ['accounts', 'bans', 'boss_parties', 'boss_plays', 'boss_users', 'comms_usage', 'friend_requests', 'friends', 'incident_quota', 'incident_tracking', 'incidents', 'members', 'meta',
     'metrics_daily',
     'metrics_daily_dimensions', 'metrics_samples', 'registrations', 'rooms', 'story_users']);
+  assert.equal(env.host.sql.get('SELECT COUNT(*) AS n FROM bans').n, 0);
   assert.equal(env.host.sql.get('SELECT COUNT(*) AS n FROM story_users').n, 0);
   const forbidden = /account|name|ip|port|code|friend|room_id|session_id|user|device|machine|hash|city|lat|lon|postal/;
   for (const table of tables.filter((t) => t.startsWith('metrics_'))) {
@@ -498,7 +500,8 @@ test('a metrics database from before the lifecycle columns keeps its rows and ga
 });
 
 test('the dashboard page reads only its metrics and report endpoints and shows the new sections', () => {
-  assert.deepEqual([...ADMIN_JS.matchAll(/api\('([^']+)/g)].map((m) => m[1]).sort(), ['/admin/api/history?days=', '/admin/api/incidents', '/admin/api/incidents/', '/admin/api/summary']);
+  // PS4NX: '/admin/api/bans' is the block list the admin keeps after player reports.
+  assert.deepEqual([...ADMIN_JS.matchAll(/api\('([^']+)/g)].map((m) => m[1]).sort(), ['/admin/api/bans', '/admin/api/history?days=', '/admin/api/incidents', '/admin/api/incidents/', '/admin/api/summary']);
   assert.equal([...ADMIN_JS.matchAll(/fetch\(/g)].length, 1);
   for (const heading of ['Period comparison', 'Multiplayer activity', 'Historical activity', 'Connection health',
     'Abuse protection', 'Platforms and countries']) assert.ok(ADMIN_HTML.includes(heading), heading);

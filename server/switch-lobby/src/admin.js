@@ -59,13 +59,19 @@ export function historyDays(params) {
 }
 
 const INCIDENTS_PATH = '/admin/api/incidents';
-const METHODS = { incident: ['GET', 'DELETE'], incident_status: ['POST'] };
+const METHODS = { incident: ['GET', 'DELETE'], incident_status: ['POST'], bans: ['GET', 'POST'], ban: ['DELETE'] };
 
 // The dashboard API behind a path, or null. A report id is checked after the token, before anything reads it.
 function adminApi(pathname) {
   if (pathname === '/admin/api/summary') return { name: 'summary' };
   if (pathname === '/admin/api/history') return { name: 'history' };
   if (pathname === INCIDENTS_PATH) return { name: 'incidents' };
+  // PS4NX: the ban list the admin keeps after player reports.
+  if (pathname === '/admin/api/bans') return { name: 'bans' };
+  if (pathname.startsWith('/admin/api/bans/')) {
+    const key = decodeURIComponent(pathname.slice('/admin/api/bans/'.length));
+    return key && !key.includes('/') ? { name: 'ban', key } : null;
+  }
   if (pathname.startsWith(`${INCIDENTS_PATH}/`)) {
     const [ticket, rest, ...more] = pathname.slice(INCIDENTS_PATH.length + 1).split('/');
     if (more.length === 0 && rest === undefined) return { name: 'incident', ticket };
@@ -113,6 +119,17 @@ export async function handleAdmin(request, env, metrics, log = () => {}) {
     if (days === null) return json({ error: 'bad_request', detail: `days must be 1 to ${HISTORY_MAX_DAYS}` }, 400);
   }
   try {
+    if (api.name === 'bans') {
+      if (request.method === 'GET') return json(await metrics.bans());
+      let body = {};
+      try { body = await request.json(); } catch { return json({ error: 'bad_request', detail: 'expected JSON' }, 400); }
+      const added = await metrics.addBan(String(body.target ?? ''), String(body.reason ?? ''));
+      return added ? json(added) : json({ error: 'bad_request', detail: 'target is required' }, 400);
+    }
+    if (api.name === 'ban') {
+      const removed = await metrics.removeBan(api.key);
+      return removed ? json({ removed: removed.key }) : json({ error: 'not_found' }, 404);
+    }
     if (api.name === 'summary') return json(await metrics.summary());
     if (api.name === 'history') return json(await metrics.history(days));
     if (api.name === 'incidents') return json(await metrics.incidents());
@@ -144,6 +161,18 @@ export function internalMetricsRoute(request) {
 }
 
 // The same rule for the object's report routes, which the Worker only calls after the token matched.
+// PS4NX: the object's ban routes, reached only after the admin token matched in the Worker.
+export function internalBanRoute(request) {
+  if (request.headers.get('Upgrade')?.toLowerCase() === 'websocket') return null;
+  const { pathname } = new URL(request.url);
+  if (pathname === '/bans') return { kind: request.method === 'POST' ? 'add' : 'list' };
+  if (pathname.startsWith('/bans/') && request.method === 'DELETE') {
+    const key = decodeURIComponent(pathname.slice('/bans/'.length));
+    return key && !key.includes('/') ? { kind: 'remove', key } : null;
+  }
+  return null;
+}
+
 export function internalIncidentRoute(request) {
   if (request.headers.get('Upgrade')?.toLowerCase() === 'websocket') return null;
   const { pathname } = new URL(request.url);

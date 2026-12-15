@@ -104,6 +104,9 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS friend_requests (sender TEXT NOT NULL, target TEXT NOT NULL, ms INTEGER NOT NULL,
      PRIMARY KEY (sender, target))`,
   `CREATE TABLE IF NOT EXISTS registrations (ip TEXT NOT NULL, ms INTEGER NOT NULL)`,
+  // PS4NX: players the admin shut out after reports. 'a:<account>' or 'n:<lowercased name>'.
+  `CREATE TABLE IF NOT EXISTS bans (key TEXT PRIMARY KEY, kind TEXT NOT NULL, label TEXT NOT NULL,
+     reason TEXT NOT NULL, ms INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS rooms (id INTEGER PRIMARY KEY, game TEXT NOT NULL, world INTEGER NOT NULL,
      slots INTEGER NOT NULL, flags INTEGER NOT NULL, owner INTEGER NOT NULL, code TEXT NOT NULL UNIQUE,
      key TEXT NOT NULL, ints TEXT NOT NULL, bin_int TEXT NOT NULL, bin_ext TEXT NOT NULL, created INTEGER NOT NULL)`,
@@ -714,6 +717,58 @@ export class Lobby {
     return cid ? this.sockets().find((s) => s.att.cid === cid) ?? null : null;
   }
 
+  // PS4NX: a ban keeps a reported player out, by account and by the online name they used. The name is the handle
+  // other players report; the account is what survives a rename. A new identity file and a new name get back in, so
+  // this is housekeeping after a report, not anti-cheat.
+  banKeys(account, name) {
+    const keys = [];
+    if (account) keys.push(`a:${account}`);
+    const label = String(name ?? '').trim().toLowerCase();
+    if (label) keys.push(`n:${label}`);
+    return keys;
+  }
+
+  banFor(account, name) {
+    for (const key of this.banKeys(account, name)) {
+      const row = this.host.sql.get('SELECT * FROM bans WHERE key = ?', key);
+      if (row) return row;
+    }
+    return null;
+  }
+
+  banList() {
+    return { bans: this.host.sql.all('SELECT * FROM bans ORDER BY ms DESC').map((b) => ({
+      key: b.key, kind: b.kind, label: b.label, reason: b.reason, ms: b.ms })) };
+  }
+
+  // target: an account id (digits only) or an online name. Returns the stored row.
+  addBan(target, reason) {
+    const text = String(target ?? '').trim();
+    if (!text) return null;
+    const account = /^[0-9]{1,20}$/.test(text) ? text : '';
+    const key = account ? `a:${account}` : `n:${text.toLowerCase()}`;
+    const row = { key, kind: account ? 'account' : 'name', label: text,
+      reason: cleanText(String(reason ?? ''), 200), ms: this.host.now() };
+    this.host.sql.run(`INSERT INTO bans (key, kind, label, reason, ms) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(key) DO UPDATE SET label = excluded.label, reason = excluded.reason, ms = excluded.ms`,
+      row.key, row.kind, row.label, row.reason, row.ms);
+    // Anyone the ban covers who is signed in right now goes offline with it.
+    for (const s of this.sockets()) {
+      if (this.banKeys(s.att.account, s.att.name).includes(key)) {
+        try { s.conn.close(4003, 'banned'); } catch { /* already gone */ }
+      }
+    }
+    this.index = null;
+    return row;
+  }
+
+  removeBan(key) {
+    const row = this.host.sql.get('SELECT * FROM bans WHERE key = ?', String(key ?? ''));
+    if (!row) return null;
+    this.host.sql.run('DELETE FROM bans WHERE key = ?', row.key);
+    return row;
+  }
+
   presentSockets(account, exceptCid = null) {
     return this.sockets().filter((s) => s.att.account === account && s.att.presence && s.att.cid !== exceptCid);
   }
@@ -1217,6 +1272,8 @@ const HANDLERS = {
     if (typeof msg.secret !== 'string' || !/^[0-9a-f]{64}$/.test(msg.secret)) fail('bad_request', 'secret');
     const name = cleanText(msg.name ?? '', LIMITS.nameChars) || 'Player';
     const hash = sha256Hex(msg.secret);
+    const banned = this.banFor(account, name);
+    if (banned) fail('banned', banned.reason, banned.reason ? { reason: banned.reason } : {});
     const now = this.host.now();
     const presence = msg.presence !== false;
     let row = this.accountRow(account);

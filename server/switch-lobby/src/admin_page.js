@@ -37,6 +37,7 @@ export const ADMIN_HTML = String.raw`<!doctype html>
     <nav class="tabs" role="tablist" aria-label="Admin sections">
       <button id="tab-dashboard" type="button" role="tab" aria-selected="true" aria-controls="view-dashboard">Dashboard</button>
       <button id="tab-bugs" type="button" role="tab" aria-selected="false" aria-controls="view-bugs">Bugs</button>
+      <button id="tab-bans" type="button" role="tab" aria-selected="false" aria-controls="view-bans">Bans</button>
     </nav>
     <div id="view-dashboard" role="tabpanel" aria-labelledby="tab-dashboard">
     <div class="toolbar">
@@ -241,6 +242,21 @@ export const ADMIN_HTML = String.raw`<!doctype html>
           <p class="muted">Permanently removes this report, its log and the status its player sees. Meant for test and unwanted reports.</p>
           <button id="bug-delete" type="button" class="danger">Delete report</button>
         </div>
+      </div>
+    </div>
+    <div id="view-bans" role="tabpanel" aria-labelledby="tab-bans" hidden>
+      <div class="panel">
+        <h2>Blocked players</h2>
+        <p class="muted">Players shut out of this lobby after a report. Type the online name as other players see it, or an account number. A name block covers that name whatever account uses it; an account block follows a rename. Someone who makes a new identity and picks another name gets back in, so this is housekeeping after a report, not anti-cheat.</p>
+        <div class="toolbar">
+          <label for="ban-target">Name or account</label>
+          <input id="ban-target" type="text" maxlength="64" autocomplete="off" spellcheck="false" placeholder="NX_Someone">
+          <label for="ban-reason">Reason</label>
+          <input id="ban-reason" type="text" maxlength="200" autocomplete="off" placeholder="reported for cheating">
+          <button id="ban-add" type="button">Block</button>
+          <span id="ban-note" class="muted" role="status"></span>
+        </div>
+        <div id="ban-list"></div>
       </div>
     </div>
   </section>
@@ -1313,13 +1329,81 @@ export const ADMIN_JS = String.raw`(function () {
     });
   }
 
+  // PS4NX: the block list the admin keeps after player reports.
+  function banSay(text) { $('ban-note').textContent = text || ''; }
+
+  function renderBans(rows) {
+    var list = $('ban-list');
+    clear(list);
+    if (!rows.length) { list.appendChild(el('p', 'muted', 'Nobody is blocked.')); return; }
+    var table = el('table', 'rows');
+    var head = el('tr');
+    ['Blocked', 'Kind', 'Reason', 'When', ''].forEach(function (title) { head.appendChild(el('th', '', title)); });
+    table.appendChild(head);
+    rows.forEach(function (ban) {
+      var tr = el('tr');
+      tr.appendChild(el('td', '', ban.label));
+      tr.appendChild(el('td', '', ban.kind));
+      tr.appendChild(el('td', '', ban.reason || '-'));
+      tr.appendChild(el('td', '', new Date(ban.ms).toLocaleString()));
+      var cell = el('td');
+      var lift = el('button', 'danger', 'Unblock');
+      lift.type = 'button';
+      lift.addEventListener('click', function () {
+        lift.disabled = true;
+        banSay('Unblocking ' + ban.label + '...');
+        request('/admin/api/bans/' + encodeURIComponent(ban.key), null, 'DELETE').then(function () {
+          banSay(ban.label + ' can play again.');
+          loadBans();
+        }).catch(function (error) {
+          lift.disabled = false;
+          if (error instanceof AuthError) { signOut('The token was not accepted.'); return; }
+          banSay('Could not unblock ' + ban.label + '.');
+        });
+      });
+      cell.appendChild(lift);
+      tr.appendChild(cell);
+      table.appendChild(tr);
+    });
+    list.appendChild(table);
+  }
+
+  function loadBans() {
+    return api('/admin/api/bans').then(function (r) { renderBans(r.bans || []); }).catch(function (error) {
+      if (error instanceof AuthError) { signOut('The token was not accepted.'); return; }
+      banSay('Could not read the block list.');
+    });
+  }
+
+  function addBan() {
+    var target = $('ban-target').value.trim();
+    if (!target) { banSay('Type a name or an account number first.'); return; }
+    var button = $('ban-add');
+    button.disabled = true;
+    banSay('Blocking ' + target + '...');
+    request('/admin/api/bans', JSON.stringify({ target: target, reason: $('ban-reason').value.trim() }), 'POST')
+      .then(function () {
+        $('ban-target').value = '';
+        $('ban-reason').value = '';
+        banSay(target + ' is blocked and was signed out.');
+        button.disabled = false;
+        loadBans();
+      }).catch(function (error) {
+        button.disabled = false;
+        if (error instanceof AuthError) { signOut('The token was not accepted.'); return; }
+        banSay('Could not block ' + target + '.');
+      });
+  }
+
   function showView(name) {
     view = name;
-    if (kept) writeStored(VIEW_KEY, name === 'bugs' ? name : '');
+    if (kept) writeStored(VIEW_KEY, name === 'dashboard' ? '' : name);
     $('view-dashboard').hidden = name !== 'dashboard';
     $('view-bugs').hidden = name !== 'bugs';
+    $('view-bans').hidden = name !== 'bans';
     $('tab-dashboard').setAttribute('aria-selected', String(name === 'dashboard'));
     $('tab-bugs').setAttribute('aria-selected', String(name === 'bugs'));
+    $('tab-bans').setAttribute('aria-selected', String(name === 'bans'));
   }
 
   function render(summary, history) {
@@ -1421,6 +1505,10 @@ export const ADMIN_JS = String.raw`(function () {
   });
   $('tab-dashboard').addEventListener('click', function () { showView('dashboard'); load(); });
   $('tab-bugs').addEventListener('click', function () { showView('bugs'); loadBugReports(); });
+  $('tab-bans').addEventListener('click', function () { showView('bans'); banSay(''); loadBans(); });
+  $('ban-add').addEventListener('click', addBan);
+  $('ban-target').addEventListener('keydown', function (e) { if (e.key === 'Enter') addBan(); });
+  $('ban-reason').addEventListener('keydown', function (e) { if (e.key === 'Enter') addBan(); });
   $('bug-refresh').addEventListener('click', loadBugReports);
   $('bug-download').addEventListener('click', downloadBugLog);
   $('bug-copy').addEventListener('click', copyBugLog);
@@ -1459,6 +1547,7 @@ export const ADMIN_JS = String.raw`(function () {
     kept = true;
     $('remember').checked = true;
     if (readStored(VIEW_KEY) === 'bugs') showView('bugs');
+    else if (readStored(VIEW_KEY) === 'bans') { showView('bans'); loadBans(); }
     showDashboard();
   }
 }());

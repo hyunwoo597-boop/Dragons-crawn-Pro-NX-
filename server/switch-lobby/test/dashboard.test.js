@@ -366,7 +366,8 @@ test('missing host figures leave that block empty without breaking the others', 
 });
 
 test('the dashboard reads only its metrics and report endpoints, with no extra request for parties', () => {
-  assert.deepEqual([...ADMIN_JS.matchAll(/api\('([^']+)/g)].map((m) => m[1]).sort(), ['/admin/api/history?days=', '/admin/api/incidents', '/admin/api/incidents/', '/admin/api/summary']);
+  // PS4NX: '/admin/api/bans' is the block list the admin keeps after player reports.
+  assert.deepEqual([...ADMIN_JS.matchAll(/api\('([^']+)/g)].map((m) => m[1]).sort(), ['/admin/api/bans', '/admin/api/history?days=', '/admin/api/incidents', '/admin/api/incidents/', '/admin/api/summary']);
   assert.equal([...ADMIN_JS.matchAll(/fetch\(/g)].length, 1);
   assert.ok(!/innerHTML|eval\(|new Function/.test(ADMIN_JS));
 });

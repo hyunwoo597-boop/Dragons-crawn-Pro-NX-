@@ -54,6 +54,18 @@ jobs:
           test -n "$base" || { echo "::error::No workers.dev deployment URL reported."; exit 1; }
           printf '%s\n' "$base" > "$RUNNER_TEMP/url.txt"
           echo "Deployed to $base"
+      - name: Set the admin page's token when one is configured
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DQP_NX_CF_API_TOKEN }}
+          ADMIN_TOKEN: ${{ secrets.DQP_NX_LOBBY_ADMIN_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${ADMIN_TOKEN:-}" ]]; then
+            echo "No DQP_NX_LOBBY_ADMIN_TOKEN set: the admin page stays closed (503) until one is added."
+            exit 0
+          fi
+          printf '%s' "$ADMIN_TOKEN" | npx --yes wrangler@4 secret put DCP_DASHBOARD_TOKEN --config wrangler.toml
+          echo "Admin token stored."
       - name: Verify it is up and takes Switch players only
         run: |
           set -euo pipefail
