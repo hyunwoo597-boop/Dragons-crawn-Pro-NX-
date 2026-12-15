@@ -59,9 +59,12 @@ bool resuming(){return dcp::online::pg::trade_resuming();}
 Inventory VerifiedGift(int slot,uint64_t signature){
     using namespace dcp::online::pg;
     auto b=readfile(file());
-    if(slot<0||slot>=3||b.size()!=kSaveFileSize||b[0x20eb14]!=slot||!signature||
-       gift_inventory_hash(b.data(),slot)!=signature)
-        return {false,"저장 결과 불일치 · 거래 중지",{}};
+    if(slot<0||slot>=3||b.size()!=kSaveFileSize)
+        return {false,"저장 결과 불일치(크기) · 거래 중지",{}};
+    if(b[0x20eb14]!=slot)
+        return {false,"저장 결과 불일치(DATA) · 거래 중지",{}};
+    if(!signature||gift_inventory_hash(b.data(),slot)!=signature)
+        return {false,"저장 결과 불일치(해시) · 거래 중지",{}};
     auto inv=DecodeSavedBags(b);
     if(!inv.loaded||readfile(file())!=b)return {false,"저장 파일 확인 실패 · 거래 중지",{}};
     return inv;
