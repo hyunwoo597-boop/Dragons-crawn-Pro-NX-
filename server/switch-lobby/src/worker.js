@@ -73,6 +73,7 @@ export class LobbyObject extends DurableObject {
 
   async fetch(request) {
     const ban = internalBanRoute(request);
+    if (ban?.kind === 'online') return Response.json(this.lobby.onlineList());
     if (ban?.kind === 'list') return Response.json(this.lobby.banList());
     if (ban?.kind === 'add') {
       const body = await request.json();
@@ -162,6 +163,7 @@ export default {
         incident: (ticket) => report(`/incidents/${ticket}`),
         setIncidentStatus: (ticket, change) => report(`/incidents/${ticket}/status`, { method: 'POST', body: JSON.stringify(change) }),
         deleteIncident: (ticket) => report(`/incidents/${ticket}`, { method: 'DELETE' }),
+        online: () => internal('/online'),
         bans: () => internal('/bans'),
         addBan: (target, reason) => report('/bans', { method: 'POST', body: JSON.stringify({ target, reason }) }),
         removeBan: (key) => report(`/bans/${encodeURIComponent(key)}`, { method: 'DELETE' }),

@@ -44,6 +44,12 @@ export const ADMIN_KO_HTML = String.raw`<!doctype html>
     </div>
 
     <div class="panel">
+      <h2>접속자</h2>
+      <p class="muted">지금 이 서버에 붙어 있는 사람입니다. 어디에도 저장하지 않고 그때그때 읽어서 보여 줍니다. 신고받은 사람을 찾으면 그 줄의 차단 버튼을 누르세요. 주소는 신고 처리에만 쓰고 남에게 알려 주지 마세요.</p>
+      <div id="online-list"></div>
+    </div>
+
+    <div class="panel">
       <h2>차단 목록</h2>
       <p class="muted">신고받은 사람을 못 들어오게 막습니다. 게임에서 보이는 온라인 이름을 적거나, 숫자만 적으면 계정 번호로 막습니다. 이름으로 막으면 그 이름을 쓰는 사람은 계정을 새로 만들어도 막히고, 계정 번호로 막으면 이름을 바꿔도 막힙니다. 식별 파일을 지우고 이름까지 바꾸면 새 사람으로 들어올 수 있어서, 완전한 차단은 아닙니다.</p>
       <div class="form">
@@ -142,6 +148,12 @@ export const ADMIN_KO_JS = String.raw`'use strict';
   }
 
   function liveSay(text) { $('live-note').textContent = text || ''; }
+  function since(ms, now) {
+    if (!ms) return '-';
+    var m = Math.max(0, Math.round((now - ms) / 60000));
+    if (m < 60) return m + '분';
+    return Math.floor(m / 60) + '시간 ' + (m % 60) + '분';
+  }
   function banSay(text) { $('ban-note').textContent = text || ''; }
 
   function loadLive() {
@@ -156,6 +168,55 @@ export const ADMIN_KO_JS = String.raw`'use strict';
     }).catch(function (error) {
       if (error instanceof AuthError) { signOut('비밀번호가 맞지 않아요.'); return; }
       liveSay('현황을 읽지 못했어요.');
+    });
+  }
+
+  function renderOnline(data) {
+    var list = $('online-list');
+    clear(list);
+    var players = data.players || [];
+    if (!players.length) { list.appendChild(el('p', 'muted', '접속 중인 사람이 없어요.')); return; }
+    var table = el('table');
+    var head = el('tr');
+    ['이름', '계정 번호', 'IP 주소', '국가', '버전', '방', '접속 시간', ''].forEach(function (title) {
+      head.appendChild(el('th', '', title));
+    });
+    table.appendChild(head);
+    players.forEach(function (p) {
+      var tr = el('tr');
+      tr.appendChild(el('td', '', p.name || '-'));
+      tr.appendChild(el('td', 'when', p.account || '-'));
+      tr.appendChild(el('td', 'when', p.ip || '-'));
+      tr.appendChild(el('td', 'when', p.country || '-'));
+      tr.appendChild(el('td', 'when', p.version || '-'));
+      tr.appendChild(el('td', 'when', p.room || '-'));
+      tr.appendChild(el('td', 'when', since(p.since, data.now)));
+      var cell = el('td');
+      if (p.banned) {
+        cell.appendChild(el('span', 'muted', '차단됨'));
+      } else {
+        var block = el('button', 'danger', '차단');
+        block.type = 'button';
+        block.addEventListener('click', function () {
+          block.disabled = true;
+          $('ban-target').value = p.name || p.account;
+          $('ban-reason').value = $('ban-reason').value || '접속자 목록에서 차단';
+          addBan();
+        });
+        cell.appendChild(block);
+      }
+      tr.appendChild(cell);
+      table.appendChild(tr);
+    });
+    list.appendChild(table);
+  }
+
+  function loadOnline() {
+    return api('/admin/api/online').then(renderOnline).catch(function (error) {
+      if (error instanceof AuthError) { signOut('비밀번호가 맞지 않아요.'); return; }
+      var list = $('online-list');
+      clear(list);
+      list.appendChild(el('p', 'muted', '접속자를 읽지 못했어요.'));
     });
   }
 
@@ -215,6 +276,7 @@ export const ADMIN_KO_JS = String.raw`'use strict';
         banSay(target + ' 차단했어요. 접속 중이었다면 바로 끊겼어요.');
         button.disabled = false;
         loadBans();
+        loadOnline();
       }).catch(function (error) {
         button.disabled = false;
         if (error instanceof AuthError) { signOut('비밀번호가 맞지 않아요.'); return; }
@@ -227,8 +289,8 @@ export const ADMIN_KO_JS = String.raw`'use strict';
     $('dash').hidden = false;
     $('login-error').textContent = '';
     if (timer) clearInterval(timer);
-    timer = setInterval(loadLive, 30000);
-    return Promise.all([loadLive(), loadBans()]);
+    timer = setInterval(function () { loadLive(); loadOnline(); }, 30000);
+    return Promise.all([loadLive(), loadOnline(), loadBans()]);
   }
 
   $('login').addEventListener('submit', function (event) {
@@ -249,7 +311,7 @@ export const ADMIN_KO_JS = String.raw`'use strict';
     });
   });
 
-  $('refresh').addEventListener('click', function () { loadLive(); loadBans(); });
+  $('refresh').addEventListener('click', function () { loadLive(); loadOnline(); loadBans(); });
   $('signout').addEventListener('click', function () { signOut(''); });
   $('ban-add').addEventListener('click', addBan);
   $('ban-target').addEventListener('keydown', function (e) { if (e.key === 'Enter') addBan(); });

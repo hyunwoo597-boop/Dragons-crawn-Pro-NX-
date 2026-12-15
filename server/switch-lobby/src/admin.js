@@ -73,6 +73,7 @@ function adminApi(pathname) {
   if (pathname === '/admin/api/history') return { name: 'history' };
   if (pathname === INCIDENTS_PATH) return { name: 'incidents' };
   // PS4NX: the ban list the admin keeps after player reports.
+  if (pathname === '/admin/api/online') return { name: 'online' };
   if (pathname === '/admin/api/bans') return { name: 'bans' };
   if (pathname.startsWith('/admin/api/bans/')) {
     const key = decodeURIComponent(pathname.slice('/admin/api/bans/'.length));
@@ -125,6 +126,7 @@ export async function handleAdmin(request, env, metrics, log = () => {}) {
     if (days === null) return json({ error: 'bad_request', detail: `days must be 1 to ${HISTORY_MAX_DAYS}` }, 400);
   }
   try {
+    if (api.name === 'online') return json(await metrics.online());
     if (api.name === 'bans') {
       if (request.method === 'GET') return json(await metrics.bans());
       let body = {};
@@ -171,6 +173,7 @@ export function internalMetricsRoute(request) {
 export function internalBanRoute(request) {
   if (request.headers.get('Upgrade')?.toLowerCase() === 'websocket') return null;
   const { pathname } = new URL(request.url);
+  if (pathname === '/online') return { kind: 'online' };
   if (pathname === '/bans') return { kind: request.method === 'POST' ? 'add' : 'list' };
   if (pathname.startsWith('/bans/') && request.method === 'DELETE') {
     const key = decodeURIComponent(pathname.slice('/bans/'.length));
