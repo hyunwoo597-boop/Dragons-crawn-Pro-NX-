@@ -259,13 +259,18 @@ bool CrossplayOn() {
 }
 
 #ifdef __SWITCH__
-// PS4NX: which lobby this session signs in to. Crossplay on keeps the official lobby, where the PC and Android
-// players are; crossplay off goes to our Switch-only lobby, so the friend list, the public lobby and the relay are
-// ours. A lobby the player set by hand (dcp.ini or DCP_LOBBY) is never replaced.
+// PS4NX: which lobby this session signs in to, from the menu's own "Online server" row (nx.ini LOBBY_PICK). The
+// game's crossplay option is not readable on every game-data version, so the server is chosen, never guessed; the
+// default is the official lobby, where the PC and Android players and everyone's existing friends are. A lobby set
+// by hand (dcp.ini or DCP_LOBBY) is never replaced.
+bool SwitchLobbyPicked() {
+    const char* pick = std::getenv("DCP_LOBBY_PICK");
+    return pick && std::strcmp(pick, "switch") == 0;
+}
 const std::string& LobbyUrl(const Settings& s) {
     static const std::string ours = net::kSwitchLobbyUrl;
     if (s.config.lobby != net::kDefaultLobbyUrl) return s.config.lobby;
-    return CrossplayOn() ? s.config.lobby : ours;
+    return SwitchLobbyPicked() ? ours : s.config.lobby;
 }
 #else
 const std::string& LobbyUrl(const Settings& s) { return s.config.lobby; }
@@ -2545,5 +2550,5 @@ extern "C" int runtime_gift_peers(char (*names)[48], uint64_t* accounts, int* sw
 
 #ifdef __SWITCH__
 // PS4NX: the settings menu's own lobby link (runtime_online.cpp) picks its lobby the same way the game link does.
-extern "C" int dcp_crossplay_on(void) { return dcp::online::CrossplayOn() ? 1 : 0; }
+extern "C" int dcp_switch_lobby_picked(void) { return dcp::online::SwitchLobbyPicked() ? 1 : 0; }
 #endif
