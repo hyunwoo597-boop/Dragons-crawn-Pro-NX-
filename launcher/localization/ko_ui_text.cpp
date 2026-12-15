@@ -62,7 +62,7 @@ Rankings	순위표
 Online server	온라인 서버
 Official (with PC)	공식 (PC와 함께)
 Switch only	스위치 전용
-Official: the PC port's server, where the PC and Android players are. Switch only: our own server, Switch players only, where reported players can be blocked. Friends, the public lobby and the rooms you see are kept per server, so each server has its own friend list; nothing is lost by switching back.	공식: PC판 개발자가 운영하는 서버로, PC·안드로이드 유저가 여기 있습니다. 스위치 전용: 우리 서버로, 스위치 유저끼리만 하고 신고받은 사람을 차단할 수 있습니다. 친구 목록·공개 로비·보이는 방은 서버마다 따로 보관되니, 다시 바꿔도 사라지지 않습니다.
+Official: the PC port's server, with the PC and Android players. Switch only: our own server, where reported players can be blocked. Each server keeps its own friends and rooms.	공식: PC판 서버로, PC·안드로이드 유저와 함께 합니다. 스위치 전용: 우리 서버로, 스위치끼리만 하고 신고받은 사람을 차단할 수 있습니다. 친구와 방은 서버마다 따로 보관됩니다.
 Settings manual. Move up and down to read each item.	설정 항목 설명입니다. 위아래로 움직여 하나씩 읽어 보세요.
 Optional gameplay modifiers	선택 게임플레이 변경
 Quit	종료

@@ -448,7 +448,7 @@ inline constexpr Choice kNxTexHalfChoices[] = {{"1", "Optimized"}, {"0", "Origin
 inline constexpr Choice kNxLobbyPickChoices[] = {{"official", "Official (with PC)"}, {"switch", "Switch only"}};
 inline constexpr std::array<NxSetting, 19> kNxSettings{{
     {"LOBBY_PICK", "Online server",
-     "Official: the PC port's server, where the PC and Android players are. Switch only: our own server, Switch players only, where reported players can be blocked. Friends, the public lobby and the rooms you see are kept per server, so each server has its own friend list; nothing is lost by switching back.",
+     "Official: the PC port's server, with the PC and Android players. Switch only: our own server, where reported players can be blocked. Each server keeps its own friends and rooms.",
      Apply::Live, kNxLobbyPickChoices},
     {"TEX_HALF", "Big textures", "Optimized keeps the game's largest pictures (4096-pixel character and stage atlases) at half resolution: a quarter of the GPU memory, fewer freezes and missing pictures in long sessions. Original keeps them whole.",
      Apply::Restart, kNxTexHalfChoices},
