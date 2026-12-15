@@ -59,6 +59,9 @@ Online	オンライン
 Trophies	トロフィー
 Help	ヘルプ
 Rankings	ランキング
+Online server	オンラインサーバー
+Official (with PC)	公式 (PCと一緒)
+Switch only	Switch 専用
 Settings manual. Move up and down to read each item.	設定項目の説明です。上下に動かして一つずつ読んでください。
 Optional gameplay modifiers	選択 ゲームプレイ 変更
 Quit	終了

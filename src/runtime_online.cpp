@@ -476,7 +476,7 @@ extern "C" void runtime_online_social_update(RuntimeOnlineSocial* social, int sh
 }
 
 #ifdef __SWITCH__
-extern "C" int dcp_crossplay_on(void);
+extern "C" int dcp_switch_lobby_picked(void);
 #endif
 
 namespace {
@@ -496,9 +496,9 @@ void SocialUpdate(RuntimeOnlineSocial* social, int shown) {
         }
         net::apply_environment(g_social_config);
 #ifdef __SWITCH__
-        // PS4NX: the friend list and the public lobby follow the game's crossplay option, like the game link does;
+        // PS4NX: the friend list and the public lobby read the lobby the menu picked, like the game link does;
         // otherwise they would stay on the official lobby while play moved to our own.
-        if (g_social_config.lobby == net::kDefaultLobbyUrl && !dcp_crossplay_on())
+        if (g_social_config.lobby == net::kDefaultLobbyUrl && dcp_switch_lobby_picked())
             g_social_config.lobby = net::kSwitchLobbyUrl;
         g_social_config.lobby_visible = true; // no on/off row in the Switch menu: always listed
 #endif

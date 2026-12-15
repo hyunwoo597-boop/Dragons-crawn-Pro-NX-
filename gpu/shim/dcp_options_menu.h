@@ -429,6 +429,7 @@ constexpr bool NxSettingOffered(Page page, std::string_view key) {
     switch (page) {
     case Page::Controls: return key == "PAD_MAP" || key == "TOUCH_ABS" || key == "VOICE_PTT";
     case Page::Gameplay: return key == "VOICE" || key == "CHAT";
+    case Page::Online: return key == "LOBBY_PICK";
     case Page::Switch: return key == "NX_BOOST"; // PS4NX: V-Sync stays off, not offered
     case Page::Graphics: return key == "TEX_HALF";
     default: return false;
@@ -442,7 +443,13 @@ inline constexpr Choice kNxVoicePttChoices[] = {{"ZL", "ZL"}, {"7", "L stick cli
 inline constexpr Choice kNxCameraFollowChoices[] = {{"0", "Off"}, {"1", "On"}};
 inline constexpr Choice kNxChatChoices[] = {{"1", "On"}, {"0", "Off"}};
 inline constexpr Choice kNxTexHalfChoices[] = {{"1", "Optimized"}, {"0", "Original"}};
-inline constexpr std::array<NxSetting, 18> kNxSettings{{
+// PS4NX: which lobby to sign in to. The game's own crossplay option cannot be read on every game-data version, so the
+// server is chosen here instead of guessed.
+inline constexpr Choice kNxLobbyPickChoices[] = {{"official", "Official (with PC)"}, {"switch", "Switch only"}};
+inline constexpr std::array<NxSetting, 19> kNxSettings{{
+    {"LOBBY_PICK", "Online server",
+     "Official: the PC port's server, where the PC and Android players are. Switch only: our own server, Switch players only, where reported players can be blocked. Friends, the public lobby and the rooms you see are kept per server, so each server has its own friend list; nothing is lost by switching back.",
+     Apply::Live, kNxLobbyPickChoices},
     {"TEX_HALF", "Big textures", "Optimized keeps the game's largest pictures (4096-pixel character and stage atlases) at half resolution: a quarter of the GPU memory, fewer freezes and missing pictures in long sessions. Original keeps them whole.",
      Apply::Restart, kNxTexHalfChoices},
     {"NX_SAFE", "Boot mode", "Performance enables faster ARM64/dynarec hooks. Safe disables them.",

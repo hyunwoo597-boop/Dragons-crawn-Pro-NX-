@@ -258,6 +258,8 @@ constexpr ManualItem kManual[] = {
      "온라인 기능 전체를 켜거나 끕니다.\n\n켜면 PC판, 안드로이드판과 같은 서버에 접속해 함께 플레이할 수 있습니다.\n\n다른 기종의 방이 보이려면 게임 자체 옵션의 '크로스플레이'도 켜 두어야 합니다. 꺼져 있으면 스위치끼리만 보입니다.\n\n재시작 후 적용됩니다.", "온라인 탭 › 온라인 플레이"},
     {"[온라인] 온라인 이름", "A", "다른 사람에게 보이는 이름입니다. 앞에 NX_가 붙습니다.",
      "다른 플레이어에게 보이는 이름입니다.\n\n영문, 숫자, -, _ 로 16자까지 쓸 수 있습니다. 스위치 사용자라는 표시로 이름 앞에 NX_가 붙습니다.\n\nA를 눌러 바꿉니다. 재시작 후 적용됩니다.", "온라인 탭 › 온라인 이름"},
+    {"[온라인] 온라인 서버", "A", "공식 서버와 우리 스위치 전용 서버 중에서 고릅니다.",
+     "접속할 온라인 서버를 고릅니다.\n\n공식: PC판 개발자가 운영하는 서버입니다. PC·안드로이드 유저와 함께 플레이할 수 있습니다.\n\n스위치 전용: 우리가 운영하는 서버입니다. 스위치 유저끼리만 만나고, 신고받은 사람을 차단할 수 있습니다.\n\n친구 목록, 공개 로비, 보이는 방은 서버마다 따로 보관됩니다. 서버를 바꾸면 그쪽 친구 목록이 비어 보이지만 사라진 게 아니고, 되돌리면 그대로 나옵니다.", "온라인 탭 › 온라인 서버"},
     {"[온라인] 파티 거래", "A", "비밀번호 방 2인 파티에서 장비와 골드를 서로 바꿉니다.",
      "같은 방 파티원과 장비와 골드를 서로 바꿉니다.\n\n비밀번호를 건 방에서 2인 파티일 때만 쓸 수 있고, 둘 다 같은 버전이어야 합니다. 각자 착용하지 않은 장비 0~3개와 골드를 올립니다.\n\n상대가 올린 장비의 옵션과 이름을 확인한 뒤, 둘 다 [제안]과 [확인]을 누르면 교환됩니다. 목록을 바꾸면 양쪽 확인이 취소됩니다.\n\n교환이 끝나면 각자 한 번 자동 저장됩니다. 캐릭터 생성 초기 장비와 비정상 아이템은 거래할 수 없습니다.", "온라인 탭 › 파티 거래"},
     {"[온라인] 방 비밀번호", "A", "내가 여는 방의 숫자 4자리 비밀번호입니다. 비우면 해제됩니다.",
@@ -541,10 +543,8 @@ std::vector<DcpOptions::OnlineRow> SwitchOnlineRows(const RuntimeOnlinePage& pag
 // an empty friend list after turning crossplay off is the other server's list, not a loss.
 std::string LobbyLine(const RuntimeOnlineSocial& social) {
     return social.lobby_ours
-        ? NxUiText("\xEC\x84\x9C\xEB\xB2\x84: \xEC\x8A\xA4\xEC\x9C\x84\xEC\xB9\x98 \xEC\xA0\x84\xEC\x9A\xA9 (\xED\x81\xAC\xEB\xA1\x9C\xEC\x8A\xA4\xED\x94\x8C\xEB\xA0\x88\xEC\x9D\xB4 \xEB\x81\x94)",
-                   "Server: Switch only (crossplay off)", "\xE3\x82\xB5\xE3\x83\xBC\xE3\x83\x90\xE3\x83\xBC: Switch \xE5\xB0\x82\xE7\x94\xA8")
-        : NxUiText("\xEC\x84\x9C\xEB\xB2\x84: \xEA\xB3\xB5\xEC\x8B\x9D (\xED\x81\xAC\xEB\xA1\x9C\xEC\x8A\xA4\xED\x94\x8C\xEB\xA0\x88\xEC\x9D\xB4 \xEC\xBC\xAC)",
-                   "Server: official (crossplay on)", "\xE3\x82\xB5\xE3\x83\xBC\xE3\x83\x90\xE3\x83\xBC: \xE5\x85\xAC\xE5\xBC\x8F");
+        ? NxUiText("\xEC\x84\x9C\xEB\xB2\x84\x3A\x20\xEC\x8A\xA4\xEC\x9C\x84\xEC\xB9\x98\x20\xEC\xA0\x84\xEC\x9A\xA9", "Server: Switch only", "\xE3\x82\xB5\xE3\x83\xBC\xE3\x83\x90\xE3\x83\xBC\x3A\x20\x53\x77\x69\x74\x63\x68\x20\xE5\xB0\x82\xE7\x94\xA8")
+        : NxUiText("\xEC\x84\x9C\xEB\xB2\x84\x3A\x20\xEA\xB3\xB5\xEC\x8B\x9D\x20\x28\x50\x43\xEC\x99\x80\x20\xED\x95\xA8\xEA\xBB\x98\x29", "Server: official (with PC)", "\xE3\x82\xB5\xE3\x83\xBC\xE3\x83\x90\xE3\x83\xBC\x3A\x20\xE5\x85\xAC\xE5\xBC\x8F");
 }
 
 std::string SwitchOnlineNote(const RuntimeOnlineSocial& social) {
