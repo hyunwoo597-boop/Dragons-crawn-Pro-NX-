@@ -525,6 +525,9 @@ void SocialUpdate(RuntimeOnlineSocial* social, int shown) {
     FillPlayers(st.incoming, social->incoming, &social->incoming_count);
     FillPlayers(st.outgoing, social->outgoing, &social->outgoing_count);
     social->lobby_visible = config.lobby_visible ? 1 : 0;
+#ifdef __SWITCH__
+    social->lobby_ours = config.lobby == net::kSwitchLobbyUrl ? 1 : 0;
+#endif
     social->lobby_fetched = st.lobby_fetched ? 1 : 0;
     social->lobby_refreshing = g_social->LobbyRefreshing() ? 1 : 0;
     social->lobby_total = int(st.lobby_total);
