@@ -717,6 +717,20 @@ export class Lobby {
     return cid ? this.sockets().find((s) => s.att.cid === cid) ?? null : null;
   }
 
+  // PS4NX: who is signed in right now, for the admin page. Read live from the open sockets, never stored: the lobby
+  // keeps no log of who played from which address. It is what the admin needs to act on a report.
+  onlineList() {
+    const now = this.host.now();
+    const players = this.sockets().map((s) => ({
+      account: s.att.account, name: s.att.name, ip: s.att.ip ?? '', country: s.att.country ?? '',
+      platform: s.att.platform ?? '', version: s.att.version ?? '', room: s.att.room ? String(s.att.room) : '',
+      presence: s.att.presence !== false, since: s.att.opened ?? 0,
+      banned: Boolean(this.banFor(s.att.account, s.att.name)),
+    }));
+    players.sort((a, b) => (a.since - b.since) || a.name.localeCompare(b.name));
+    return { now, players };
+  }
+
   // PS4NX: a ban keeps a reported player out, by account and by the online name they used. The name is the handle
   // other players report; the account is what survives a rename. A new identity file and a new name get back in, so
   // this is housekeeping after a report, not anti-cheat.
