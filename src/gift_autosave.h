@@ -20,11 +20,18 @@ int gift_save_slot(void);
 // game fills with garbage on save (party_store.inl same() already masks
 // them). Hash them as zero, or the live hash and the saved-file hash
 // disagree and trade verification stops with "저장 결과 불일치".
-// Cell equality with the same padding mask (live records may carry
-// different padding garbage than the file copy of the same cell).
+// Non-equipment bag cells (p[76]!=0: item/skill slots) have their
+// p[79] rewritten by the game on every save (observed 0/1/2 cycling
+// across three consecutive saves while everything else stayed put),
+// so the live-commit hash never matched the saved file and the trade
+// window would not open. Mask p[79] for those cells only; equipment
+// cells (p[76]==0, the only tradeable kind) keep p[79] hashed.
+// Cell equality with the same masks (live records may carry different
+// padding garbage than the file copy of the same cell).
 static inline int gift_cell_equal(const uint8_t *a,const uint8_t *b){
     for(int j=0;j<84;j++){
         if(j<64&&(j%8==2||j%8==3))continue;
+        if(j==79&&a[76]!=0&&b[76]!=0)continue;
         if(a[j]!=b[j])return 0;
     }
     return 1;
@@ -32,6 +39,7 @@ static inline int gift_cell_equal(const uint8_t *a,const uint8_t *b){
 static inline uint64_t gift_hash_cell(uint64_t h,const uint8_t *p){
     for(int j=0;j<84;j++){
         uint8_t b=(j<64&&(j%8==2||j%8==3))?0:p[j];
+        if(j==79&&p[76]!=0)b=0;
         h=(h^b)*1099511628211ULL;
     }
     return h;
