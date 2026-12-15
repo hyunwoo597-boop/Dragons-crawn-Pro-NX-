@@ -1,0 +1,93 @@
+name: Deploy the Switch-only lobby
+# PS4NX: our own copy of the lobby, for players who turned the game's crossplay option off.
+# Manual only: nothing deploys on a push, and only someone who can run workflows in this repository can start it.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: dqp-nx-lobby-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: server/switch-lobby
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run the lobby's own tests
+        run: |
+          set -euo pipefail
+          node --test "test/*.test.js"
+      - name: Check the Cloudflare credentials
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DQP_NX_CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.DQP_NX_CF_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Add DQP_NX_CF_API_TOKEN in this repository's Actions secrets."; exit 1; }
+          if [[ -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then
+            body="$(curl -fsS --max-time 30 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" 'https://api.cloudflare.com/client/v4/accounts?page=1&per_page=50')" || { echo "::error::Account discovery failed; the token needs Account Settings Read."; exit 1; }
+            if ! jq -e '.success == true and (.result | length == 1) and ((.result_info.total_count // 1) == 1) and ((.result_info.total_pages // 1) <= 1)' >/dev/null <<<"$body"; then
+              echo "::error::Could not uniquely identify the Cloudflare account. Add DQP_NX_CF_ACCOUNT_ID explicitly."
+              exit 1
+            fi
+            CLOUDFLARE_ACCOUNT_ID="$(jq -r '.result[0].id' <<<"$body")"
+          fi
+          [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[a-fA-F0-9]{32}$ ]] || { echo "::error::Invalid Cloudflare Account ID."; exit 1; }
+          echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
+          printf 'CLOUDFLARE_ACCOUNT_ID=%s\n' "$CLOUDFLARE_ACCOUNT_ID" >> "$GITHUB_ENV"
+          echo "Cloudflare account identified."
+      - name: Deploy the Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DQP_NX_CF_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4 deploy --dry-run --config wrangler.toml
+          npx --yes wrangler@4 deploy --config wrangler.toml 2>&1 | tee "$RUNNER_TEMP/deploy.txt"
+          base="$(grep -Eo 'https://dqp-nx-lobby\.[A-Za-z0-9.-]+\.workers\.dev' "$RUNNER_TEMP/deploy.txt" | head -n 1 || true)"
+          test -n "$base" || { echo "::error::No workers.dev deployment URL reported."; exit 1; }
+          printf '%s\n' "$base" > "$RUNNER_TEMP/url.txt"
+          echo "Deployed to $base"
+      - name: Verify it is up and takes Switch players only
+        run: |
+          set -euo pipefail
+          base="$(cat "$RUNNER_TEMP/url.txt")"
+          ready=0
+          for attempt in $(seq 1 30); do
+            if curl -fsS --max-time 15 "$base/" | jq -e '.service == "dqp-nx-lobby" and .switch_only == true' >/dev/null; then ready=1; break; fi
+            echo "Service route not ready yet (attempt $attempt)"
+            sleep 5
+          done
+          test "$ready" = 1 || { echo "::error::The deployed Worker never answered as the Switch-only lobby."; exit 1; }
+          export LOBBY_WS="wss://${base#https://}"
+          node --input-type=module <<'JS'
+          const proto = await fetch(process.env.LOBBY_WS.replace('wss://', 'https://') + '/').then((r) => r.json());
+          const hello = (platform) => new Promise((resolve, reject) => {
+            const ws = new WebSocket(process.env.LOBBY_WS);
+            const timer = setTimeout(() => { ws.close(); reject(new Error('timeout')); }, 20000);
+            const secret = Array.from({ length: 64 }, () => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join('');
+            const account = String(Math.floor(Math.random() * 9e15) + 1e15);
+            ws.addEventListener('open', () => ws.send(JSON.stringify({
+              op: 'hello', seq: 1, proto: proto.proto, game: 'DCP', account, secret,
+              name: 'DeployCheck', platform, version: '0.0.0', presence: false,
+            })));
+            ws.addEventListener('message', (event) => {
+              clearTimeout(timer); ws.close();
+              resolve(JSON.parse(event.data));
+            });
+            ws.addEventListener('error', () => { clearTimeout(timer); reject(new Error('socket error')); });
+          });
+          const ok = await hello('NSW');
+          if (ok.code !== 'ok') throw new Error('a Switch client was refused: ' + JSON.stringify(ok));
+          for (const platform of ['Windows', 'Android', '']) {
+            const refused = await hello(platform);
+            if (refused.code !== 'switch_only') throw new Error(platform + ' was not refused: ' + JSON.stringify(refused));
+          }
+          console.log('Switch accepted; Windows, Android and an empty platform refused.');
+          JS

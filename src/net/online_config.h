@@ -15,6 +15,12 @@ inline constexpr uint16_t kGameUdpPort = 3658;
 inline constexpr char kDefaultStunServers[] = "stun.cloudflare.com:3478,stun.l.google.com:19302";
 // The production lobby; only the developer override DCP_LOBBY replaces it.
 inline constexpr char kDefaultLobbyUrl[] = "wss://dcp-lobby.saulobenigno.workers.dev";
+#ifdef __SWITCH__
+// PS4NX: our own lobby, for players who turned the game's crossplay option off. It takes Switch players only, so the
+// friend list, the public lobby and the relay there are ours; with crossplay on the official lobby above is used, which
+// is where the PC and Android players are. A lobby set by hand (dcp.ini or DCP_LOBBY) wins over both.
+inline constexpr char kSwitchLobbyUrl[] = "wss://dqp-nx-lobby.hyunwookim-823.workers.dev";
+#endif
 inline constexpr char kDefaultOnlineName[] = "Player";
 
 struct OnlineConfig {
