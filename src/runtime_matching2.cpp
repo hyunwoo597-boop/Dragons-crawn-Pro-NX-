@@ -257,6 +257,19 @@ bool CrossplayOn() {
     return !(v && v[0] == '0');
 #endif
 }
+
+#ifdef __SWITCH__
+// PS4NX: which lobby this session signs in to. Crossplay on keeps the official lobby, where the PC and Android
+// players are; crossplay off goes to our Switch-only lobby, so the friend list, the public lobby and the relay are
+// ours. A lobby the player set by hand (dcp.ini or DCP_LOBBY) is never replaced.
+const std::string& LobbyUrl(const Settings& s) {
+    static const std::string ours = net::kSwitchLobbyUrl;
+    if (s.config.lobby != net::kDefaultLobbyUrl) return s.config.lobby;
+    return CrossplayOn() ? s.config.lobby : ours;
+}
+#else
+const std::string& LobbyUrl(const Settings& s) { return s.config.lobby; }
+#endif
 bool PlatformAllowed(const Json& remote) {
     const std::string& platform = remote["platform"].as_string();
 #ifdef __SWITCH__
@@ -1609,7 +1622,7 @@ void PumpNoteLink(uint64_t now) {
     if (!g_note_link) {
         if (now < g_note_link_retry) return;
         net::LobbyLink::Options options;
-        options.url = settings().config.lobby;
+        options.url = LobbyUrl(settings());
         options.hello = [] { return net::hello_body(settings().identity, settings().name, settings().game, true); };
         g_note_link = std::make_unique<net::LobbyLink>(std::move(options));
         g_note_link->start();
@@ -1751,13 +1764,14 @@ DCP_SYSV int32_t m2_context_start(uint16_t context, uint64_t timeout) {
     g.relay_capable = false;
     g.story_capable = false;
     net::LobbyLink::Options options;
-    options.url = s.config.lobby;
+    const std::string lobby_url = LobbyUrl(s);
+    options.url = lobby_url;
     options.hello = HelloBody;
     g.link = std::make_unique<net::LobbyLink>(std::move(options));
     g.link->set_binary_sink(ReceiveRelayFrame);
     SetRelayEnds(g.link.get(), g.socket);
     g.link->start();
-    std::printf("Matching2: going online through %s\n", s.config.lobby.c_str());
+    std::printf("Matching2: going online through %s\n", lobby_url.c_str());
     return 0;
 }
 

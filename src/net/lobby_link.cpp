@@ -328,6 +328,7 @@ bool LobbySession::open(const std::string& url, const Json& hello, Json* hello_r
     std::optional<Json> reply = call("hello", hello, &code);
     if (!reply) {
         if (error) *error = code == "unauthorized" ? "the lobby refused this identity (unauthorized)"
+                          : code == "switch_only" ? "this lobby takes Nintendo Switch players only"
                           : code == "proto" ? "the lobby speaks another protocol version"
                           : code == "limit" ? "the lobby refused a new account from this address today"
                                             : "the lobby did not accept the sign-in (" + code + ")";
