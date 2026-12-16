@@ -386,7 +386,7 @@ Controls how emulated threads share Switch cores 0-2 and priorities.	게임 스�
 GPU thread	GPU 스레드
 Priority and core pinning for GpuCommandProcessor.	GPU 명령 처리 스레드의 우선순위와 코어예요.
 Persistent ring	고정 버퍼
-Keep vertex/uniform buffers mapped to skip CPU scans.	버퍼를 계속 연결해 두어 CPU 작업을 줄여요.
+On is faster. Turn it off if text or shapes come out garbled.	켬이 더 빨라요. 글자나 그림이 깨져 보이면 끔으로 하세요.
 Frame dumps	프레임 저장
 Saves BMP screenshots under logs/ at intervals.	logs/ 폴더에 일정 간격으로 BMP 스크린샷을 저장해요.
 Thread stall log	스레드 정지 로그
