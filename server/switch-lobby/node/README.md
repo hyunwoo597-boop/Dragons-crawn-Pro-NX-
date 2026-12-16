@@ -7,7 +7,8 @@ Cloudflare와 달리 요청마다 돈이 나가지 않으니까 중계에 하루
 
 ## 필요한 것
 
-- Node 22 이상 (`node:sqlite`를 씀)
+- Node 22 이상 (`node:sqlite`를 씀) — install.sh가 알아서 깔아
+- Oracle Linux 9 / Rocky 9 / Ubuntu 22.04·24.04
 - 열어둘 포트: 8790 (또는 앞에 TLS 프록시를 둘 거면 80·443)
 
 ## 올리기
@@ -16,7 +17,7 @@ Cloudflare와 달리 요청마다 돈이 나가지 않으니까 중계에 하루
     sudo mkdir -p /opt/dqp-lobby /var/lib/dqp-lobby
     sudo chown dqp:dqp /var/lib/dqp-lobby
 
-    # 저장소에서 server/ 폴더만 있으면 돼
+    # Oracle Linux·Rocky·Ubuntu 다 돼
     sudo git clone --depth 1 https://github.com/hyunwoo597-boop/Dragons-crawn-Pro-NX-.git /opt/dqp-lobby
 
     # 관리자 비밀번호 (16자 이상)
