@@ -1,0 +1,29 @@
+# PS4NX: the Switch-only lobby as a service. Copy to /etc/systemd/system/dqp-lobby.service, then
+#   sudo systemctl daemon-reload && sudo systemctl enable --now dqp-lobby
+[Unit]
+Description=Dragon's Crown Pro Switch lobby
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=dqp
+Group=dqp
+WorkingDirectory=/opt/dqp-lobby
+# The admin password lives in this file, readable by root only: DQP_ADMIN_TOKEN=<at least 16 characters>
+EnvironmentFile=/etc/dqp-lobby.env
+ExecStart=/usr/bin/node /opt/dqp-lobby/server/switch-lobby/node/server.js \
+  --host 0.0.0.0 --port 8790 --db /var/lib/dqp-lobby/lobby.db
+Restart=always
+RestartSec=3
+# The lobby needs nothing but its own database.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/dqp-lobby
+# A few hundred players is a few hundred sockets; this leaves room to spare.
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target

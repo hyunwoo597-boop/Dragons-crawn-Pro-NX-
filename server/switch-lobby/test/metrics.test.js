@@ -147,9 +147,9 @@ test('peaks only grow during a day: online, in rooms and rooms', () => {
   assert.deepEqual(stored, { peak_online: 4, peak_in_rooms: 3, peak_rooms: 2 });
 });
 
-test('days roll over at midnight in America/Sao_Paulo, not UTC', () => {
+test('days roll over at midnight in Asia/Seoul, not UTC', () => {
   const env = makeLobby();
-  env.clock.now = Date.parse('2026-10-30T02:58:00Z'); // 23:58 on the 29th in Sao Paulo
+  env.clock.now = Date.parse('2026-10-29T14:58:00Z'); // 23:58 on the 29th in Seoul
   assert.equal(metricsDay(env.clock.now), '2026-10-29');
   const a = online(env);
   online(env, WINDOWS, '198.51.100.4').drop();
@@ -162,7 +162,7 @@ test('days roll over at midnight in America/Sao_Paulo, not UTC', () => {
   a.drop();
   const history = env.lobby.metricsHistory(2);
   assert.deepEqual(history.daily.map((d) => d.day), ['2026-10-29', '2026-10-30']);
-  assert.equal(history.time_zone, 'America/Sao_Paulo');
+  assert.equal(history.time_zone, 'Asia/Seoul');
 });
 
 test('live platform, version and country breakdowns count players online', () => {

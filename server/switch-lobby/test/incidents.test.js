@@ -712,7 +712,7 @@ test('the Bugs tab lists reports newest first, opens one and filters by version,
   page.get('bug-build').fire('change');
   assert.deepEqual(ticketButtons(page).map((b) => b.textContent), [newer.ticket]);
   page.get('bug-build').value = '';
-  page.get('bug-day').value = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(env.clock.now - 36 * 3600 * 1000);
+  page.get('bug-day').value = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(env.clock.now - 36 * 3600 * 1000);
   page.get('bug-day').fire('change');
   assert.deepEqual(ticketButtons(page).map((b) => b.textContent), [older.ticket]);
 });

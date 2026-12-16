@@ -23,7 +23,7 @@ export const ADMIN_HTML = String.raw`<!doctype html>
       </div>
     </div>
   </div>
-  <p class="muted">Dashboard: anonymous aggregate statistics of the online service, days in America/Sao_Paulo. Bugs: reports players sent from the launcher.</p>
+  <p class="muted">Dashboard: anonymous aggregate statistics of the online service, days in Asia/Seoul. Bugs: reports players sent from the launcher.</p>
 </header>
 <main>
   <form id="login" class="panel login" autocomplete="off">
@@ -502,7 +502,7 @@ export const ADMIN_JS = String.raw`(function () {
   'use strict';
   var KEY = 'dcp-dashboard-token';
   var VIEW_KEY = 'dcp-dashboard-view';
-  var ZONE = 'America/Sao_Paulo';
+  var ZONE = 'Asia/Seoul';
   var SVG = 'http://www.w3.org/2000/svg';
   var token = '';
   var kept = false;

@@ -5,7 +5,8 @@
 import { MAX_PARTY, PARTY_DIMENSIONS, partyCounts } from './party.js';
 
 export { MAX_PARTY };
-export const METRICS_TIME_ZONE = 'America/Sao_Paulo';
+// PS4NX: the Switch-only lobby's players and its admin are in Korea, so the daily rollup turns over at Korean midnight.
+export const METRICS_TIME_ZONE = 'Asia/Seoul';
 export const SAMPLE_MS = 15 * 60 * 1000;
 export const SAMPLE_DAYS = 90;
 export const HISTORY_MAX_DAYS = 365;
