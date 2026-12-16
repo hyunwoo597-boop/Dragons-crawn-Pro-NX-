@@ -430,9 +430,7 @@ constexpr bool NxSettingOffered(Page page, std::string_view key) {
     case Page::Controls: return key == "PAD_MAP" || key == "TOUCH_ABS" || key == "VOICE_PTT";
     case Page::Gameplay: return key == "VOICE" || key == "CHAT";
     case Page::Online: return key == "LOBBY_PICK";
-    // PS4NX: V-Sync stays off, not offered. Persistent ring is offered because turning it off
-    // is the cure when text or other geometry comes out garbled on some screens.
-    case Page::Switch: return key == "NX_BOOST" || key == "NX_PERSISTENT_RING";
+    case Page::Switch: return key == "NX_BOOST"; // PS4NX: V-Sync stays off, not offered
     case Page::Graphics: return key == "TEX_HALF";
     default: return false;
     }
@@ -480,7 +478,7 @@ inline constexpr std::array<NxSetting, 19> kNxSettings{{
      Apply::Restart, kNxSchedChoices},
     {"NX_GPU_THREAD", "GPU thread", "Priority and core pinning for GpuCommandProcessor.",
      Apply::Restart, kNxGpuThreadChoices},
-    {"NX_PERSISTENT_RING", "Persistent ring", "On is faster. Turn it off if text or shapes come out garbled.",
+    {"NX_PERSISTENT_RING", "Persistent ring", "Keep vertex/uniform buffers mapped to skip CPU scans.",
      Apply::Restart, kNxRingChoices},
     {"FRAME_DUMP", "Frame dumps", "Saves BMP screenshots under logs/ at intervals.",
      Apply::Live, kNxFrameDumpChoices},
