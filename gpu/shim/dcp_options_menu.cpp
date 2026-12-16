@@ -688,7 +688,7 @@ std::vector<RowRef> RowsOf(Page page, const CheatRows& cheats) {
     if (page == Page::Switch) {
         rows.push_back({Kind::Credits, 0}); // PS4NX: the makers first on the System tab
         rows.push_back({Kind::Update, 0});  // PS4NX: update second, right under the makers
-        rows.push_back({Kind::GraphicsRecovery, 0});
+        // PS4NX: Graphics memory recovery is not offered: it did not cure the garbled text it was for.
         rows.push_back({Kind::LogRecording, 0});
         const char* recording = std::getenv("DCP_LOG_RECORDING");
         if (recording && std::strcmp(recording, "1") == 0) {
