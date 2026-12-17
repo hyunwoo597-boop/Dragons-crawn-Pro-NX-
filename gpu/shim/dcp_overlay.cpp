@@ -958,8 +958,9 @@ void PollChat() {
 // PS4NX: once per start, some seconds into the game: big textures on but never prepared -> the reminder.
 void PollTexPrepNotice() {
     static bool checked = false;
-    if (checked || loading || PresentedFrames() < 900 || options_open || cheat_open || text_entry_active || choice_active)
-        return;
+    if (checked || loading || PresentedFrames() < 900 || options_open || cheat_open || updnotes_open ||
+        text_entry_active || choice_active)
+        return; // the update notes come first and this one waits its turn
     checked = true;
     const char* half = std::getenv("DCP_TEX_HALF");
     if (half && half[0] == '0') return;

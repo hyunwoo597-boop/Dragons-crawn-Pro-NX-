@@ -1214,6 +1214,13 @@ void Change(const RowRef& row, int direction, const CheatRows& cheats) {
         if (outcome.changed && id == DcpOptions::Id::EnableBossBattle) {
             boss_battle_set_enabled(DcpSettings::Get().enable_boss_battle ? 1 : 0);
         }
+#if defined(__SWITCH__) && defined(DCP_SWITCH_OPENGL_ONLY)
+        // PS4NX: the handheld screen is 720p, so 1080p there costs frames and shows nothing more.
+        if (outcome.changed && id == DcpOptions::Id::RenderResolution && nx_platform_handheld() &&
+            DcpSettings::Get().render_resolution == "native") {
+            state.status = dcp::Tr("Handheld stays at 720p. 1080p is used in the dock.");
+        }
+#endif
         break;
     }
 #ifdef DCP_SWITCH_OPENGL_ONLY

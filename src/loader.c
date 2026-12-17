@@ -1040,15 +1040,11 @@ int main(int argc, char **argv) {
 #endif
     render_resolution=&dcp_resolutions[dcp_render_resolution(settings_file,paths.image_dir)];
 #ifdef __SWITCH__
+    /* PS4NX: the screen in front of the player decides. In the dock, on a TV, the game renders at 1080p; handheld
+       stays at 720p, which is the handheld screen. The saved choice is what the other state will use. */
     const int nx_handheld = nx_platform_handheld();
-    if (nx_handheld && render_resolution == &dcp_resolutions[0]) {
-        render_resolution = &dcp_resolutions[2]; /* 720p in undocked handheld mode */
-    }
-    if (render_resolution == &dcp_resolutions[1]) {
-        /* PS4NX: 480p is removed on Switch (memory overwritten with screen data, crashes on loading): 720p. */
-        puts("DCP: render resolution 480p is not offered on Switch, using 720p");
-        render_resolution = &dcp_resolutions[2];
-    }
+    render_resolution = &dcp_resolutions[nx_handheld ? 2 : 0];
+    printf("DCP: %s, rendering at %s\n", nx_handheld ? "handheld" : "docked", nx_handheld ? "720p" : "1080p");
 #endif
     aspect_ratio=&dcp_aspect_ratios[dcp_aspect_ratio(settings_file,paths.image_dir)];
     render_target=dcp_render_target(render_resolution,aspect_ratio);
