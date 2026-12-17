@@ -974,13 +974,14 @@ void TexPrepNotice() {
     ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f,
                                    viewport->WorkPos.y + viewport->WorkSize.y * 0.5f),
                             ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(viewport->WorkSize.x * 0.5f, 0.0f), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(viewport->WorkSize.x * 0.66f, 0.0f), ImGuiCond_Always);
     ImGui::SetNextWindowBgAlpha(0.94f);
     ImGui::Begin("##texprep", nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoSavedSettings);
-    ImGui::SetWindowFontScale(1.35f);
+    // PS4NX: read from a couch, on a TV: the notice carries the whole screen, so it is set large.
+    ImGui::SetWindowFontScale(1.9f);
     ImGui::TextColored(ImVec4(1.0f, 0.82f, 0.35f, 1.0f), "%s", dcp::Tr("Big textures are not prepared yet"));
-    ImGui::SetWindowFontScale(1.0f);
+    ImGui::SetWindowFontScale(1.45f);
     ImGui::Spacing();
     ImGui::PushTextWrapPos(0.0f);
     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.95f, 0.78f, 1.0f));
