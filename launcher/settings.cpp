@@ -353,7 +353,7 @@ extern "C" int dcp_render_resolution(const char* settings_file, const char* imag
     }
     const LauncherSettings settings(PathFromUtf8(settings_file ? settings_file : ""));
 #ifdef __SWITCH__
-    return dcp_resolution_index(settings.Get(kRenderResolutionKey, "720p").c_str());   // PS4NX default
+    return dcp_resolution_index(settings.Get(kRenderResolutionKey, kNativeResolution).c_str()); // PS4NX: the dock
 #else
     return dcp_resolution_index(settings.Get(kRenderResolutionKey, kNativeResolution).c_str());
 #endif

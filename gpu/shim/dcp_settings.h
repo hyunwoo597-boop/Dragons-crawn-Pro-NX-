@@ -22,10 +22,11 @@ enum Feature : unsigned {
     AllFeatures = (1u << 5) - 1,
 };
 
-// PS4NX Switch defaults: A confirms (Japanese menu buttons) and 720p rendering.
+// PS4NX Switch defaults: A confirms (Japanese menu buttons), and the dock renders at 1080p. Handheld is 720p
+// whatever this says: that is the handheld screen.
 #ifdef __SWITCH__
 #define DCP_DEFAULT_JAPANESE_MENU_BUTTONS true
-#define DCP_DEFAULT_RENDER_RESOLUTION "720p"
+#define DCP_DEFAULT_RENDER_RESOLUTION "native"
 #else
 #define DCP_DEFAULT_JAPANESE_MENU_BUTTONS false
 #define DCP_DEFAULT_RENDER_RESOLUTION "native"

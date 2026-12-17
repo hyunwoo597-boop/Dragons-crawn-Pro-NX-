@@ -409,7 +409,7 @@ D-pad  Select	십자 버튼  선택
 Resolution changes apply after a restart.	해상도를 변경하면 게임을 다시 시작한 후 적용돼요.
 Button layout (A/B swap) is on the Switch page.	버튼 배치(A/B 바꾸기)는 스위치 페이지에 있어요.
 Session only: nothing here is saved.	이번 실행에만 적용돼요. 저장되지 않아요.
-The resolution the game renders at. Higher is sharper but slower on Switch.	해상도를 높이면 화면이 선명해지지만 성능이 떨어질 수 있습니다.
+Used in the dock. Handheld is always 720p. 1080p is sharper but slower.	독 모드에서 쓰입니다. 휴대 모드는 항상 720p예요. 1080p는 선명하지만 느려져요.
 Plays with PC players through the PC port's online service. Applies after a restart.	온라인 플레이를 켜거나 끕니다. 재시작 후 적용됩니다.
 What other players see: up to 16 letters, digits, - or _. Press A to change it. Applies after a restart.	다른 플레이어에게 표시할 이름을 바꿉니다. 재시작 후 적용됩니다.
 Add a friend	친구 추가

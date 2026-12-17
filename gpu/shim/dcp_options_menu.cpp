@@ -204,8 +204,8 @@ constexpr ManualItem kManual[] = {
      "L / R 버튼으로 위쪽 탭을 옮깁니다. 순서는 온라인 → 순위표 → 트로피 → 친구 → 공개 로비 → 설정 → 시스템 → 도움말입니다.\n\n설정 탭 안에는 그래픽 · 조작 · 게임플레이 · 모드 하위 탭이 있고, 십자키 좌우로 옮깁니다.\n\n십자키 위아래로 항목을 고르고 A로 선택하거나 값을 바꿉니다. 친구와 모드 항목에서는 X가 삭제입니다.", "설정 메뉴 전체 (L / R: 위쪽 탭, 십자키 좌우: 설정 하위 탭)"},
     {"[사용법] (재시작) 표시", "", "(재시작)이 붙은 설정은 시스템 탭의 게임 재시작 후에 적용됩니다.",
      "항목 옆에 (재시작)이 붙은 설정은 값을 바꿔도 바로 적용되지 않습니다.\n\n시스템 탭의 '게임 재시작'을 누르면 게임이 다시 켜지면서 적용됩니다. 이때 마지막 저장 이후의 진행은 사라지므로, 먼저 저장하고 재시작하세요.\n\n(재시작) 표시가 없는 설정은 바꾸는 즉시 적용됩니다.", "시스템 탭 › 게임 재시작"},
-    {"[그래픽] 해상도", "720p / 1080p", "기본은 720p입니다. 1080p는 더 선명하지만 느려집니다.",
-     "게임 화면을 그리는 해상도입니다. 720p가 기본입니다.\n\n1080p는 글자와 그림이 더 선명해지지만, 스위치에서는 화면이 느려지거나 버벅일 수 있습니다. 독 모드에서 TV로 할 때만 시험해 보는 것을 추천합니다.\n\n바꾼 뒤 게임을 재시작해야 적용됩니다.", "설정 탭 › 그래픽 › 해상도"},
+    {"[그래픽] 해상도", "", "휴대 모드는 720p 고정입니다. 이 설정은 독 모드에서만 쓰입니다.",
+     "게임 화면을 그리는 해상도입니다.\n\n휴대 모드에서는 본체 화면이 720p라서 항상 720p로 그립니다. 여기서 1080p를 골라도 휴대 모드에서는 바뀌지 않습니다.\n\n독에 꽂아 TV로 할 때 이 설정이 쓰이고, 기본은 1080p입니다. 화면이 느리거나 버벅이면 720p로 내리세요.\n\n바꾼 뒤 게임을 재시작해야 적용됩니다.", "설정 탭 › 그래픽 › 해상도"},
     {"[그래픽] 큰 텍스처", "최적화 / 원본", "최적화는 큰 그림을 절반 해상도로 써서 멈춤과 그림 누락을 줄입니다.",
      "캐릭터와 스테이지에 쓰이는 4096픽셀짜리 큰 그림을 어떻게 다룰지 정합니다.\n\n최적화(기본): 큰 그림을 절반 해상도로 써서 그래픽 메모리를 4분의 1로 줄입니다. 오래 플레이할 때 멈춤이나 그림이 사라지는 현상이 크게 줄어듭니다. 화질 차이는 거의 느껴지지 않습니다.\n\n원본: 원래 크기 그대로 씁니다. 메모리가 부족해지면 멈출 수 있습니다.\n\n재시작 후 적용됩니다.", "설정 탭 › 그래픽 › 큰 텍스처"},
     {"[조작] 버튼 아이콘", "스위치 / PS", "게임 화면에 나오는 버튼 그림을 고릅니다.",
@@ -971,7 +971,7 @@ std::string Help(const RowRef& row, const CheatRows& cheats) {
             return dcp::Tr("Shows the frame rate and frame time in a corner of the game.");
         }
         if (setting.id == DcpOptions::Id::RenderResolution) {
-            return dcp::Tr("The resolution the game renders at. Higher is sharper but slower on Switch.");
+            return dcp::Tr("Used in the dock. Handheld is always 720p. 1080p is sharper but slower.");
         }
 #endif
 #if defined(__SWITCH__) && defined(DCP_SWITCH_OPENGL_ONLY)
@@ -1931,7 +1931,7 @@ void DrawRows(const std::vector<RowRef>& rows, int visible, const CheatRows& che
         }
         case Kind::Info: value = Hotkeys()[row.index].value; break;
 #ifdef __SWITCH__
-        case Kind::Manual: value = row.index < std::size(kManual) ? kManual[row.index].value : ""; break;
+        case Kind::Manual: value = ""; break; // PS4NX: the Help rows read as a list, without a value on the right
 #endif
         case Kind::Leaderboard:
 #if defined(__SWITCH__) && defined(DCP_SWITCH_OPENGL_ONLY)
