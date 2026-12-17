@@ -370,6 +370,34 @@ bool ReadManifest(Manifest* manifest, std::string* error) {
     return true;
 }
 
+// PS4NX: what changed in the build that was just installed. Kept on the SD card so the first start on the new
+// build can show it once; the fetch is best effort and never fails the update.
+constexpr const char* kNotesPath = "sdmc:/switch/ps4nx/update_notes.txt";
+
+void SaveUpdateNotes(const std::string& tag) {
+    std::remove(kNotesPath); // never leave an older build's notes behind
+    std::string notes;
+    std::string error;
+    if (!Get(std::string(kRepo) + "notes.txt", [](uint64_t) {},
+             [&](const unsigned char* d, size_t n) {
+                 if (n >= 8192 || notes.size() + n >= 8192) return false;
+                 notes.append(reinterpret_cast<const char*>(d), n);
+                 return true;
+             },
+             &error) ||
+        notes.empty()) {
+        return;
+    }
+    std::error_code dir_error;
+    std::filesystem::create_directories(std::filesystem::path(kNotesPath).parent_path(), dir_error);
+    FILE* out = std::fopen(kNotesPath, "wb");
+    if (!out) return;
+    const std::string head = tag + "\n";
+    const bool written = std::fwrite(head.data(), 1, head.size(), out) == head.size() &&
+                         std::fwrite(notes.data(), 1, notes.size(), out) == notes.size();
+    if (std::fclose(out) != 0 || !written) std::remove(kNotesPath);
+}
+
 void Run(std::string current) {
     std::string error;
     Manifest manifest;
@@ -484,6 +512,7 @@ void Run(std::string current) {
         return;
     }
     if (had_target) std::remove(old.c_str());
+    SaveUpdateNotes(tag);
     Finish(SELF_UPDATE_DONE, tag);
 }
 

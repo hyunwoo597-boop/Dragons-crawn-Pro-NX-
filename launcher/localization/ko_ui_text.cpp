@@ -525,6 +525,7 @@ Nobody else is listed right now.	지금은 로비에 다른 플레이어가 없�
 Send request	친구 요청
 System	시스템
 Big textures are not prepared yet	큰 텍스처 미리 준비가 아직 안 됐어요
+The update is installed	업데이트를 설치했어요
 Without it, each big texture is made the first time it appears and the picture stops for about 2 seconds, also in dungeon fights. Preparing once is enough, and the game stays playable meanwhile. (Settings > System > Prepare big textures)	준비하지 않으면 큰 그림이 처음 나올 때마다 그 자리에서 만들어서, 던전 전투 중에도 화면이 2초쯤 멈출 수 있어요.\n한 번만 준비하면 되고, 준비하는 동안에도 게임을 할 수 있어요.\n(설정 → 시스템 → 큰 텍스처 미리 준비)
 A: Prepare now	A: 지금 준비하기
 B: Later	B: 나중에

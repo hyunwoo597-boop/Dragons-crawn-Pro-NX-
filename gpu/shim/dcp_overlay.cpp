@@ -32,6 +32,8 @@ extern "C" int nx_platform_keyboard(const char* initial, const char* header, int
 #include "imgui.h"
 #include "imgui_internal.h" // RegisterUserTexture (save pictures)
 #include "imgui_impl_opengl3.h"
+
+extern "C" const char ps4nx_build_tag[]; // PS4NX: the build the update notes must match
 #if defined(_WIN32) || defined(DCP_SWITCH_OPENGL_ONLY)
 #include "dcp_renderer.h"
 #include "imgui_impl_gles3.h"
@@ -109,6 +111,11 @@ std::atomic<bool> options_open{false};
 // PS4NX: the reminder shown at start while the big textures were never prepared (A prepares, B closes).
 std::atomic<bool> texprep_open{false};
 std::chrono::steady_clock::time_point texprep_since{};
+// PS4NX: what the update that just ran changed, shown once on the first start of the new build (A or B closes).
+constexpr const char* kUpdateNotesPath = "sdmc:/switch/ps4nx/update_notes.txt"; // written by the updater
+std::atomic<bool> updnotes_open{false};
+std::chrono::steady_clock::time_point updnotes_since{};
+std::string updnotes_text;
 dcp::menu::CloseGate menu_close;
 std::bitset<ImGuiKey_NamedKey_COUNT> menu_pressed;
 bool cheat_focused = false;
@@ -263,7 +270,7 @@ bool PingShown() {
 }
 
 bool MenuOpen() {
-    return cheat_open || options_open || texprep_open;
+    return cheat_open || options_open || texprep_open || updnotes_open;
 }
 
 ImVec4 Accent() {
@@ -1007,6 +1014,70 @@ void TexPrepNotice() {
         texprep_open = false;
     }
 }
+
+// PS4NX: the update wrote what it changed next to itself. Show it once, on the build it was written for.
+void PollUpdateNotesNotice() {
+    static bool checked = false;
+    if (checked || loading || PresentedFrames() < 420 || options_open || cheat_open || texprep_open ||
+        text_entry_active || choice_active)
+        return;
+    checked = true;
+    FILE* in = std::fopen(kUpdateNotesPath, "rb");
+    if (!in) return;
+    std::string file;
+    char buffer[1024];
+    for (size_t n; (n = std::fread(buffer, 1, sizeof(buffer), in)) > 0 && file.size() < 8192;)
+        file.append(buffer, n);
+    std::fclose(in);
+    std::remove(kUpdateNotesPath); // shown once, whether or not it belongs to this build
+    const size_t line_end = file.find('\n');
+    if (line_end == std::string::npos) return;
+    std::string tag = file.substr(0, line_end);
+    while (!tag.empty() && (tag.back() == '\r' || tag.back() == ' ')) tag.pop_back();
+    if (tag != ps4nx_build_tag) return; // left behind by a build that is not the one running
+    std::string body = file.substr(line_end + 1);
+    while (!body.empty() && (body.back() == '\n' || body.back() == '\r' || body.back() == ' ')) body.pop_back();
+    if (body.empty()) return;
+    std::printf("Update: showing what build %s changed\n", tag.c_str());
+    std::scoped_lock lock{imgui_mutex};
+    updnotes_text = body;
+    updnotes_since = std::chrono::steady_clock::now();
+    updnotes_open = true;
+}
+
+// imgui_mutex held.
+void UpdateNotesNotice() {
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f,
+                                   viewport->WorkPos.y + viewport->WorkSize.y * 0.5f),
+                            ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(viewport->WorkSize.x * 0.66f, 0.0f), ImGuiCond_Always);
+    ImGui::SetNextWindowBgAlpha(0.94f);
+    ImGui::Begin("##updatenotes", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoSavedSettings);
+    // Read from a couch, on a TV: the notice carries the whole screen, so it is set large.
+    ImGui::SetWindowFontScale(1.9f);
+    ImGui::TextColored(ImVec4(1.0f, 0.82f, 0.35f, 1.0f), "%s", dcp::Tr("The update is installed"));
+    ImGui::SetWindowFontScale(1.45f);
+    ImGui::Spacing();
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.95f, 0.78f, 1.0f));
+    ImGui::TextUnformatted(updnotes_text.c_str());
+    ImGui::PopStyleColor();
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
+    ImGui::TextColored(ImVec4(0.40f, 0.90f, 0.45f, 1.0f), "%s", dcp::Tr("A / B: close"));
+    ImGui::End();
+    // The press that was down when it opened does not count.
+    if (std::chrono::steady_clock::now() - updnotes_since < std::chrono::milliseconds(600)) return;
+    const auto pressed = [](ImGuiKey key) { return ImGui::IsKeyPressed(key, false); };
+    if (pressed(ImGuiKey_GamepadFaceDown) || pressed(ImGuiKey_GamepadFaceRight) || pressed(ImGuiKey_Enter) ||
+        pressed(ImGuiKey_KeypadEnter) || pressed(ImGuiKey_Escape)) {
+        updnotes_open = false;
+    }
+}
 #endif
 
 void PollBossBattleNotice() {
@@ -1475,7 +1546,7 @@ void ShowNotice(const std::string& text) {
 
 bool Visible() {
     const auto& s = DcpSettings::Get();
-    return initialized && (loading || background_total || cheat_open || options_open || texprep_open || text_entry_active || choice_active ||
+    return initialized && (loading || background_total || cheat_open || options_open || texprep_open || updnotes_open || text_entry_active || choice_active ||
                            choice_retiring || s.show_fps || PingShown() || NoticeShown() || DcpCommsWheel::Visible() ||
                            VoiceShown() || TrophyNoticeShown());
 }
@@ -1485,7 +1556,7 @@ void SetDisplayScale(float scale) {
 }
 
 bool CapturesInput() {
-    return cheat_open || options_open || texprep_open || text_entry_active || choice_active;
+    return cheat_open || options_open || texprep_open || updnotes_open || text_entry_active || choice_active;
 }
 
 void BeginChoice(const std::string& title, const std::vector<std::string>& items,
@@ -1547,6 +1618,7 @@ bool BeginPresent() {
     PollBossBattleNotice();
 #ifdef DCP_SWITCH_OPENGL_ONLY
     PollTexPrepNotice();
+    PollUpdateNotesNotice();
 #if defined(__SWITCH__)
     if(!loading && !texprep_open) PollTrophyNotice();
 #endif
@@ -1585,6 +1657,9 @@ void BuildFrame(u32 width, u32 height, void (*new_frame)()) {
 #ifdef DCP_SWITCH_OPENGL_ONLY
     if (texprep_open && !options_open && !cheat_open) {
         TexPrepNotice();
+    }
+    if (updnotes_open && !texprep_open && !options_open && !cheat_open) {
+        UpdateNotesNotice();
     }
 #endif
     if (DcpSettings::Get().show_fps) {
@@ -1649,7 +1724,7 @@ void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent) {
 // The frame counter alone: nothing else of the overlay is up.
 bool FpsCounterOnly() {
     return initialized && FpsCounterShown() &&
-           !(loading || background_total || cheat_open || options_open || texprep_open || text_entry_active ||
+           !(loading || background_total || cheat_open || options_open || texprep_open || updnotes_open || text_entry_active ||
              choice_active || choice_retiring || PingShown() || NoticeShown() || DcpCommsWheel::Visible() || VoiceShown() || TrophyNoticeShown());
 }
 #endif
