@@ -1215,8 +1215,9 @@ void Change(const RowRef& row, int direction, const CheatRows& cheats) {
             boss_battle_set_enabled(DcpSettings::Get().enable_boss_battle ? 1 : 0);
         }
 #if defined(__SWITCH__) && defined(DCP_SWITCH_OPENGL_ONLY)
-        // PS4NX: the handheld screen is 720p, so 1080p there costs frames and shows nothing more.
-        if (outcome.changed && id == DcpOptions::Id::RenderResolution && nx_platform_handheld() &&
+        // PS4NX: the handheld screen is 720p, so 1080p there costs frames and shows nothing more. Say so whichever
+        // way the row was just moved, because the value it now holds is the one that will not apply here.
+        if (id == DcpOptions::Id::RenderResolution && nx_platform_handheld() &&
             DcpSettings::Get().render_resolution == "native") {
             state.status = dcp::Tr("Handheld stays at 720p. 1080p is used in the dock.");
         }
@@ -1904,6 +1905,13 @@ void DrawRows(const std::vector<RowRef>& rows, int visible, const CheatRows& che
             lit = lit || IsEnabledChoice(setting.choices, shown);
 #endif
             value = DcpOptions::ChoiceIndex(setting, shown) >= 0 ? FormatSettingValue(setting.choices, shown) : shown;
+#if defined(__SWITCH__) && defined(DCP_SWITCH_OPENGL_ONLY)
+            // PS4NX: handheld draws at 720p whatever is stored, so the row shows what this screen really gets.
+            if (setting.id == DcpOptions::Id::RenderResolution && nx_platform_handheld()) {
+                value = dcp::Tr("720p (handheld)");
+                warn = shown == "native";
+            }
+#endif
             steppable = true;
             if (setting.apply == DcpOptions::Apply::Restart) {
                 restart_hint = true;
