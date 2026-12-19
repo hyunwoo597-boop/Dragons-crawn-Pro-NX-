@@ -2511,93 +2511,129 @@ struct CreditLine {
     const char* text;
 };
 constexpr CreditLine kCredits[] = {
-    {CreditStyle::Title, "Dragon's Crown Pro"}, // Dragon's Crown Pro
+    {CreditStyle::Title, "Dragon's Crown Pro"},
     {CreditStyle::Space, nullptr},
     {CreditStyle::Space, nullptr},
-    {CreditStyle::Title2, "\xEB\x93\x9C\xEB\x9E\x98\xEA\xB3\xA4\xEC\xA6\x88 \xED\x81\xAC\xEB\x9D\xBC\xEC\x9A\xB4 \xED\x94\x84\xEB\xA1\x9C"}, // 드래곤즈 크라운 프로
-    {CreditStyle::Subtitle, "for Nintendo Switch"}, // for Nintendo Switch
-    {CreditStyle::Space, nullptr},
-    {CreditStyle::Section, nullptr},
-    {CreditStyle::Heading, "\xEA\xB2\x8C\xEC\x9E\x84 \xEB\x8B\xA4\xED\x9A\x8C\xEC\xB0\xA8 \xED\x81\xB4\xEB\xA6\xAC\xEC\x96\xB4 \xEA\xB2\x80\xEC\x88\x98"}, // 게임 다회차 클리어 검수
+    {CreditStyle::Title2, "\xEB\x93\x9C\xEB\x9E\x98\xEA\xB3\xA4\xEC\xA6\x88\x20\xED\x81\xAC\xEB\x9D\xBC\xEC\x9A\xB4\x20\xED\x94\x84\xEB\xA1\x9C"}, // 드래곤즈 크라운 프로
+    {CreditStyle::Subtitle, "for Nintendo Switch"},
     {CreditStyle::Space, nullptr},
     {CreditStyle::Section, nullptr},
-    {CreditStyle::Name, "DC_\xED\x94\x84\xEC\xA7\x95\xEC\xA7\x95"}, // DC_프징징
-    {CreditStyle::Space, nullptr},
-    {CreditStyle::Name, "DC_\xEB\xB2\xBD\xEB\x8F\x8C\xEB\xA9\x94\xEC\x9D\xB4\xEC\xBB\xA4"}, // DC_벽돌메이커
-    {CreditStyle::Space, nullptr},
-    {CreditStyle::Name, "DC \xEC\x97\x84\xEA\xB5\xB0\xEC\x95\x84\xEB\xB9\xA0"}, // DC 엄군아빠
-    {CreditStyle::Space, nullptr},
-    {CreditStyle::Name, "DC_\xEB\xB2\x8C\xEC\x9D\x98\xEC\xBB\xA4\xEB\xB9\x84"}, // DC_벌의커비
-    {CreditStyle::Dot, nullptr},
-    {CreditStyle::Dot, nullptr},
-    {CreditStyle::Dot, nullptr},
-    {CreditStyle::Space, nullptr},
-    {CreditStyle::Space, nullptr},
-    {CreditStyle::Heading, "\xEC\xBD\x98\xEC\x86\x94 \xEB\xA9\x80\xED\x8B\xB0 \xED\x94\x8C\xEB\xA0\x88\xEC\x9D\xB4 \xEA\xB2\x80\xEC\x88\x98"}, // 콘솔 멀티 플레이 검수
+    {CreditStyle::Heading, "\xEB\x8B\xA4\xED\x9A\x8C\xEC\xB0\xA8\x20\xEA\xB2\x80\xEC\x88\x98"}, // 다회차 검수
     {CreditStyle::Space, nullptr},
     {CreditStyle::Section, nullptr},
-    {CreditStyle::Name, "DC_DC9/\xEB\xA0\x88\xEA\xB0\xA4"}, // DC_DC9/레갤
-    {CreditStyle::Space, nullptr},
-    {CreditStyle::Name, "TC-\xEB\xB0\x95\xEB\xB3\xB4\xEC\xB6\x94\xED\x98\x95"}, // TC-박보추형
+    {CreditStyle::Name, "\x44\x43\x5F\xED\x94\x84\xEC\xA7\x95\xEC\xA7\x95"}, // DC_프징징
     {CreditStyle::Dot, nullptr},
     {CreditStyle::Dot, nullptr},
     {CreditStyle::Dot, nullptr},
     {CreditStyle::Space, nullptr},
-    {CreditStyle::Space, nullptr},
-    {CreditStyle::Heading, "\xEC\x98\xA8\xEB\x9D\xBC\xEC\x9D\xB8 \xEB\xA9\x80\xED\x8B\xB0 \xEA\xB2\x80\xEC\x88\x98"}, // 온라인 멀티 검수
     {CreditStyle::Space, nullptr},
     {CreditStyle::Section, nullptr},
-    {CreditStyle::Name, "DC_\xEB\xB4\x85\xED\x95\x8D\xEB\xB4\x85\xED\x95\x8D\xEC\x9D\x91\xEC\x9D\x91"}, // DC_봅핍봅핍응응
-    {CreditStyle::Space, nullptr},
-    {CreditStyle::Name, "DC-\xED\x94\x8C\xEB\x9D\xBC\xEC\x8A\xA4\xED\x8B\xB1"}, // DC-플라스틱
-    {CreditStyle::Space, nullptr},
-    {CreditStyle::Name, "DC_\xEB\xB6\x95\xEC\x9D\xB4\xEB\xB6\x95(DC_B2B)"}, // DC_붕이붕(DC_B2B)
-    {CreditStyle::Space, nullptr},
-    {CreditStyle::Name, "DC_\xEC\x88\x9C\xEC\x82\xB4\xEC\xB9\x98king"}, // DC_순살치king
-    {CreditStyle::Space, nullptr},
-    {CreditStyle::Name, "DC_\xEA\xB0\x80\xEC\x9E\x90"}, // DC_가자
-    {CreditStyle::Space, nullptr},
-    {CreditStyle::Name, "DC_\xEC\x95\x84\xEC\x9E\xAC\xEC\x9D\x98\xEA\xBF\x88"}, // DC_아재의꿈
-    {CreditStyle::Space, nullptr},
-    {CreditStyle::Name, "DC_\xED\x9D\xA5\xEC\xB9\xAB\xEB\xBF\xA1\xEB\xBF\x8C\xEB\xA7\x81/ \xEB\xA0\x88\xEA\xB2\x94"}, // DC_흥칫뿡뿌링/ 레겔
-    {CreditStyle::Space, nullptr},
-    {CreditStyle::Name, "DC_\xEB\xAC\xB4\xEB\xAA\x85"}, // DC_무명
-    {CreditStyle::Space, nullptr},
-    {CreditStyle::Name, "DC Yaman"}, // DC Yaman
-    {CreditStyle::Dot, nullptr},
-    {CreditStyle::Dot, nullptr},
-    {CreditStyle::Dot, nullptr},
-    {CreditStyle::Space, nullptr},
-    {CreditStyle::Space, nullptr},
-    {CreditStyle::Heading, "\xEC\x8B\xB1\xEA\xB8\x80 \xED\x94\x8C\xEB\xA0\x88\xEC\x9D\xB4 \xEC\x98\xA4\xEB\xA5\x98 \xEA\xB2\x80\xEC\x88\x98"}, // 싱글 플레이 오류 검수
+    {CreditStyle::Heading, "\xEC\x98\xA8\xEB\x9D\xBC\xEC\x9D\xB8\x20\xEB\xA9\x80\xED\x8B\xB0\x20\xED\x8C\x8C\xED\x8B\xB0\x20\xEA\xB1\xB0\xEB\x9E\x98\x20\xEC\x8B\x9C\xEC\x8A\xA4\xED\x85\x9C"}, // 온라인 멀티 파티 거래 시스템
     {CreditStyle::Space, nullptr},
     {CreditStyle::Section, nullptr},
-    {CreditStyle::Name, "TC_\xEB\xAC\xB4\xEA\xB3\xB5\xEC\x9D\xB8"}, // TC_무공인
-    {CreditStyle::Space, nullptr},
-    {CreditStyle::Name, "TC_\xEC\xBB\xA4\xED\x94\xBC"}, // TC_커피
-    {CreditStyle::Space, nullptr},
-    {CreditStyle::Name, "TC_YS"}, // TC_YS
-    {CreditStyle::Space, nullptr},
-    {CreditStyle::Name, "TC-\xEC\xB0\xA8\xEC\xB5\x9C\xEC\xB0\xA8\xEC\xB0\xA8"}, // TC-차최차차
-    {CreditStyle::Space, nullptr},
-    {CreditStyle::Name, "TC-\xED\x9D\xB0\xED\x98\xB8\xEB\x9E\x91"}, // TC-흰호랑
-    {CreditStyle::Dot, nullptr},
-    {CreditStyle::Dot, nullptr},
+    {CreditStyle::Name, "\x44\x43\x5F\xEB\xB2\xBD\xEB\x8F\x8C\xEB\xA9\x94\xEC\x9D\xB4\xEC\xBB\xA4"}, // DC_벽돌메이커
     {CreditStyle::Dot, nullptr},
     {CreditStyle::Dot, nullptr},
     {CreditStyle::Dot, nullptr},
     {CreditStyle::Space, nullptr},
     {CreditStyle::Space, nullptr},
+    {CreditStyle::Section, nullptr},
+    {CreditStyle::Heading, "\xEC\xBD\x98\xEC\x86\x94\x20\xEC\xBD\x94\xEC\x98\xB5\x20\xEB\xA9\x80\xED\x8B\xB0"}, // 콘솔 코옵 멀티
+    {CreditStyle::Space, nullptr},
+    {CreditStyle::Section, nullptr},
+    {CreditStyle::Name, "\x44\x43\x5F\xEC\x97\x98\xEB\x8D\x98\xEC\xA3\xBC\xEC\xA3\xBC"}, // DC_엘던주주
     {CreditStyle::Dot, nullptr},
     {CreditStyle::Dot, nullptr},
     {CreditStyle::Dot, nullptr},
-    {CreditStyle::Clear, nullptr}, // everything above leaves the screen first
+    {CreditStyle::Space, nullptr},
+    {CreditStyle::Space, nullptr},
+    {CreditStyle::Section, nullptr},
+    {CreditStyle::Heading, "\xEC\x8B\xB1\xEA\xB8\x80\x20\xED\x94\x8C\xEB\xA0\x88\xEC\x9D\xB4\x20\xEA\xB2\x80\xEC\x88\x98"}, // 싱글 플레이 검수
+    {CreditStyle::Space, nullptr},
+    {CreditStyle::Section, nullptr},
+    {CreditStyle::Name, "\x44\x43\x5F\xEC\x97\x84\xEA\xB5\xB0\xEC\x95\x84\xEB\xB9\xA0"}, // DC_엄군아빠
+    {CreditStyle::Space, nullptr},
+    {CreditStyle::Name, "\x44\x43\x5F\xEB\xB2\x8C\xEC\x9D\x98\xEC\xBB\xA4\xEB\xB9\x84"}, // DC_벌의커비
+    {CreditStyle::Dot, nullptr},
+    {CreditStyle::Dot, nullptr},
+    {CreditStyle::Dot, nullptr},
+    {CreditStyle::Space, nullptr},
+    {CreditStyle::Space, nullptr},
+    {CreditStyle::Section, nullptr},
+    {CreditStyle::Heading, "\xEC\xBD\x98\xEC\x86\x94\x20\xEC\xBD\x94\xEC\x98\xB5\x20\xED\x94\x8C\xEB\xA0\x88\xEC\x9D\xB4\x20\xEA\xB2\x80\xEC\x88\x98"}, // 콘솔 코옵 플레이 검수
+    {CreditStyle::Space, nullptr},
+    {CreditStyle::Section, nullptr},
+    {CreditStyle::Name, "\x44\x43\x5F\x44\x43\x39\x2F\xEB\xA0\x88\xEA\xB0\xA4"}, // DC_DC9/레갤
+    {CreditStyle::Space, nullptr},
+    {CreditStyle::Name, "\x54\x43\x2D\xEB\xB0\x95\xEB\xB3\xB4\xEC\xB6\x94\xED\x98\x95"}, // TC-박보추형
+    {CreditStyle::Dot, nullptr},
+    {CreditStyle::Dot, nullptr},
+    {CreditStyle::Dot, nullptr},
+    {CreditStyle::Space, nullptr},
+    {CreditStyle::Space, nullptr},
+    {CreditStyle::Section, nullptr},
+    {CreditStyle::Heading, "\xEC\x98\xA8\xEB\x9D\xBC\xEC\x9D\xB8\x20\xEB\xA9\x80\xED\x8B\xB0\x20\xEA\xB2\x80\xEC\x88\x98"}, // 온라인 멀티 검수
+    {CreditStyle::Space, nullptr},
+    {CreditStyle::Section, nullptr},
+    {CreditStyle::Name, "\x44\x43\x2D\xEB\xA6\xAC\xEB\xB2\x84\xEB\xA6\xAC\xEB\xB2\x84"}, // DC-리버리버
+    {CreditStyle::Space, nullptr},
+    {CreditStyle::Name, "\x44\x43\x5F\xED\x95\x98\xEC\x9D\xB4\xEB\xA1\xB1"}, // DC_하이롱
+    {CreditStyle::Space, nullptr},
+    {CreditStyle::Name, "\x44\x43\x5F\xEB\xB4\x85\xED\x95\x8D\xEB\xB4\x85\xED\x95\x8D\xEC\x9D\x91\xEC\x9D\x91"}, // DC_봅핍봅핍응응
+    {CreditStyle::Space, nullptr},
+    {CreditStyle::Name, "\x44\x43\x5F\xEB\xB6\x95\xEC\x9D\xB4\xEB\xB6\x95\x28\x44\x43\x5F\x42\x32\x42\x29"}, // DC_붕이붕(DC_B2B)
+    {CreditStyle::Space, nullptr},
+    {CreditStyle::Name, "\x44\x43\x5F\xEC\x88\x9C\xEC\x82\xB4\xEC\xB9\x98\x6B\x69\x6E\x67"}, // DC_순살치king
+    {CreditStyle::Space, nullptr},
+    {CreditStyle::Name, "\x44\x43\x5F\xEA\xB0\x80\xEC\x9E\x90"}, // DC_가자
+    {CreditStyle::Space, nullptr},
+    {CreditStyle::Name, "\x44\x43\x5F\xEC\x95\x84\xEC\x9E\xAC\xEC\x9D\x98\xEA\xBF\x88"}, // DC_아재의꿈
+    {CreditStyle::Space, nullptr},
+    {CreditStyle::Name, "\x44\x43\x5F\xED\x9D\xA5\xEC\xB9\xAB\xEB\xBF\xA1\xEB\xBF\x8C\xEB\xA7\x81\x2F\x20\xEB\xA0\x88\xEA\xB2\x94"}, // DC_흥칫뿡뿌링/ 레겔
+    {CreditStyle::Space, nullptr},
+    {CreditStyle::Name, "\x44\x43\x5F\xEB\xAC\xB4\xEB\xAA\x85"}, // DC_무명
+    {CreditStyle::Space, nullptr},
+    {CreditStyle::Name, "DC Yaman"},
+    {CreditStyle::Dot, nullptr},
+    {CreditStyle::Dot, nullptr},
+    {CreditStyle::Dot, nullptr},
+    {CreditStyle::Space, nullptr},
+    {CreditStyle::Space, nullptr},
+    {CreditStyle::Section, nullptr},
+    {CreditStyle::Heading, "\xEC\x8B\xB1\xEA\xB8\x80\x20\xED\x94\x8C\xEB\xA0\x88\xEC\x9D\xB4\x20\xEC\x98\xA4\xEB\xA5\x98\x20\xEA\xB2\x80\xEC\x88\x98"}, // 싱글 플레이 오류 검수
+    {CreditStyle::Space, nullptr},
+    {CreditStyle::Section, nullptr},
+    {CreditStyle::Name, "\x54\x43\x5F\xEB\xAC\xB4\xEA\xB3\xB5\xEC\x9D\xB8"}, // TC_무공인
+    {CreditStyle::Space, nullptr},
+    {CreditStyle::Name, "\x54\x43\x5F\xEC\xBB\xA4\xED\x94\xBC"}, // TC_커피
+    {CreditStyle::Space, nullptr},
+    {CreditStyle::Name, "TC_YS"},
+    {CreditStyle::Space, nullptr},
+    {CreditStyle::Name, "\x54\x43\x2D\xEC\xB0\xA8\xEC\xB5\x9C\xEC\xB0\xA8\xEC\xB0\xA8"}, // TC-차최차차
+    {CreditStyle::Space, nullptr},
+    {CreditStyle::Name, "\x54\x43\x2D\xED\x9D\xB0\xED\x98\xB8\xEB\x9E\x91"}, // TC-흰호랑
+    {CreditStyle::Dot, nullptr},
+    {CreditStyle::Dot, nullptr},
+    {CreditStyle::Dot, nullptr},
+    {CreditStyle::Space, nullptr},
+    {CreditStyle::Space, nullptr},
+    {CreditStyle::Section, nullptr},
+    {CreditStyle::Heading, "\xEC\x9C\x88\xEB\x8F\x84\xEC\x9A\xB0\xEC\x9A\xA9\x20\xED\x8F\xAC\xED\x8C\x85\xED\x88\xB4\x20\xEC\xA0\x9C\xEC\x9E\x91"}, // 윈도우용 포팅툴 제작
+    {CreditStyle::Space, nullptr},
+    {CreditStyle::Section, nullptr},
+    {CreditStyle::Name, "\x44\x43\x5F\xEB\xB2\xBD\xEB\x8F\x8C\x20\xEB\xA9\x94\xEC\x9D\xB4\xEC\xBB\xA4"}, // DC_벽돌 메이커
+    {CreditStyle::Dot, nullptr},
+    {CreditStyle::Dot, nullptr},
+    {CreditStyle::Dot, nullptr},
+    {CreditStyle::Space, nullptr},
+    {CreditStyle::Space, nullptr},
+    {CreditStyle::Clear, nullptr},
     {CreditStyle::Space, nullptr},
     {CreditStyle::Space, nullptr},
     {CreditStyle::Space, nullptr},
-    {CreditStyle::Heading, "\xEC\x8A\xA4\xEC\x9C\x84\xEC\xB9\x98 \xED\x8F\xAC\xED\x8C\x85 \xEC\xA0\x9C\xEC\x9E\x91"}, // 스위치 포팅 제작
+    {CreditStyle::Heading, "\xEC\x8A\xA4\xEC\x9C\x84\xEC\xB9\x98\x20\xED\x8F\xAC\xED\x8C\x85\x20\xEC\xA0\x9C\xEC\x9E\x91"}, // 스위치 포팅 제작
     {CreditStyle::Space, nullptr},
-    {CreditStyle::Finale, "\xEB\xA3\xA8\xEC\xB9\xB4"}, // 루카
+    {CreditStyle::Finale, "\xEB\x94\x94\xEC\x8B\x9C\xEC\x9D\xB8\xEC\x82\xAC\xEC\x9D\xB4\xEB\x93\x9C\x20\xEC\x8A\xA4\xEC\x9C\x84\xEC\xB9\x98\x43\x46\x57\x20\xEA\xB0\xA4\xEB\x9F\xAC\xEB\xA6\xAC\x20\x2D\xEB\xA3\xA8\xEC\xB9\xB4\x2D"}, // 디시인사이드 스위치CFW 갤러리 -루카-
 };
 
 struct CreditLook {
@@ -3170,7 +3206,13 @@ void DrawCredits(float em) {
         look.color = CreditFilmTone(look.color);
         if (look.glow) look.glow = CreditFilmTone(look.glow);
 #endif
-        const float size = base * look.scale;
+        float size = base * look.scale;
+        // PS4NX: a line too wide for the screen (the maker's full credit) is set smaller so none of it is cut.
+        if (line.text) {
+            const float room = W * 0.92f;
+            const float wide = font->CalcTextSizeA(size, FLT_MAX, 0.0f, line.text).x;
+            if (wide > room) size *= room / wide;
+        }
         const float y = H + offsets[i] - scroll;
         if (y + size < 0.0f || y > H) continue;
         const float mid = y + size * 0.5f;
