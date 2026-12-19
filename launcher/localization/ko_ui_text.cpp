@@ -528,6 +528,8 @@ Big textures are not prepared yet	큰 텍스처 미리 준비가 아직 안 됐�
 The update is installed	업데이트를 설치했어요
 Handheld stays at 720p. 1080p is used in the dock.	휴대 모드는 720p로 고정이에요. 1080p는 독에 꽂았을 때 쓰여요.
 720p (handheld)	720p (휴대 모드)
+Performance diagnostic	성능 진단
+Shows where each frame's time goes, under the frame counter.	한 프레임의 시간이 어디로 가는지 프레임 카운터 아래에 보여줘요.
 Without it, each big texture is made the first time it appears and the picture stops for about 2 seconds, also in dungeon fights. Preparing once is enough, and the game stays playable meanwhile. (Settings > System > Prepare big textures)	준비하지 않으면 큰 그림이 처음 나올 때마다 그 자리에서 만들어서, 던전 전투 중에도 화면이 2초쯤 멈출 수 있어요.\n한 번만 준비하면 되고, 준비하는 동안에도 게임을 할 수 있어요.\n(설정 → 시스템 → 큰 텍스처 미리 준비)
 A: Prepare now	A: 지금 준비하기
 B: Later	B: 나중에

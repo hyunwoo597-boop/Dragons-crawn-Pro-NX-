@@ -430,7 +430,8 @@ constexpr bool NxSettingOffered(Page page, std::string_view key) {
     case Page::Controls: return key == "PAD_MAP" || key == "TOUCH_ABS" || key == "VOICE_PTT";
     case Page::Gameplay: return key == "VOICE" || key == "CHAT";
     case Page::Online: return key == "LOBBY_PICK";
-    case Page::Switch: return key == "NX_BOOST"; // PS4NX: V-Sync stays off, not offered
+    // PS4NX: V-Sync stays off, not offered. The performance diagnostic is here while the slowdowns are being chased.
+    case Page::Switch: return key == "NX_BOOST" || key == "NX_PROFILE";
     case Page::Graphics: return key == "TEX_HALF";
     default: return false;
     }
@@ -458,6 +459,8 @@ inline constexpr std::array<NxSetting, 19> kNxSettings{{
      Apply::Live, kOffOn},
     {"NX_BOOST", "CPU / GPU boost", "Overclocks CPU (1785 MHz), GPU and EMC for smoother framerate.",
      Apply::Live, kNxBoostChoices},
+    {"NX_PROFILE", "Performance diagnostic", "Shows where each frame's time goes, under the frame counter.",
+     Apply::Live, kOffOn},
     {"PAD_MAP", "Face buttons", "Remaps Switch face buttons to PS4 Cross/Circle/Square/Triangle.",
      Apply::Live, kNxPadMapChoices},
     {"VOICE", "Voice chat", "Talk with the other Switch players of an online room through a USB-C or headset-jack microphone. PC players do not hear it.",

@@ -770,6 +770,10 @@ void LoadingScreen() {
     ImGui::End();
 }
 
+// PS4NX: the presenter writes the per-stage frame cost here; the panel shows it while the diagnostic is on.
+std::mutex profile_mutex;
+std::string profile_text;
+
 void FpsCounter() {
     if (frame_ms_avg <= 0.0f) {
         return;
@@ -782,6 +786,23 @@ void PingCounter() {
     const int64_t now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                                std::chrono::steady_clock::now().time_since_epoch()).count();
     const std::string label = DcpPing::Text(ping_readout.Shown(now_ms, [] { return runtime_online_peer_ping_ms(); }));
+    const int corner = DcpSettings::Get().overlay_corner;
+    if (!FpsCounterShown()) {
+        DrawOverlayPanel(PlaceOverlayPanel(label.c_str(), corner), label.c_str());
+        return;
+    }
+    const OverlayPanel fps = FpsCounterBox(OverlayText().c_str());
+    DrawOverlayPanel(PlaceOverlayPanel(label.c_str(), corner, &fps), label.c_str());
+}
+
+// PS4NX: where the frame went, under the frame counter. Lines are already short enough for a TV.
+void ProfileCounter() {
+    std::string label;
+    {
+        std::scoped_lock lock{profile_mutex};
+        label = profile_text;
+    }
+    if (label.empty()) return;
     const int corner = DcpSettings::Get().overlay_corner;
     if (!FpsCounterShown()) {
         DrawOverlayPanel(PlaceOverlayPanel(label.c_str(), corner), label.c_str());
@@ -1590,6 +1611,11 @@ u64 PresentedFrames() {
     return presented_frames.load(std::memory_order_relaxed);
 }
 
+void SetProfileText(const char* text) {
+    std::scoped_lock lock{profile_mutex};
+    profile_text = text ? text : "";
+}
+
 void LogPresent() {
     presented_frames.fetch_add(1, std::memory_order_relaxed);
 }
@@ -1669,6 +1695,7 @@ void BuildFrame(u32 width, u32 height, void (*new_frame)()) {
     if (PingShown()) {
         PingCounter();
     }
+    ProfileCounter();
     if (background_total && !loading) {
         BackgroundLoading();
     }

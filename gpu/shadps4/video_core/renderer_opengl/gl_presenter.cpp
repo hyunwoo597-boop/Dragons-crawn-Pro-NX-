@@ -601,6 +601,51 @@ Frame* Presenter::PrepareLastFrame() {
     return last_frame.load(std::memory_order_acquire);
 }
 
+#ifdef __SWITCH__
+// PS4NX: where the frame went. Every stage was already being timed and the numbers thrown away; this puts them on
+// screen, so a slowdown can be read as the GPU being waited on (swap) or the frame being built on the CPU (the rest).
+namespace {
+void NxProfilePanel() {
+    const char* setting = std::getenv("DCP_NX_PROFILE");
+    const bool wanted = setting && *setting && std::strcmp(setting, "0") != 0;
+    static bool shown = false;
+    if (!wanted) {
+        if (shown) {
+            DcpOverlay::SetProfileText("");
+            shown = false;
+        }
+        return;
+    }
+    static NxProfMs avg{};
+    static int frames = 0;
+    const NxProfMs now = NxProfTakeMs();
+    const auto mix = [](float& kept, float fresh) { kept = kept == 0.0f ? fresh : kept * 0.9f + fresh * 0.1f; };
+    mix(avg.draw, now.draw);
+    mix(avg.gl_draw, now.gl_draw);
+    mix(avg.shd, now.shd);
+    mix(avg.tgt, now.tgt);
+    mix(avg.stg, now.stg);
+    mix(avg.vtx, now.vtx);
+    mix(avg.cmt, now.cmt);
+    mix(avg.st, now.st);
+    mix(avg.cs, now.cs);
+    mix(avg.swap, now.swap);
+    avg.cs_count = now.cs_count;
+    if (++frames < 15) {
+        return;
+    }
+    frames = 0;
+    char text[224];
+    std::snprintf(text, sizeof text,
+                  "draw %.1f   swap %.1f\ngl %.1f  tgt %.1f  stg %.1f  vtx %.1f\ncmt %.1f  st %.1f  shd %.1f  cs %.1f x%llu",
+                  avg.draw, avg.swap, avg.gl_draw, avg.tgt, avg.stg, avg.vtx, avg.cmt, avg.st, avg.shd, avg.cs,
+                  (unsigned long long)avg.cs_count);
+    DcpOverlay::SetProfileText(text);
+    shown = true;
+}
+} // namespace
+#endif
+
 void Presenter::Present(VideoCore::PresentFrame* present_frame, bool, bool is_game_frame) {
     if (pending_shows.load(std::memory_order_relaxed) >= MaxPendingShows) {
         return;
@@ -706,6 +751,7 @@ void Presenter::Show(const Frame& frame, bool is_game_frame) {
     const bool swapped = SDL_GL_SwapWindow(window.GetSDLWindow());
 #ifdef __SWITCH__
     g_nx_prof.swap.fetch_add(NxTick() - sw_t0, std::memory_order_relaxed);
+    NxProfilePanel();
 #endif
     if (gles) {
         CheckSwap(swapped);

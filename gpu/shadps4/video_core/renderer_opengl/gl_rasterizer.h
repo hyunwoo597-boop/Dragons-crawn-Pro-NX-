@@ -62,6 +62,35 @@ struct NxProfScope {
         bucket.fetch_add(NxTick() - t0, std::memory_order_relaxed);
     }
 };
+// PS4NX: what each stage cost since the last call, in milliseconds, and the buckets start again at zero. Nothing
+// read these before, so the counters above were paid for and thrown away.
+struct NxProfMs {
+    float draw, gl_draw, shd, tgt, stg, vtx, cmt, st, cs, swap, present, refresh;
+    u64 cs_count;
+};
+inline NxProfMs NxProfTakeMs() {
+    u64 freq;
+    __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(freq));
+    const float to_ms = freq ? 1000.0f / float(freq) : 0.0f;
+    const auto take = [&](std::atomic<u64>& bucket) {
+        return float(bucket.exchange(0, std::memory_order_relaxed)) * to_ms;
+    };
+    NxProfMs out{};
+    out.draw = take(g_nx_prof.draw);
+    out.gl_draw = take(g_nx_prof.gl_draw);
+    out.shd = take(g_nx_prof.shd);
+    out.tgt = take(g_nx_prof.tgt);
+    out.stg = take(g_nx_prof.stg);
+    out.vtx = take(g_nx_prof.vtx);
+    out.cmt = take(g_nx_prof.cmt);
+    out.st = take(g_nx_prof.st);
+    out.cs = take(g_nx_prof.cs);
+    out.swap = take(g_nx_prof.swap);
+    out.present = take(g_nx_prof.present);
+    out.refresh = take(g_nx_prof.refresh);
+    out.cs_count = g_nx_prof.cs_count.exchange(0, std::memory_order_relaxed);
+    return out;
+}
 #endif
 
 class Rasterizer final : public VideoCore::RasterizerBackend {

@@ -52,6 +52,8 @@ struct QuickRect {
     float r, g, b;
 };
 int QuickOverlayRects(u32 width, u32 height, QuickRect* out, int max);
+// PS4NX: the per-stage frame cost, as the presenter measured it, for the diagnostic panel. Empty hides the panel.
+void SetProfileText(const char* text);
 
 /// The window's display content scale (DPI): the cheat menu grows with it.
 void SetDisplayScale(float scale);
