@@ -447,7 +447,7 @@ inline constexpr Choice kNxTexHalfChoices[] = {{"1", "Optimized"}, {"0", "Origin
 // PS4NX: which lobby to sign in to. The game's own crossplay option cannot be read on every game-data version, so the
 // server is chosen here instead of guessed.
 inline constexpr Choice kNxLobbyPickChoices[] = {{"official", "Official (with PC)"}, {"switch", "Switch only"}};
-inline constexpr std::array<NxSetting, 19> kNxSettings{{
+inline constexpr std::array<NxSetting, 20> kNxSettings{{
     {"LOBBY_PICK", "Online server",
      "Official: the PC port's server, with the PC and Android players. Switch only: our own server, where reported players can be blocked. Each server keeps its own friends and rooms.",
      Apply::Live, kNxLobbyPickChoices},
