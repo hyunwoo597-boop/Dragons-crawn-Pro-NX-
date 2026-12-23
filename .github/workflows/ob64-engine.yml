@@ -1,0 +1,21 @@
+name: OB64 engine (Switch)
+on:
+  push:
+    branches: [ob64-engine]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tools/prep_runtime.sh
+      - name: build
+        run: |
+          docker run --rm -v "$PWD:$PWD" -w "$PWD" devkitpro/devkita64:latest bash -c '/opt/devkitpro/portlibs/switch/bin/aarch64-none-elf-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j$(nproc) -- -k' > build.log 2>&1 || { grep -nE "error|undefined|Error " build.log | head -80; tail -30 build.log; exit 1; }
+          ls -l build/ob64kr.nro
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ob64kr-engine
+          path: |
+            build/ob64kr.nro
+            build/ob64kr.elf
+          retention-days: 5

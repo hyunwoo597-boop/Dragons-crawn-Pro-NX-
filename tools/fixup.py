@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""N64ModernRuntime을 한글판 주소와 스위치(64MB 메모리)에 맞게 고친다. 인자: 런타임 폴더, 단계(addr|nx)"""
+import re,sys,glob,os
+rt,stage=sys.argv[1:3]; here=os.path.dirname(os.path.abspath(__file__))
+def rd(p): return open(os.path.join(rt,p),encoding='utf-8',errors='surrogateescape').read()
+def wr(p,s): open(os.path.join(rt,p),'w',encoding='utf-8',errors='surrogateescape').write(s)
+def sub(p,a,b,n=1):
+    s=rd(p)
+    if a not in s: sys.exit('fixup: %s 에서 못 찾음: %r'%(p,a[:70]))
+    wr(p,s.replace(a,b) if n==0 else s.replace(a,b,n))
+if stage=='addr':
+    m={l.split()[0].upper():l.split()[1] for l in open(here+'/addr_us_to_kr.txt') if l.strip()}
+    n=0
+    for f in glob.glob(rt+'/librecomp/**/*.?pp',recursive=True)+glob.glob(rt+'/ultramodern/**/*.?pp',recursive=True):
+        p=os.path.relpath(f,rt); s=rd(p)
+        def r(x):
+            global n
+            k=x[1].upper()
+            if k in m: n+=1; return '0x'+m[k]
+            return x[0]
+        t=re.sub(r'0x(80[0-9A-Fa-f]{6})\b',r,s)
+        if t!=s: wr(p,t)
+    print('주소',n); sys.exit()
+wh='ultramodern/include/ultramodern/renderer_context.hpp'
+sub(wh,'#elif defined(__linux__) || defined(__ANDROID__)\n','#elif defined(__linux__) || defined(__ANDROID__) || defined(__SWITCH__)\n')
+ad='librecomp/include/librecomp/addresses.hpp'; s=rd(ad); wr(ad,s.replace('#ifdef __SWITCH__','#ifdef OB_NX',1))
+sub('librecomp/src/heap.cpp','constexpr size_t MMIO_SCRATCH_SIZE = 0x800000U;','''#ifdef OB_NX
+    constexpr size_t MMIO_SCRATCH_SIZE = 0x900000U;  // + 메시지 배달 스레드용 1MB
+#else
+    constexpr size_t MMIO_SCRATCH_SIZE = 0x800000U;
+#endif''')
+for a,b in (('0x8E000000','0x83700000'),('0x8E001000','0x83701000'),('0x8E010000','0x83710000')):
+    sub('librecomp/src/recomp.cpp',a,b)
+sub('librecomp/src/pi.cpp','(int32_t)0x9F800000','(int32_t)0x83800000'); sub('librecomp/src/pi.cpp','(int32_t)0x9F800020','(int32_t)0x83800020')
+rh='N64Recomp/include/recomp.h'
+sub(rh,'#define MMIO_SCRATCH_OFFSET 0x1F800000u','#define MMIO_SCRATCH_OFFSET 0x03800000u')
+sub(rh,'    return a - 0x80000000u;\n','    return (a - 0x80000000u) & 0x03FFFFFFu;  // 64MB 밖으로 나가지 않게\n')
+ov='librecomp/src/overlays.cpp'
+sub(ov,'#include <execinfo.h>','#ifndef __SWITCH__\n#include <execinfo.h>\n#endif')
+sub(ov,'#if !defined(__EMSCRIPTEN__) && !defined(_WIN32)\n    // Temporary: dump the host','#if !defined(__EMSCRIPTEN__) && !defined(_WIN32) && !defined(__SWITCH__)\n    // Temporary: dump the host')
+# 함수 찾기를 배열로 (주소 -> 함수), 해시맵은 원본 그대로 유지
+s=rd(ov)
+s=s.replace('extern "C" recomp_func_t * get_function(int32_t addr) {\n','''struct FastFunc { int32_t addr; recomp_func_t* func; };
+static FastFunc fast_funcs[0x2000];
+static std::atomic<uint32_t> fast_epoch{1};
+static uint32_t fast_seen = 0;
+void ob_functions_changed() { fast_epoch.fetch_add(1, std::memory_order_release); }
+
+extern "C" recomp_func_t * get_function(int32_t addr) {
+    const uint32_t epoch = fast_epoch.load(std::memory_order_acquire);
+    if (epoch != fast_seen) { memset(fast_funcs, 0, sizeof fast_funcs); fast_seen = epoch; }
+    FastFunc& slot = fast_funcs[((uint32_t)addr >> 2) & 0x1FFF];
+    if (slot.addr == addr && slot.func != nullptr) return slot.func;
+''',1).replace('''    if (func_find != func_map.end()) {
+        return func_find->second;''','''    if (func_find != func_map.end()) {
+        slot = { addr, func_find->second };
+        return func_find->second;''',1)
+s=s.replace('static std::unordered_map<int32_t, recomp_func_t*> func_map{};','''void ob_functions_changed();
+struct ObFuncMap : std::unordered_map<int32_t, recomp_func_t*> {
+    using Base = std::unordered_map<int32_t, recomp_func_t*>;
+    recomp_func_t*& operator[](int32_t a) { ob_functions_changed(); return Base::operator[](a); }
+    size_t erase(int32_t a) { ob_functions_changed(); return Base::erase(a); }
+    void clear() { ob_functions_changed(); Base::clear(); }
+};
+static ObFuncMap func_map{};''',1)
+s='#include <atomic>\n#include <cstring>\n'+s; wr(ov,s)
+ev='ultramodern/src/events.cpp'
+th='ultramodern/src/threads.cpp'
+sub(th,'#elif defined(__APPLE__)\nvoid ultramodern::set_native_thread_name','''#elif defined(__SWITCH__)
+extern "C" void dk64nx_place_thread(const char* name);
+extern "C" void dk64nx_set_thread_priority(int level);
+void ultramodern::set_native_thread_name(const std::string& name) { dk64nx_place_thread(name.c_str()); }
+void ultramodern::set_native_thread_priority(ThreadPriority pri) { dk64nx_set_thread_priority(static_cast<int>(pri)); }
+#elif defined(__APPLE__)
+void ultramodern::set_native_thread_name''')
+sub(th,'void wait_for_resumed(RDRAM_ARG','''static void track_context(UltraThreadContext*) {}
+static void untrack_context(UltraThreadContext*) {}
+void ultramodern::exit_thread_if_stopping() {}
+#if defined(__SWITCH__)
+bool ultramodern::stop_thread(std::thread&) { return false; }
+#endif
+
+void wait_for_resumed(RDRAM_ARG''')
+print('nx 수정 끝')

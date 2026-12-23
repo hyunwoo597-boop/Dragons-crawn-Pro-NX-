@@ -1,0 +1,5 @@
+deps/
+build*/
+test/
+*.z64
+*.bin

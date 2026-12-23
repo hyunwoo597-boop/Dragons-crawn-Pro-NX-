@@ -1,0 +1,11 @@
+#pragma once
+#include <cstdlib>
+bool ob_video_init(); void ob_video_quit(); void ob_video_swap(); void* ob_gl_proc(const char*);
+void ob_seed_config();
+inline int ob_env(const char* n, int d) { const char* v = getenv(n); return v ? atoi(v) : d; }
+#ifdef __SWITCH__
+inline int ob_width() { return 1280; }
+#else
+inline int ob_width() { return ob_env("OB_W", 960); }
+#endif
+inline int ob_height() { return ob_env("OB_H", 720); }
