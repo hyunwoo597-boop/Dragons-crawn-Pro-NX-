@@ -91,3 +91,5 @@ s=s[:a]+t+s[b:]; s=s.replace('_mm_shuffle_epi8(v128, shuffle[index])','_mm_shuff
 # 밀린 화면 표시 요청 건너뛰기를 리눅스 시험판에서도 같게
 s=rd(ev); keep='#ifdef __SWITCH__\n#include <switch/types.h>'; assert keep in s
 s=s.replace(keep,'@@KEEP@@').replace('#ifdef __SWITCH__','#ifdef OB_NX').replace('@@KEEP@@',keep); wr(ev,s)
+# 실행용 사본 이름을 롬과 겹치지 않게 (사용자 롬을 지우는 일이 없도록)
+sub('librecomp/src/recomp.cpp','return game_id + u8".z64";','return game_id + u8".cache";')

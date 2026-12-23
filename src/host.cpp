@@ -47,18 +47,7 @@ static void on_dma(uint32_t rom, uint32_t ram, uint32_t) {
 }
 static RspExitReason run_audio(uint8_t* r, uint32_t u) { ob_n_audio++; if (((RspUcodeFunc*)g_mod->audio_ucode)(r, u) != RspExitReason::Broke) printf("[rsp] 소리 작업 하나 건너뜀\n"); return RspExitReason::Broke; }
 static RspExitReason run_none(uint8_t*, uint32_t) { return RspExitReason::Broke; }
-static bool pick_rom(std::u8string id, const std::string& dir) {
-    recomp::check_all_stored_roms(); if (recomp::is_rom_valid(id)) return true;
-    std::error_code ec; bool any = false;
-    for (auto& f : std::filesystem::directory_iterator(dir, ec)) {
-        std::string x = f.path().extension().string(); for (auto& c : x) c = tolower(c);
-        if (x != ".z64" && x != ".n64" && x != ".v64") continue;
-        any = true; auto r = recomp::select_rom(f.path(), id); printf("[rom] %s -> %d\n", f.path().c_str(), (int)r);
-        if (r == recomp::RomValidationError::Good) return true;
-    }
-    plat_fatal(any ? "이 폴더의 롬은 지원하는 한글판이 아닙니다.\n오우거배틀 64 한글판(NOBJ Rev 1, 40MB)이 필요합니다." : "롬 파일이 없습니다.\n한글판 롬(.z64)을 switch/ob64kr 폴더에 넣어 주세요.");
-    return false;
-}
+bool ob_pick_rom(const std::string& dir, uint64_t& hash_out);
 int main(int argc, char** argv) {
     plat_init(); const std::string dir = plat_dir(); std::string err;
     g_mod = ob_load_module((dir + "/ob64kr_game.bin").c_str(), err);
@@ -72,11 +61,11 @@ int main(int argc, char** argv) {
     recomp::overlays::register_overlays({.code_sections = sec, .num_code_sections = 2, .total_num_sections = 2}, {.table = none, .len = 1});
     for (uint64_t i = 0; i < g_mod->bank_count; i++) { auto& v = g_bank_funcs.emplace_back(); for (uint64_t k = 0; k < g_mod->banks[i].count; k++) v.push_back({g_mod->banks[i].funcs[k].ram, (recomp_func_t*)g_mod->banks[i].funcs[k].func, g_mod->banks[i].funcs[k].size}); }
     static std::u8string id = u8"ob64-kr";
-    recomp::GameEntry e{}; e.rom_hash = g_mod->rom_hash; e.internal_name = "OgreBattle64"; e.display_name = "Ogre Battle 64 KR"; e.game_id = id;
+    uint64_t rom_hash = 0; if (!ob_pick_rom(dir, rom_hash)) plat_exit();
+    recomp::GameEntry e{}; e.rom_hash = rom_hash; e.internal_name = "OgreBattle64"; e.display_name = "Ogre Battle 64 KR"; e.game_id = id;
     e.entrypoint_address = 0x80070C00; e.entrypoint = (recomp_func_t*)g_mod->entrypoint; e.save_type = recomp::SaveType::Sram; e.is_enabled = true; e.has_compressed_code = false;
     e.on_init_callback = [](uint8_t* r, recomp_context*) { ob_rdram = r; recomp::overlays::set_streamed_dma_hook(on_dma); };
     recomp::register_game(e);
-    if (!pick_rom(id, dir)) plat_exit();
     recomp::Configuration c{}; c.project_version = recomp::Version(0, 1, 0);
     c.rsp_callbacks = {.get_rsp_microcode = [](const OSTask* t) -> RspUcodeFunc* { uint32_t u = t->t.ucode; if (u == AUDIO_UCODE) return run_audio; if (u == NJPEG_UCODE) return (RspUcodeFunc*)g_mod->njpeg_ucode; printf("[rsp] 모르는 작업 %u %08X\n", (unsigned)t->t.type, u); return run_none; }};
     c.renderer_callbacks = {.create_render_context = [](uint8_t* r, ultramodern::renderer::WindowHandle, bool) { ob_rdram = r; return ob_create_gl(r); }};
