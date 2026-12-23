@@ -16,3 +16,4 @@ void plat_audio_rate(uint32_t) {}
 bool plat_pad(uint16_t* b, float* x, float* y) { double t = ob_now(); for (auto& v : ev) if (t >= v.first && t < v.first + 0.2) *b |= v.second; return true; }
 void plat_rumble(bool) {}
 void plat_exit() { fflush(nullptr); _Exit(0); }
+extern "C" bool dk64nx_wait_vsync() { return false; }

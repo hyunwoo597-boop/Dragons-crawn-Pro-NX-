@@ -88,3 +88,6 @@ a=s.index('        static const __m128i shuffle[16] = {'); b=s.index('        };
 rows=re.findall(r'_mm_set_epi8\(([^)]*)\)',s[a:b]); assert len(rows)==16
 t='        alignas(16) static constexpr unsigned char shuffle[16][16] = {\n'+''.join('            {%s},\n'%','.join(reversed([v.strip() for v in r.split(',')])) for r in rows)
 s=s[:a]+t+s[b:]; s=s.replace('_mm_shuffle_epi8(v128, shuffle[index])','_mm_shuffle_epi8(v128, _mm_load_si128((const __m128i*)shuffle[index]))',1); wr(vu,s)
+# 밀린 화면 표시 요청 건너뛰기를 리눅스 시험판에서도 같게
+s=rd(ev); keep='#ifdef __SWITCH__\n#include <switch/types.h>'; assert keep in s
+s=s.replace(keep,'@@KEEP@@').replace('#ifdef __SWITCH__','#ifdef OB_NX').replace('@@KEEP@@',keep); wr(ev,s)
