@@ -18,7 +18,7 @@ extern "C" bool dk64nx_wait_vsync() { return false; }
 static void sync_log() { fflush(stdout); fsync(fileno(stdout)); }
 void plat_init() {
     mkdir("sdmc:/switch", 0777); mkdir(DIR, 0777); std::string l = std::string(DIR) + "/ob64kr.log", p = std::string(DIR) + "/ob64kr.prev.log";
-    remove(p.c_str()); rename(l.c_str(), p.c_str()); freopen(l.c_str(), "w", stdout); freopen(l.c_str(), "a", stderr); setvbuf(stdout, nullptr, _IONBF, 0); setvbuf(stderr, nullptr, _IONBF, 0);
+    remove(p.c_str()); rename(l.c_str(), p.c_str()); freopen(l.c_str(), "w", stdout); if (dup2(fileno(stdout), fileno(stderr)) < 0) freopen(l.c_str(), "a", stderr);  // 한 파일에 같은 위치로 쓰게 setvbuf(stdout, nullptr, _IONBF, 0); setvbuf(stderr, nullptr, _IONBF, 0);
     printf("[OB64] 시작. 실행 방식 %d\n", (int)appletGetAppletType());
     if (appletGetAppletType() != AppletType_Application && appletGetAppletType() != AppletType_SystemApplication) { plat_fatal("앨범에서 실행하면 메모리가 부족합니다.\nR 버튼을 누른 채 게임을 실행해 홈브루 메뉴를 열어 주세요."); plat_exit(); }
     padConfigureInput(1, HidNpadStyleSet_NpadStandard); padInitializeDefault(&g_pad);

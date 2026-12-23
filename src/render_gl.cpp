@@ -7,6 +7,11 @@
 #include "librecomp/addresses.hpp"
 #include "ultramodern/renderer_context.hpp"
 #include "video.hpp"
+#include "prof.h"
+#ifdef __SWITCH__
+extern "C" unsigned ob_bo_created, ob_bo_reused, ob_bo_live, ob_bo_failed;
+#endif
+ObProf ob_prof; double ob_now();
 extern "C" { m64p_error PluginStartup(m64p_dynlib_handle, void*, void (*)(void*, int, const char*)); int InitiateGFX(GFX_INFO); int RomOpen(void); void RomClosed(void); void ProcessDList(void); void UpdateScreen(void); }
 void ob_on_dl(const OSTask*); void ob_on_vi();
 namespace {
@@ -17,7 +22,18 @@ void check_interrupts() {}
 void log_cb(void*, int l, const char* m) { if (l <= 2) fprintf(stderr, "[GLideN64] %s\n", m); }
 uint32_t phys(uint32_t a) { return a & 0x1FFFFFFF; }
 struct Ctx final : ultramodern::renderer::RendererContext {
-    bool opened = false;
+    bool opened = false; double sum = 0, worst = 0; unsigned n = 0, slow = 0; ObProf at0{}; double next = 10, vi_sum = 0, vi_worst = 0; unsigned vi_n = 0;
+    // 한 화면이 60ms를 넘으면 내용을 기록 (10초에 3번까지), 10초마다 평균
+    void report(const ObProf& a, double ms) {
+        const ObProf& b = ob_prof; n++; sum += ms; if (ms > worst) worst = ms;
+        if (ms > 60 && slow++ < 3) printf("[%.2f][느림] %.0fms 삼각형 %u 사각형 %u 텍스처 %u(%.0fms) 셰이더 %u(%.0fms) 새버퍼 %u 되읽기 %u+%u(%.0fms) 올리기 %u(%.0fms)\n", ob_now(), ms, b.draws - a.draws, b.rects - a.rects, b.tex - a.tex, b.ms_tex - a.ms_tex, b.shaders - a.shaders, b.ms_shader - a.ms_shader, b.fbnew - a.fbnew, b.copy_sync - a.copy_sync, b.copy_async - a.copy_async, b.ms_copy - a.ms_copy, b.from - a.from, b.ms_from - a.ms_from);
+        if (ob_now() < next) return;
+        printf("[%.2f][그리기] 평균 %.1fms 최대 %.0fms | 화면당 삼각형 %.0f 사각형 %.0f 텍스처 %.1f 새버퍼 %.1f 되읽기 %.1f+%.1f(%.1fms) 올리기 %.1f(%.1fms) 셰이더 %u | 화면 표시 평균 %.1fms 최대 %.0fms\n", ob_now(), sum / n, worst, double(b.draws - at0.draws) / n, double(b.rects - at0.rects) / n, double(b.tex - at0.tex) / n, double(b.fbnew - at0.fbnew) / n, double(b.copy_sync - at0.copy_sync) / n, double(b.copy_async - at0.copy_async) / n, (b.ms_copy - at0.ms_copy) / n, double(b.from - at0.from) / n, (b.ms_from - at0.ms_from) / n, b.shaders - at0.shaders, vi_n ? vi_sum / vi_n : 0, vi_worst); vi_sum = vi_worst = 0; vi_n = 0;
+#ifdef __SWITCH__
+        static unsigned c0, r0; printf("[GPU메모리] 새로 %u 재활용 %u 사용중 %u 실패 %u\n", ob_bo_created - c0, ob_bo_reused - r0, ob_bo_live, ob_bo_failed); c0 = ob_bo_created; r0 = ob_bo_reused;
+#endif
+        next = ob_now() + 10; n = slow = 0; sum = worst = 0; at0 = b;
+    }
     explicit Ctx(uint8_t* rdram) {
         chosen_api = ultramodern::renderer::GraphicsApi::Auto; ob_seed_config();
         static const char nm[] = "OgreBattle64        "; for (int i = 0; i < 20; i++) rom_header[(0x20 + i) ^ 3] = nm[i];
@@ -67,10 +83,11 @@ struct Ctx final : ultramodern::renderer::RendererContext {
     void send_dl(const OSTask* task) override {
         ob_on_dl(task); const OSTask_s& t = task->t;
         const uint32_t w[16] = {t.type, t.flags, phys(t.ucode_boot), t.ucode_boot_size, phys(t.ucode), t.ucode_size, phys(t.ucode_data), t.ucode_data_size, phys(t.dram_stack), t.dram_stack_size, phys(t.output_buff), t.output_buff_size, phys(t.data_ptr), t.data_size, phys(t.yield_data_ptr), t.yield_data_size};
-        memcpy(&dmem[0xFC0], w, sizeof w); sp_status_reg = 0x0203; ProcessDList();
+        memcpy(&dmem[0xFC0], w, sizeof w); sp_status_reg = 0x0203;
+        const ObProf a = ob_prof; double ms = 0; { ObTimer tm(ms); ProcessDList(); } report(a, ms);
     }
     void send_dummy_workload(uint32_t) override {}
-    void update_screen() override { ob_on_vi(); UpdateScreen(); }
+    void update_screen() override { ob_on_vi(); double ms = 0; { ObTimer tm(ms); UpdateScreen(); } vi_n++; vi_sum += ms; if (ms > vi_worst) vi_worst = ms; }
     void shutdown() override { if (opened) { RomClosed(); opened = false; } }
     uint32_t get_display_framerate() const override { return 60; }
     float get_resolution_scale() const override { return 1.f; }

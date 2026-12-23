@@ -14,3 +14,4 @@ if [ ! -d runtime ]; then
   find runtime.tmp -name '*.rej' -o -name '*.orig' | xargs -r rm -f
   python3 "$H/tools/fixup.py" runtime.tmp nx; mv runtime.tmp runtime
 fi
+python3 "$H/tools/fixup_gl.py" gliden64/src

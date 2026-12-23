@@ -224,7 +224,7 @@ void ob_seed_config() {
     set_param(v, "ThreadedVideo", bool_param(false), false);
     set_param(v, "EnableCopyColorToRDRAM", int_param(ob_env("OB_COPY", 2)), false);
     set_param(v, "EnableCopyAuxiliaryToRDRAM", bool_param(ob_env("OB_AUX", 1)), false);
-    set_param(v, "EnableCopyColorFromRDRAM", bool_param(ob_env("OB_FROM", 1)), false);
+    set_param(v, "EnableCopyColorFromRDRAM", bool_param(ob_env("OB_FROM", 0)), false);
     set_param(v, "EnableCopyDepthToRDRAM", int_param(0), false);
     set_param(v, "EnableShadersStorage", bool_param(false), false);
     set_param(v, "txHiresEnable", bool_param(false), false);
