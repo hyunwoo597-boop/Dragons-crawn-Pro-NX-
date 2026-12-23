@@ -14,3 +14,5 @@ bool ob_video_init() {
 }
 void ob_video_quit() {}
 void ob_video_swap() { SDL_GL_SwapWindow(ob_window); }
+// 외부 라이브러리 모드는 쓰지 않는다 (librecomp가 이름만 요구)
+extern "C" void* dlsym(void*, const char*) { return nullptr; }
