@@ -82,3 +82,9 @@ bool ultramodern::stop_thread(std::thread&) { return false; }
 
 void wait_for_resumed(RDRAM_ARG''')
 print('nx 수정 끝')
+# RSP 섞기표를 실행 중에 쓰지 않는 상수로 (모듈의 메모리는 읽기 전용)
+vu='librecomp/include/librecomp/rsp_vu_impl.hpp'; s=rd(vu)
+a=s.index('        static const __m128i shuffle[16] = {'); b=s.index('        };\n',a)
+rows=re.findall(r'_mm_set_epi8\(([^)]*)\)',s[a:b]); assert len(rows)==16
+t='        alignas(16) static constexpr unsigned char shuffle[16][16] = {\n'+''.join('            {%s},\n'%','.join(reversed([v.strip() for v in r.split(',')])) for r in rows)
+s=s[:a]+t+s[b:]; s=s.replace('_mm_shuffle_epi8(v128, shuffle[index])','_mm_shuffle_epi8(v128, _mm_load_si128((const __m128i*)shuffle[index]))',1); wr(vu,s)

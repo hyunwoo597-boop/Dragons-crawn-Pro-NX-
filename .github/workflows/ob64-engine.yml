@@ -2,6 +2,8 @@ name: OB64 engine (Switch)
 on:
   push:
     branches: [ob64-engine]
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -12,10 +14,8 @@ jobs:
         run: |
           docker run --rm -v "$PWD:$PWD" -w "$PWD" devkitpro/devkita64:latest bash -c '/opt/devkitpro/portlibs/switch/bin/aarch64-none-elf-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j$(nproc) -- -k' > build.log 2>&1 || { grep -nE "error|undefined|Error " build.log | head -80; tail -30 build.log; exit 1; }
           ls -l build/ob64kr.nro
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ob64kr-engine
-          path: |
-            build/ob64kr.nro
-            build/ob64kr.elf
-          retention-days: 5
+      - name: result branch
+        run: |
+          mkdir out && cp build/ob64kr.nro out/ && xz -T0 -c build/ob64kr.elf > out/ob64kr.elf.xz
+          cd out && git init -q -b ob64-engine-out && git add -A && git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -q -m "build ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}" ob64-engine-out

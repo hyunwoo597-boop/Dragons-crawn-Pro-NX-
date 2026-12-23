@@ -48,6 +48,7 @@ void __libnx_exception_handler(ThreadExceptionDump* ctx) {
         printf("%sx%02d=%016lx%s", (i % 4 == 0) ? "[OB64] " : "", i, ctx->cpu_gprs[i].x,
                (i % 4 == 3 || i == 28) ? "\n" : " ");
     }
+    printf("[OB64] base=0x%lx pc_raw=0x%lx lr_raw=0x%lx\n", module_base(), ctx->pc.x, ctx->lr.x);
     print_backtrace(ctx);
     fflush(stdout);
     // The log stays open: the SD card only learns its new size when it is synced, and a crash would lose the end.
