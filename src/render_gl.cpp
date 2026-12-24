@@ -30,6 +30,7 @@ void ob_on_dl(const OSTask*); void ob_on_vi();
 void ob_set_aspect(int); std::string plat_dir();   // 고른 값은 세이브와 같은 곳에 둔다
 static std::atomic<int> g_wide{-1};   // -1 아직 안 읽음, 0 원래 비율, 1 꽉 찬 화면
 static int wide() { int w = g_wide; if (w < 0) { w = 0; if (FILE* f = fopen((plat_dir() + "/screen.txt").c_str(), "r")) { w = fgetc(f) == '1'; fclose(f); } g_wide = w; } return w; }
+bool ob_is_wide() { return wide(); }
 void ob_toggle_wide() { const int w = !wide(); g_wide = w; ob_write_later(plat_dir() + "/screen.txt", w ? "1\n" : "0\n"); printf("[화면] %s\n", w ? "꽉 찬 화면" : "원래 비율 4:3"); }
 namespace {
 uint8_t dmem[0x1000], imem[0x1000], rom_header[0x40];

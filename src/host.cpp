@@ -71,7 +71,7 @@ int main(int argc, char** argv) {
         {.rom_addr = g_mod->main_rom, .ram_addr = g_mod->main_ram, .size = g_mod->main_size, .funcs = mf.data(), .num_funcs = mf.size(), .relocs = nullptr, .num_relocs = 0, .index = 1}};
     static int none[] = {-1};
     recomp::overlays::register_overlays({.code_sections = sec, .num_code_sections = 2, .total_num_sections = 2}, {.table = none, .len = 1});
-    for (uint64_t i = 0; i < g_mod->bank_count; i++) { auto& v = g_bank_funcs.emplace_back(); for (uint64_t k = 0; k < g_mod->banks[i].count; k++) v.push_back({g_mod->banks[i].funcs[k].ram, (recomp_func_t*)g_mod->banks[i].funcs[k].func, g_mod->banks[i].funcs[k].size}); }
+    for (uint64_t i = 0; i < g_mod->bank_count; i++) { auto& v = g_bank_funcs.emplace_back(); for (uint64_t k = 0; k < g_mod->banks[i].count; k++) v.push_back({g_mod->banks[i].funcs[k].ram, (recomp_func_t*)ob_turbo_hook(g_mod->banks[i].name, g_mod->banks[i].funcs[k].ram, g_mod->banks[i].funcs[k].func), g_mod->banks[i].funcs[k].size}); }
     static std::u8string id = u8"ob64-kr";
     uint64_t rom_hash = 0; if (!ob_pick_rom(assets, rom_hash)) plat_exit();
     recomp::GameEntry e{}; e.rom_hash = rom_hash; e.internal_name = "OgreBattle64"; e.display_name = "Ogre Battle 64 KR"; e.game_id = id;
@@ -89,6 +89,6 @@ int main(int argc, char** argv) {
     c.message_queue_control = {.requeue_vi = false};
     std::thread([] { ultramodern::sleep_milliseconds(500); recomp::start_game(id, ""); }).detach();
     std::thread([] { uint16_t last = 0xfffe; int k = 0; uint32_t d0 = 0, v0 = 0, a0 = 0; for (;;) { ultramodern::sleep_milliseconds(50); uint16_t s = ob_scene(); if (s != last && s < 0x1F) { printf("[%.2f][scene] %04X\n", ob_now(), s); last = s; }
-        if (++k % 200 == 0) { printf("[%.2f][stat] 10초 동안 화면 %u, VI %u, 소리 %u, 쉼 %u회 %ums%s\n", ob_now(), ob_n_dl - d0, ob_n_vi - v0, ob_n_audio - a0, n_yield.exchange(0), us_yield.exchange(0) / 1000, plat_cpu().c_str()); d0 = ob_n_dl; v0 = ob_n_vi; a0 = ob_n_audio; } } }).detach();
+        if (++k % 200 == 0) { printf("[%.2f][stat] 10초 동안 화면 %u, VI %u, 소리 %u, 쉼 %u회 %ums%s\n", ob_now(), ob_n_dl - d0, ob_n_vi - v0, ob_n_audio - a0, n_yield.exchange(0), us_yield.exchange(0) / 1000, (ob_turbo_stat() + plat_cpu()).c_str()); d0 = ob_n_dl; v0 = ob_n_vi; a0 = ob_n_audio; } } }).detach();
     recomp::start(c); plat_exit();
 }

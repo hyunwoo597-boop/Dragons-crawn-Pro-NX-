@@ -23,3 +23,6 @@ double ob_now();
 extern uint32_t ob_n_dl, ob_n_vi, ob_n_audio;
 extern uint8_t* ob_rdram;
 uint16_t ob_scene();
+void* ob_turbo_hook(const char* bank, int32_t ram, void* f);   // 필드 계산 함수만 바꿔치기
+bool ob_turbo_key();                           // 필드 두 배 속도 켜고 끄기. 쓸 수 없는 화면이면 false
+std::string ob_turbo_stat(); void ob_turbo_mark(bool wide);

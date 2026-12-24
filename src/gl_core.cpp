@@ -171,7 +171,7 @@ m64p_error nx_VidExt_GL_SetAttribute(m64p_GLattr a, int v) {
 m64p_error nx_VidExt_GL_SetAttribute(m64p_GLattr, int) { return M64ERR_SUCCESS; }
 #endif
 m64p_error nx_VidExt_GL_GetAttribute(m64p_GLattr, int* v) { *v = 0; return M64ERR_SUCCESS; }
-m64p_error nx_VidExt_GL_SwapBuffers(void) { ob_video_swap(); return M64ERR_SUCCESS; }
+m64p_error nx_VidExt_GL_SwapBuffers(void) { ob_turbo_mark(ob_is_wide()); ob_video_swap(); return M64ERR_SUCCESS; }
 uint32_t nx_VidExt_GL_GetDefaultFramebuffer(void) { return 0; }
 
 m64p_error CorePluginGetVersion(m64p_plugin_type* type, int* version, int* api_version, const char** name, int* caps) {
