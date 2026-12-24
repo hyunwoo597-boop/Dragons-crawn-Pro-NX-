@@ -29,6 +29,7 @@ li button{display:flex;gap:12px;align-items:center;text-align:left;font-weight:4
 li b{display:block}li small{color:var(--sub);font-size:14px;line-height:1.45;display:block}.bad small{color:var(--bad)}
 summary{font-weight:700;cursor:pointer;min-height:32px}
 label{display:block;margin-top:14px;font-size:14px;color:var(--sub)}
+.check{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px;color:var(--text)}.check input{width:22px;height:22px;margin:0;accent-color:#dfb765}
 input[type=text]{width:100%;margin-top:4px;font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:11px 12px}
 .icon{display:flex;gap:14px;align-items:center;margin-top:14px}.icon img{width:72px;height:72px;border-radius:10px}.icon button{width:auto;flex:1}
 .err{color:var(--bad);font-size:14px;margin:6px 0 0}
@@ -48,11 +49,12 @@ ol{margin:10px 0 0;padding-left:22px}ol li{margin-bottom:8px}
 <p class="err" id="pickErr" role="alert" hidden></p>
 </section>
 
-<section><details id="opt"><summary>게임 이름·아이콘 바꾸기 (선택)</summary>
+<section><details id="opt"><summary>게임 이름·아이콘·타이틀 바꾸기 (선택)</summary>
 <div class="icon"><img id="icon" alt="현재 아이콘"><button class="plain" id="iconBtn">아이콘 그림 고르기</button></div>
 <label>게임 이름<input type="text" id="title" value="오우거배틀 64 한글판" maxlength="80"></label>
 <label>제작자<input type="text" id="author" value="루카" maxlength="60"></label>
-<label>버전<input type="text" id="version" value="1.2.0" maxlength="15"></label>
+<label>버전<input type="text" id="version" value="1.2.1" maxlength="15"></label>
+<label class="check"><input type="checkbox" id="credit" @CREDIT@> 타이틀 화면의 번역자 표기 지우기</label>
 <label>타이틀 ID (바꾸면 다른 게임으로 설치되고 세이브도 따로 생깁니다)<input type="text" id="tid" value="01000B644B520000" maxlength="16" autocapitalize="characters" spellcheck="false"></label>
 <p class="err" id="optErr" hidden></p>
 </details></section>
@@ -79,6 +81,9 @@ ol{margin:10px 0 0;padding-left:22px}ol li{margin-bottom:8px}
 </main>
 <script>
 @NSP@
+</script>
+<script>
+@TITLE@
 </script>
 <script>
 'use strict';
@@ -121,7 +126,7 @@ function refresh() {
   const left = Object.values(items).filter(i => !i.data).map(i => i.name), i = info(), bad = typeof i === 'string'; show('optErr', bad ? i : ''); $('make').disabled = busy || left.length > 0 || bad;
   if (!busy) $('state').textContent = left.length ? '남은 파일: ' + left.join(', ') : bad ? '게임 정보를 확인해 주세요.' : '준비됐습니다. 몇 초면 끝납니다.';
 }
-for (const id of ['title', 'author', 'version', 'tid']) $(id).oninput = () => { reset(); refresh(); };
+for (const id of ['title', 'author', 'version', 'tid', 'credit']) $(id).oninput = () => { reset(); refresh(); };
 function reset() { $('done').hidden = true; $('make').className = 'main'; $('make').textContent = 'NSP 만들기'; if (url) { URL.revokeObjectURL(url); url = null; } }
 $('iconBtn').onclick = () => { $('iconFile').value = ''; $('iconFile').click(); };
 $('iconFile').onchange = e => { // 가운데를 정사각형으로 잘라 256x256 JPEG로
@@ -131,7 +136,8 @@ $('iconFile').onchange = e => { // 가운데를 정사각형으로 잘라 256x25
 $('make').onclick = async () => {
   const i = info(); if (busy || typeof i === 'string') return; busy = true; reset(); refresh(); show('err'); $('bar').hidden = false; $('bar').value = 0; $('state').textContent = '만드는 중입니다. 화면을 켜 두세요.';
   try {
-    const o = await NSP.build({ ...i, icon, main: bytes(DATA.main), npdm: bytes(DATA.npdm), files: [['rom.z64', items.rom.data], ['ob64kr_game.bin', items.mod.data]], keys: items.keys.data }, p => { $('bar').value = p; });
+    let rom = items.rom.data; if ($('credit').checked) { await new Promise(r => setTimeout(r, 30)); rom = TITLE.clean(rom); if (!rom) throw Error('타이틀 그림이 예상과 달라 표기를 지울 수 없습니다. 위의 "번역자 표기 지우기"를 끄고 다시 해 주세요.'); }
+    const o = await NSP.build({ ...i, icon, main: bytes(DATA.main), npdm: bytes(DATA.npdm), files: [['rom.z64', rom], ['ob64kr_game.bin', items.mod.data]], keys: items.keys.data }, p => { $('bar').value = p; });
     url = URL.createObjectURL(new Blob([o], { type: 'application/octet-stream' })); $('save').href = url; $('save').download = 'OB64KR_v' + i.version.replace(/[^0-9A-Za-z._-]/g, '_') + '_' + i.t + '.nsp'; $('done').hidden = false; $('make').className = 'plain'; $('make').textContent = '다시 만들기'; busy = false; refresh(); $('state').textContent = '완성됐습니다 (' + mb(o.length) + '). 아래 버튼으로 저장하세요.';
   } catch (x) { busy = false; refresh(); show('err', '만들지 못했습니다: ' + (/alloc|memory|length/i.test(x.message) ? '메모리가 부족합니다. 다른 앱과 탭을 닫고 다시 해 주세요.' : x.message)); }
   $('bar').hidden = true;
