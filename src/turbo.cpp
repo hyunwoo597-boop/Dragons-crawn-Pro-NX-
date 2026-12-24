@@ -12,17 +12,18 @@
 #include "GL/glcorearb.h"
 static constexpr int TIMES = 4;
 static constexpr gpr at(uint32_t a) { return (gpr)(int32_t)a; }
-static constexpr gpr SPEED = at(0x800E9983), PAD = at(0x800E7829), STATE = at(0x801EFE00), TALK = at(0x801EFE1C), FLAGS = at(0x801F267D), SCENE_ON = at(0x801F2630), SLOW = at(0x801F007A), CLOCK_HOLD = at(0x80192D80);
+static constexpr gpr SPEED = at(0x800E9983), PAD = at(0x800E7829), STATE = at(0x801EFE00), TALK = at(0x801EFE1C), FLAGS = at(0x801F267D), SCENE_ON = at(0x801F2630), SLOW = at(0x801F007A), TUTORIAL = at(0x80192D80);   // 튜토리얼은 정해진 순서로 스스로 조작하는 시연이라 빨라지면 설명과 어긋난다. 늘 원래 속도로 둔다
 // 필드 계산 함수들 (rec7 구역)
 enum { F_FRAME, F_CLOCK, F_HOUR, F_TIMED, F_CONTACT, F_PLAN, F_MOVE, F_WANDER, F_N };
 static const uint32_t addr[F_N] = {0x801ADAE0, 0x801B05AC, 0x801AFFD8, 0x801E3B20, 0x801C1DF0, 0x801DDDB4, 0x801B0800, 0x801E6A90};
-static recomp_func_t* fn[F_N]; static std::atomic<bool> g_on, g_flow; static std::atomic<uint32_t> n_frame, us_frame, n_more;
+// 처음부터 켜져 있고 ZR로 끄고 켠다
+static recomp_func_t* fn[F_N]; static std::atomic<bool> g_on{true}, g_flow; static std::atomic<uint32_t> n_frame, us_frame, n_more;
 static bool flowing(uint8_t* rdram) { return MEM_W(0, STATE) == 0 && MEM_W(0, TALK) == 0 && MEM_W(0, SCENE_ON) == 0 && !(MEM_BU(0, FLAGS) & 3); }   // 메뉴, 대화, 연출, 일시 정지가 아님
 static bool ready() { for (auto* f : fn) if (!f) return false; return true; }
 static void once_more(uint8_t* rdram, recomp_context* ctx) {   // 화면 하나 몫의 필드 계산 (입력과 그리기는 빼고)
     auto ask = [&](uint32_t f, uint32_t a) { ctx->r4 = a; LOOKUP_FUNC(f)(rdram, ctx); return (int32_t)ctx->r2; };
     if (ask(0x801852D0, 0x25)) return;
-    if (!MEM_BU(0, CLOCK_HOLD) || !ask(0x80224D58, 0)) fn[F_CLOCK](rdram, ctx);
+    fn[F_CLOCK](rdram, ctx);
     ctx->r4 = 1; fn[F_HOUR](rdram, ctx);
     fn[F_TIMED](rdram, ctx);
     if (!(int32_t)ctx->r2) {
@@ -32,9 +33,9 @@ static void once_more(uint8_t* rdram, recomp_context* ctx) {   // 화면 하나 
     fn[F_WANDER](rdram, ctx); n_more++;
 }
 static void field_frame(uint8_t* rdram, recomp_context* ctx) {
-    const auto t = std::chrono::steady_clock::now(); const bool go = MEM_W(0, STATE) == 0; g_flow = go; fn[F_FRAME](rdram, ctx);
+    const auto t = std::chrono::steady_clock::now(); const bool demo = MEM_BU(0, TUTORIAL) != 0, go = !demo && MEM_W(0, STATE) == 0; g_flow = go; fn[F_FRAME](rdram, ctx);
     if (g_on && go && flowing(rdram)) { const recomp_context keep = *ctx; for (int i = 1; i < TIMES && flowing(rdram); i++) once_more(rdram, ctx); *ctx = keep; }
-    g_flow = MEM_W(0, STATE) == 0; n_frame++; us_frame += std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t).count();
+    g_flow = !demo && MEM_W(0, STATE) == 0; n_frame++; us_frame += std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t).count();
 }
 void* ob_turbo_hook(const char* bank, int32_t ram, void* f) { if (!strcmp(bank, "rec7")) for (int i = 0; i < F_N; i++) if ((uint32_t)ram == addr[i]) { fn[i] = (recomp_func_t*)f; if (i == F_FRAME) return (void*)field_frame; } return f; }
 bool ob_turbo_key() {   // 필드에서 시간이 흐르는 중이면 켜고 끈다. 그 밖에는 원래 버튼으로 쓰게 false
