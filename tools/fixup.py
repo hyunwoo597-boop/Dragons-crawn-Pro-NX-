@@ -95,3 +95,14 @@ s=s.replace(keep,'@@KEEP@@').replace('#ifdef __SWITCH__','#ifdef OB_NX').replace
 sub('librecomp/src/recomp.cpp','return game_id + u8".z64";','return game_id + u8".cache";')
 # 할 일이 없을 때 그림 스레드가 1ms마다 깨지 않게
 sub(ev,'wait_dequeue_timed(action, 1ms)','wait_dequeue_timed(action, 8ms)')
+# 롬은 엔진이 이미 확인해 메모리에 들고 있으므로 다시 읽지 않는다. 세이브를 쓴 뒤에는 확정(커밋)한다. (설치형은 세이브가 타이틀 세이브 공간에 들어간다)
+rc='librecomp/src/recomp.cpp'
+sub(rc,'bool check_stored_rom(const recomp::GameEntry& game_entry) {\n','bool ob_have_rom(); bool ob_take_rom(std::vector<uint8_t>&); std::filesystem::path ob_mod_base();\nbool check_stored_rom(const recomp::GameEntry& game_entry) {\n    if (ob_have_rom()) return true;\n')
+sub(rc,'    std::vector<uint8_t> stored_rom_data = read_file(config_path / find_it->second.stored_filename());\n','    std::vector<uint8_t> stored_rom_data;\n    if (ob_take_rom(stored_rom_data)) { recomp::set_rom_contents(std::move(stored_rom_data)); return true; }\n    stored_rom_data = read_file(config_path / find_it->second.stored_filename());\n')
+sub(rc,'void recomp::mods::initialize_mods() {\n','std::filesystem::path ob_mod_base();\nvoid recomp::mods::initialize_mods() {\n')
+s=rd(rc)
+for a in ('config_path / mods_directory','config_path / mod_config_directory','config_path / "mods.json"'): s=s.replace(a,a.replace('config_path','ob_mod_base()'))
+wr(rc,s)
+pi='librecomp/src/pi.cpp'
+sub(pi,'        printf("[save] wrote %s (%zu bytes)\\n"','        ob_save_commit();\n        printf("[save] wrote %s (%zu bytes)\\n"')
+sub(pi,'void update_save_file() {\n','void ob_save_commit();\nvoid update_save_file() {\n')

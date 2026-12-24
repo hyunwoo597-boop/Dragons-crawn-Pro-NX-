@@ -12,20 +12,27 @@
 #include "plat.hpp"
 #include "video.hpp"
 #include "writer.h"
+#include "nsp_env.h"
+void ob_set_data_dir(const std::string&); static bool g_nsp; static NspDirs g_dirs;
 extern "C" u32 __nx_nv_transfermem_size; u32 __nx_nv_transfermem_size = 32 * 1024 * 1024;
 static const char* DIR = "sdmc:/switch/ob64kr";
 SDL_Window* ob_window; static PadState g_pad; static std::atomic<uint32_t> g_state; static std::atomic<float> g_x, g_y; static HidVibrationDeviceHandle g_vib[2][2]; static std::atomic<bool> g_rumble;
 extern "C" bool dk64nx_wait_vsync() { return false; }
 void plat_init() {
-    mkdir("sdmc:/switch", 0777); mkdir(DIR, 0777); std::string l = std::string(DIR) + "/ob64kr.log", p = std::string(DIR) + "/ob64kr.prev.log";
-    remove(p.c_str()); rename(l.c_str(), p.c_str()); ob_writer_start(l);
-    printf("[OB64] 시작. 실행 방식 %d\n", (int)appletGetAppletType());
+    g_nsp = envIsNso();
+    if (g_nsp) { nsp_env_open(g_dirs); ob_set_data_dir(g_dirs.data); if (!g_dirs.log.empty()) { const std::string p = g_dirs.log.substr(0, g_dirs.log.size() - 4) + ".prev.log"; remove(p.c_str()); rename(g_dirs.log.c_str(), p.c_str()); } ob_writer_start(g_dirs.log); }
+    else { mkdir("sdmc:/switch", 0777); mkdir(DIR, 0777); std::string l = std::string(DIR) + "/ob64kr.log", p = std::string(DIR) + "/ob64kr.prev.log"; remove(p.c_str()); rename(l.c_str(), p.c_str()); ob_writer_start(l); }
+    printf("[OB64] 시작. 실행 방식 %d%s\n", (int)appletGetAppletType(), g_nsp ? " 설치형" : ""); if (g_nsp) printf("%s\n", nsp_env_note());
+    if (g_nsp && !g_dirs.save_ok) plat_fatal("세이브 공간을 만들지 못했습니다.\n이번에는 SD카드(switch/ob64kr)에 저장합니다.");
     if (appletGetAppletType() != AppletType_Application && appletGetAppletType() != AppletType_SystemApplication) { plat_fatal("앨범에서 실행하면 메모리가 부족합니다.\nR 버튼을 누른 채 게임을 실행해 홈브루 메뉴를 열어 주세요."); plat_exit(); }
     padConfigureInput(1, HidNpadStyleSet_NpadStandard); padInitializeDefault(&g_pad);
     hidInitializeVibrationDevices(g_vib[0], 2, HidNpadIdType_Handheld, HidNpadStyleTag_NpadHandheld); hidInitializeVibrationDevices(g_vib[1], 2, HidNpadIdType_No1, HidNpadStyleTag_NpadFullKey);
     appletSetAutoSleepDisabled(false);
 }
-std::string plat_dir() { return DIR; }
+std::string plat_dir() { return g_nsp ? g_dirs.save : DIR; }
+std::string plat_asset_dir() { return g_nsp ? g_dirs.asset : DIR; }
+bool plat_installed() { return g_nsp; }
+void plat_commit(const std::string& p) { if (g_nsp) nsp_env_commit(p); }
 void plat_fatal(const std::string& m) { fprintf(stderr, "[오류] %s\n", m.c_str()); ErrorApplicationConfig c; errorApplicationCreate(&c, m.c_str(), nullptr); ob_writer_flush(); errorApplicationShow(&c); }
 ultramodern::renderer::WindowHandle plat_window() {
     if (SDL_Init(SDL_INIT_VIDEO) != 0) printf("[SDL] %s\n", SDL_GetError());
@@ -63,7 +70,11 @@ void plat_audio(int16_t* s, size_t n) {
     SDL_QueueAudio(g_dev, o.data(), a);
 }
 size_t plat_audio_left() { std::lock_guard l(g_am); if (!g_dev) return 0; uint64_t f = SDL_GetQueuedAudioSize(g_dev) / 4; f = f * g_rate / 48000; uint64_t one = g_rate / 60; return f > one ? f - one : 0; }
-void plat_exit() { printf("[OB64] 끝\n"); ob_writer_flush(); svcExitProcess(); __builtin_unreachable(); }
+void plat_exit() {
+    printf("[OB64] 끝\n");
+    if (g_nsp) { if (g_dev) SDL_PauseAudioDevice(g_dev, 1); svcSleepThread(300000000ull); ob_writer_flush(); nsp_env_close(); appletExit(); envGetExitFuncPtr()(0); }   // 막 쓴 세이브까지 확정한 뒤 홈 메뉴에 정상 종료를 알린다
+    ob_writer_flush(); svcExitProcess(); __builtin_unreachable();
+}
 
 std::string plat_cpu() {
     static u64 idle0[3], t0; const u64 t = armGetSystemTick(); std::string r = ", CPU"; bool ok = true;

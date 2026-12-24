@@ -58,10 +58,12 @@ static void on_dma(uint32_t rom, uint32_t ram, uint32_t) {
 static RspExitReason run_audio(uint8_t* r, uint32_t u) { ob_n_audio++; if (((RspUcodeFunc*)g_mod->audio_ucode)(r, u) != RspExitReason::Broke) printf("[rsp] 소리 작업 하나 건너뜀\n"); return RspExitReason::Broke; }
 static RspExitReason run_none(uint8_t*, uint32_t) { return RspExitReason::Broke; }
 bool ob_pick_rom(const std::string& dir, uint64_t& hash_out);
+void ob_save_commit() { plat_commit(plat_dir()); }
+std::string ob_data_dir(); std::filesystem::path ob_mod_base() { return ob_data_dir(); }
 int main(int argc, char** argv) {
-    plat_init(); const std::string dir = plat_dir(); std::string err;
-    g_mod = ob_load_module((dir + "/ob64kr_game.bin").c_str(), err);
-    if (!g_mod) { plat_fatal(err + "\nob64kr_game.bin 을 switch/ob64kr 폴더에 넣어 주세요."); plat_exit(); }
+    plat_init(); const std::string dir = plat_dir(), assets = plat_asset_dir(); std::string err;
+    g_mod = ob_load_module((assets + "/ob64kr_game.bin").c_str(), err);
+    if (!g_mod) { plat_fatal(err + (plat_installed() ? "\nNSP를 다시 만들어 주세요." : "\nob64kr_game.bin 을 switch/ob64kr 폴더에 넣어 주세요.")); plat_exit(); }
     recomp::register_config_path(dir);
     static std::vector<FuncEntry> mf; for (uint64_t i = 0; i < g_mod->main_count; i++) mf.push_back({(recomp_func_t*)g_mod->main_funcs[i].func, g_mod->main_funcs[i].offset, g_mod->main_funcs[i].size});
     static FuncEntry entry[] = {{(recomp_func_t*)g_mod->entrypoint, 0, 0x3C}};
@@ -71,7 +73,7 @@ int main(int argc, char** argv) {
     recomp::overlays::register_overlays({.code_sections = sec, .num_code_sections = 2, .total_num_sections = 2}, {.table = none, .len = 1});
     for (uint64_t i = 0; i < g_mod->bank_count; i++) { auto& v = g_bank_funcs.emplace_back(); for (uint64_t k = 0; k < g_mod->banks[i].count; k++) v.push_back({g_mod->banks[i].funcs[k].ram, (recomp_func_t*)g_mod->banks[i].funcs[k].func, g_mod->banks[i].funcs[k].size}); }
     static std::u8string id = u8"ob64-kr";
-    uint64_t rom_hash = 0; if (!ob_pick_rom(dir, rom_hash)) plat_exit();
+    uint64_t rom_hash = 0; if (!ob_pick_rom(assets, rom_hash)) plat_exit();
     recomp::GameEntry e{}; e.rom_hash = rom_hash; e.internal_name = "OgreBattle64"; e.display_name = "Ogre Battle 64 KR"; e.game_id = id;
     e.entrypoint_address = 0x80070C00; e.entrypoint = (recomp_func_t*)g_mod->entrypoint; e.save_type = recomp::SaveType::Sram; e.is_enabled = true; e.has_compressed_code = false;
     e.on_init_callback = [](uint8_t* r, recomp_context*) { ob_rdram = r; recomp::overlays::set_streamed_dma_hook(on_dma); };

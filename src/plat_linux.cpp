@@ -9,7 +9,10 @@
 static std::vector<std::pair<double, int>> ev; static double limit;
 void ob_prof_start(); void ob_prof_stop();
 void plat_init() { ob_prof_start(); setvbuf(stdout, nullptr, _IOLBF, 0); limit = getenv("OB_SECS") ? atof(getenv("OB_SECS")) : 30; if (const char* p = getenv("OB_KEYS")) while (*p) { char* q; double t = strtod(p, &q); int b = strtol(q + 1, &q, 16); ev.push_back({t, b}); p = *q ? q + 1 : q; } }
-std::string plat_dir() { return "data"; }
+std::string plat_dir() { return getenv("OB_SAVEDIR") ? getenv("OB_SAVEDIR") : "data"; }
+std::string plat_asset_dir() { return "data"; }
+bool plat_installed() { return false; }
+void plat_commit(const std::string&) {}
 double ob_gtime() { return ob_now() * ultramodern::get_speed_multiplier(); }  // 게임 안의 시간 (OGRE_SPEED 배속)
 void plat_fatal(const std::string& m) { fprintf(stderr, "[오류] %s\n", m.c_str()); }
 ultramodern::renderer::WindowHandle plat_window() { return {}; }

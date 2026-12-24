@@ -8,7 +8,7 @@
 #include "GBI.h"
 #include "ob_shader_keys.inc"
 #include "writer.h"
-void ob_progress(unsigned done, unsigned total); std::string ob_data_dir();
+void ob_progress(unsigned done, unsigned total); std::string ob_data_dir(); void plat_commit(const std::string&);
 namespace {
 struct BinHead { char magic[8]; u64 id; }; struct RecHead { u32 magic, len; u64 key, sum; };
 u64 fnv(const void* p, size_t n, u64 h = 0xcbf29ce484222325ull) { const u8* b = (const u8*)p; for (size_t i = 0; i < n; i++) h = (h ^ b[i]) * 0x100000001b3ull; return h; }
@@ -17,6 +17,7 @@ u64 cache_id() {
     for (GLenum e : {GL_RENDERER, GL_VERSION}) if (const char* s = (const char*)glGetString(e)) h = fnv(s, strlen(s), h);
     return h;
 }
+void commit() { plat_commit(ob_data_dir()); }
 std::string path(const char* n) { return ob_data_dir() + "/" + n; }
 double now_ms() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 bool g_ready = false; std::set<u64> g_known;
@@ -24,8 +25,8 @@ struct MemBuf : std::streambuf { MemBuf(char* p, size_t n) { setg(p, p, p + n); 
 void add_bin(graphics::CombinerProgram* p) {
     if (!graphics::Context::ShaderProgramBinary) return;
     static int first = 0; const std::string mark = path("shaders.off");  // 드라이버 저장 기능이 죽으면 이 파일이 남아, 다음부터 그 기능을 쓰지 않는다
-    if (!first) if (FILE* f = fopen(mark.c_str(), "wb")) fclose(f);
-    std::vector<char> d; const bool ok = p->getBinaryForm(d) && !d.empty(); if (!first++) remove(mark.c_str()); if (!ok) return;
+    if (!first) if (FILE* f = fopen(mark.c_str(), "wb")) { fclose(f); commit(); }
+    std::vector<char> d; const bool ok = p->getBinaryForm(d) && !d.empty(); if (!first++) { remove(mark.c_str()); commit(); } if (!ok) return;
     const RecHead r{0x4352424f, (u32)d.size(), p->getKey().getMux(), fnv(d.data(), d.size())}; std::string o((const char*)&r, sizeof r); o.append(d.data(), d.size()); ob_append_later(path("shaders.bin"), std::move(o));
 }
 }
@@ -53,7 +54,7 @@ static bool ob_shader_load(graphics::Combiners& out, const opengl::GLInfo& gi, o
     if (rewrite) if (FILE* f = fopen(bp.c_str(), "wb")) { fwrite(&want_head, sizeof want_head, 1, f); fclose(f); }
     std::unique_ptr<CombinerProgramUniformFactory> uf; if (config.generalEmulation.enableInaccurateTextureCoordinates) uf = std::make_unique<CombinerProgramUniformFactoryFast>(gi); else uf = std::make_unique<CombinerProgramUniformFactoryAccurate>(gi);
     unsigned nb = 0, nc = 0, i = 0; double tb = 0, tc = 0; const bool hwl = GBI.isHWLSupported(); g_ready = true; g_known.clear();
-    if (!bins.empty()) if (FILE* f = fopen(mark.c_str(), "wb")) fclose(f);
+    if (!bins.empty()) if (FILE* f = fopen(mark.c_str(), "wb")) { fclose(f); commit(); }
     for (u64 k : keys) {
         ob_progress(i++, keys.size()); CombinerKey key(k, false); GBI.setHWLSupported(key.isHWLSupported()); graphics::CombinerProgram* p = nullptr; double t = now_ms();
         auto b = bins.find(k);
@@ -63,7 +64,7 @@ static bool ob_shader_load(graphics::Combiners& out, const opengl::GLInfo& gi, o
         if (p->getKey().getMux() != k || out.count(p->getKey())) { printf("[셰이더] 이상한 조합 %016llx\n", (unsigned long long)k); delete p; continue; }
         out[p->getKey()] = p; g_known.insert(k); if (rewrite || !bins.count(k)) add_bin(p);
     }
-    ob_progress(keys.size(), keys.size()); GBI.setHWLSupported(hwl); remove(mark.c_str());
+    ob_progress(keys.size(), keys.size()); GBI.setHWLSupported(hwl); remove(mark.c_str()); commit();
     printf("[셰이더] 준비 %zu개: 저장분 %u개 %.0fms, 새로 만듦 %u개 %.0fms (저장 기능 %s)\n", out.size(), nb, tb, nc, tc, graphics::Context::ShaderProgramBinary ? "사용" : "없음");
     while (glGetError() != GL_NO_ERROR) {}
     return !out.empty();

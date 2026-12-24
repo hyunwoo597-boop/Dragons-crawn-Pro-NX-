@@ -7,14 +7,16 @@
 #include "m64p_types.h"
 #include "m64p_vidext.h"
 #include "video.hpp"
-namespace {
-    const char* const DATA_DIR =
+static std::string& data_dir() {   // 셰이더 저장분 등을 두는 곳. 설치형이면 plat_init이 바꾼다
 #ifdef __SWITCH__
-        "sdmc:/switch/ob64kr";
+    static std::string d = "sdmc:/switch/ob64kr";
 #else
-        "data";
+    static std::string d = "data";
 #endif
-
+    return d;
+}
+void ob_set_data_dir(const std::string& d) { data_dir() = d; }
+namespace {
     struct Param {
         m64p_type type = M64TYPE_INT;
         int int_value = 0;
@@ -141,10 +143,10 @@ m64p_error nx_ConfigExternalOpen(const char*, m64p_handle*) { return M64ERR_FILE
 m64p_error nx_ConfigExternalClose(m64p_handle) { return M64ERR_SUCCESS; }
 m64p_error nx_ConfigExternalGetParameter(m64p_handle, const char*, const char*, char*, int) { return M64ERR_INPUT_NOT_FOUND; }
 
-const char* nx_ConfigGetSharedDataFilepath(const char*) { return DATA_DIR; }
-const char* nx_ConfigGetUserConfigPath(void) { return DATA_DIR; }
-const char* nx_ConfigGetUserDataPath(void) { return DATA_DIR; }
-const char* nx_ConfigGetUserCachePath(void) { return DATA_DIR; }
+const char* nx_ConfigGetSharedDataFilepath(const char*) { return data_dir().c_str(); }
+const char* nx_ConfigGetUserConfigPath(void) { return data_dir().c_str(); }
+const char* nx_ConfigGetUserDataPath(void) { return data_dir().c_str(); }
+const char* nx_ConfigGetUserCachePath(void) { return data_dir().c_str(); }
 
 m64p_error nx_VidExt_Init(void) { return M64ERR_SUCCESS; }
 m64p_error nx_VidExt_Quit(void) { ob_video_quit(); return M64ERR_SUCCESS; }
@@ -213,7 +215,7 @@ void* ob_dlsym(void*, const char* name) {
 
 } // extern "C"
 
-std::string ob_data_dir() { return DATA_DIR; }
+std::string ob_data_dir() { return data_dir(); }
 void ob_seed_config() {
     // 화면이 비어 보이는 곳이 있으면 폴더에 copy.on 파일을 두어 예전처럼 매번 복사하게 한다
     int copy = 0; if (FILE* f = fopen((ob_data_dir() + "/copy.on").c_str(), "rb")) { fclose(f); copy = 2; printf("[설정] copy.on: 화면을 매번 메모리로 복사\n"); }
