@@ -64,3 +64,9 @@ void plat_audio(int16_t* s, size_t n) {
 }
 size_t plat_audio_left() { std::lock_guard l(g_am); if (!g_dev) return 0; uint64_t f = SDL_GetQueuedAudioSize(g_dev) / 4; f = f * g_rate / 48000; uint64_t one = g_rate / 60; return f > one ? f - one : 0; }
 void plat_exit() { printf("[OB64] 끝\n"); sync_log(); svcExitProcess(); __builtin_unreachable(); }
+
+std::string plat_cpu() {
+    static u64 idle0[3], t0; const u64 t = armGetSystemTick(); std::string r = ", CPU"; bool ok = true;
+    for (int c = 0; c < 3; c++) { u64 v = 0; if (R_FAILED(svcGetInfo(&v, InfoType_IdleTickCount, INVALID_HANDLE, c))) ok = false; if (t0) r += " " + std::to_string(100 - int((v - idle0[c]) * 100 / (t - t0))) + "%"; idle0[c] = v; }
+    t0 = t; return ok ? r + (appletGetOperationMode() == AppletOperationMode_Console ? ", TV" : ", 휴대") : "";
+}

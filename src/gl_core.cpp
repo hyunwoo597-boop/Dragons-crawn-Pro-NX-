@@ -213,6 +213,7 @@ void* ob_dlsym(void*, const char* name) {
 
 } // extern "C"
 
+std::string ob_data_dir() { return DATA_DIR; }
 void ob_seed_config() {
     m64p_handle g, v; nx_ConfigOpenSection("Video-General", &g); nx_ConfigOpenSection("Video-GLideN64", &v);
     set_param(g, "Fullscreen", bool_param(true), false);
@@ -222,11 +223,11 @@ void ob_seed_config() {
     set_param(v, "UseNativeResolutionFactor", int_param(ob_env("OB_RES", 3)), false);
     set_param(v, "AspectRatio", int_param(1), false);
     set_param(v, "ThreadedVideo", bool_param(false), false);
-    set_param(v, "EnableCopyColorToRDRAM", int_param(ob_env("OB_COPY", 2)), false);
+    set_param(v, "EnableCopyColorToRDRAM", int_param(ob_env("OB_COPY", 0)), false);
     set_param(v, "EnableCopyAuxiliaryToRDRAM", bool_param(ob_env("OB_AUX", 1)), false);
     set_param(v, "EnableCopyColorFromRDRAM", bool_param(ob_env("OB_FROM", 0)), false);
     set_param(v, "EnableCopyDepthToRDRAM", int_param(0), false);
-    set_param(v, "EnableShadersStorage", bool_param(false), false);
+    set_param(v, "EnableShadersStorage", bool_param(ob_env("OB_SHADERS", 1)), false);
     set_param(v, "txHiresEnable", bool_param(false), false);
     set_param(v, "ShowFPS", bool_param(false), false);
 }

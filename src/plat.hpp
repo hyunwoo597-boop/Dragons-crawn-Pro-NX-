@@ -14,6 +14,7 @@ size_t plat_audio_left();
 void plat_audio_rate(uint32_t hz);
 bool plat_pad(uint16_t* b, float* x, float* y);
 void plat_rumble(bool on);
+std::string plat_cpu();                         // 지난번 호출 뒤로 코어별 사용률
 [[noreturn]] void plat_exit();
 double ob_now();
 extern uint32_t ob_n_dl, ob_n_vi, ob_n_audio;

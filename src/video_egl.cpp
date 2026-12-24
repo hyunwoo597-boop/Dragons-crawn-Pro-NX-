@@ -37,3 +37,4 @@ void ob_video_swap() {
     }
     eglSwapBuffers(d, s);
 }
+void ob_boost(bool) {}

@@ -5,6 +5,7 @@
 #include <vector>
 #include <string>
 #include "module_loader.hpp"
+uintptr_t ob_module_base;
 #ifdef __SWITCH__
 #include <switch.h>
 #include <malloc.h>
@@ -37,6 +38,7 @@ const ObModule* ob_load_module(const char* path, std::string& err) {
     rw = (uint8_t*)jitGetRwAddr(&g_jit); rx = (uint8_t*)jitGetRxAddr(&g_jit);
 #else
     rw = rx = (uint8_t*)mmap(nullptr, span, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    ob_module_base = (uintptr_t)rx;
 #endif
     memset(rw, 0, span);
     for (int i = 0; i < e->e_phnum; i++) if (ph[i].p_type == PT_LOAD) memcpy(rw + ph[i].p_vaddr, b.data() + ph[i].p_offset, ph[i].p_filesz);

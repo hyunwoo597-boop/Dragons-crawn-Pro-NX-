@@ -11,8 +11,14 @@
 #ifdef __SWITCH__
 extern "C" unsigned ob_bo_created, ob_bo_reused, ob_bo_live, ob_bo_failed;
 #endif
-ObProf ob_prof; double ob_now();
+ObProf ob_prof; bool ob_yuv_seen; double ob_now();
 extern "C" { m64p_error PluginStartup(m64p_dynlib_handle, void*, void (*)(void*, int, const char*)); int InitiateGFX(GFX_INFO); int RomOpen(void); void RomClosed(void); void ProcessDList(void); void UpdateScreen(void); }
+unsigned ob_fb_addr, ob_fb_size;
+#ifndef __SWITCH__
+void ob_fbwatch_begin(); void ob_fbwatch_end(uint32_t, uint32_t);
+#else
+static void ob_fbwatch_begin() {} static void ob_fbwatch_end(uint32_t, uint32_t) {}
+#endif
 void ob_on_dl(const OSTask*); void ob_on_vi();
 namespace {
 uint8_t dmem[0x1000], imem[0x1000], rom_header[0x40];
@@ -84,10 +90,10 @@ struct Ctx final : ultramodern::renderer::RendererContext {
         ob_on_dl(task); const OSTask_s& t = task->t;
         const uint32_t w[16] = {t.type, t.flags, phys(t.ucode_boot), t.ucode_boot_size, phys(t.ucode), t.ucode_size, phys(t.ucode_data), t.ucode_data_size, phys(t.dram_stack), t.dram_stack_size, phys(t.output_buff), t.output_buff_size, phys(t.data_ptr), t.data_size, phys(t.yield_data_ptr), t.yield_data_size};
         memcpy(&dmem[0xFC0], w, sizeof w); sp_status_reg = 0x0203;
-        const ObProf a = ob_prof; double ms = 0; { ObTimer tm(ms); ProcessDList(); } report(a, ms);
+        const ObProf a = ob_prof; double ms = 0; ob_fbwatch_begin(); { ObTimer tm(ms); ProcessDList(); } ob_fbwatch_end(ob_fb_addr, ob_fb_size); report(a, ms);
     }
     void send_dummy_workload(uint32_t) override {}
-    void update_screen() override { ob_on_vi(); double ms = 0; { ObTimer tm(ms); UpdateScreen(); } vi_n++; vi_sum += ms; if (ms > vi_worst) vi_worst = ms; }
+    void update_screen() override { ob_on_vi(); double ms = 0; ob_fbwatch_begin(); { ObTimer tm(ms); UpdateScreen(); } ob_fbwatch_end(0, 0); vi_n++; vi_sum += ms; if (ms > vi_worst) vi_worst = ms; }
     void shutdown() override { if (opened) { RomClosed(); opened = false; } }
     uint32_t get_display_framerate() const override { return 60; }
     float get_resolution_scale() const override { return 1.f; }

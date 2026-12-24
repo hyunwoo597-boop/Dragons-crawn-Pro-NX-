@@ -77,6 +77,6 @@ int main(int argc, char** argv) {
     c.message_queue_control = {.requeue_vi = false};
     std::thread([] { ultramodern::sleep_milliseconds(500); recomp::start_game(id, ""); }).detach();
     std::thread([] { uint16_t last = 0xfffe; int k = 0; uint32_t d0 = 0, v0 = 0, a0 = 0; for (;;) { ultramodern::sleep_milliseconds(50); uint16_t s = ob_scene(); if (s != last && s < 0x1F) { printf("[%.2f][scene] %04X\n", ob_now(), s); last = s; }
-        if (++k % 200 == 0) { printf("[%.2f][stat] 10초 동안 화면 %u, VI %u, 소리 %u\n", ob_now(), ob_n_dl - d0, ob_n_vi - v0, ob_n_audio - a0); d0 = ob_n_dl; v0 = ob_n_vi; a0 = ob_n_audio; } } }).detach();
+        if (++k % 200 == 0) { printf("[%.2f][stat] 10초 동안 화면 %u, VI %u, 소리 %u%s\n", ob_now(), ob_n_dl - d0, ob_n_vi - v0, ob_n_audio - a0, plat_cpu().c_str()); d0 = ob_n_dl; v0 = ob_n_vi; a0 = ob_n_audio; } } }).detach();
     recomp::start(c); plat_exit();
 }

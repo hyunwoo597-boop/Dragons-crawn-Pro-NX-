@@ -17,3 +17,5 @@ bool plat_pad(uint16_t* b, float* x, float* y) { double t = ob_now(); for (auto&
 void plat_rumble(bool) {}
 void plat_exit() { fflush(nullptr); _Exit(0); }
 extern "C" bool dk64nx_wait_vsync() { return false; }
+
+std::string plat_cpu() { return ""; }

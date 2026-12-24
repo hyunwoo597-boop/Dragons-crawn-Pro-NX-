@@ -9,3 +9,4 @@ inline int ob_width() { return 1280; }
 inline int ob_width() { return ob_env("OB_W", 960); }
 #endif
 inline int ob_height() { return ob_env("OB_H", 720); }
+void ob_boost(bool on);  // 준비하는 동안만 CPU를 빠르게
