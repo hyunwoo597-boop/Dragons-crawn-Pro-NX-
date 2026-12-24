@@ -71,7 +71,7 @@ extern char I_recomp_trace_return __asm__("recomp_trace_return");
 extern char I_recomp_trace_return_active __asm__("recomp_trace_return_active");
 extern char I_switch_error __asm__("switch_error");
 extern char I_tlb_instruction __asm__("tlb_instruction");
-extern char I_yield_self __asm__("yield_self");
+extern char I_yield_self __asm__("ob_yield_self");  // 횟수를 세고 yield_self로
 }
 extern const ObImport ob_imports[] = {
     {"__osContRamRead_recomp", (void*)&I___osContRamRead_recomp},

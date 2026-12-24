@@ -7,6 +7,8 @@
 #include <thread>
 #include <filesystem>
 #include <memory>
+#include <map>
+#include <mutex>
 #include <vector>
 #include "recomp.h"
 #include "librecomp/game.hpp"
@@ -23,12 +25,20 @@ static constexpr uint32_t SCENE = 0x800E7E7E, AUDIO_UCODE = 0x8009DE10, NJPEG_UC
 std::unique_ptr<ultramodern::renderer::RendererContext> ob_create_gl(uint8_t*);
 void ob_on_dl(const OSTask*) { ob_n_dl++; }
 void ob_on_vi() { ob_n_vi++; }
+static std::atomic<uint32_t> n_yield, us_yield; extern uintptr_t ob_module_base;
 double ob_now() { return std::chrono::duration<double>(ultramodern::time_since_start()).count(); }
 uint16_t ob_scene() { uint8_t* rdram = ob_rdram; return rdram ? (uint16_t)MEM_HU(0, (gpr)(int32_t)SCENE) : 0xffff; }
 extern "C" {
 void ogre_input_repeat_begin(uint8_t*, uint64_t*) {}
 void ogre_input_repeat_end(uint8_t*) {}
 void ogre_sync_framebuffers() {}
+void yield_self(uint8_t*);
+void ob_yield_self(uint8_t* rdram) {  // 게임이 다른 스레드를 기다리는 반복문. 자주 불리면 느려지므로 센다
+    auto t = std::chrono::steady_clock::now(); yield_self(rdram); n_yield++; us_yield += std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t).count();
+#ifndef __SWITCH__
+    static const bool on = getenv("OB_YIELD"); if (on) { static std::mutex m; static std::map<uintptr_t, uint32_t> c; std::lock_guard l{m}; uint32_t n = ++c[(uintptr_t)__builtin_return_address(0) - ob_module_base]; if (n == 1 || n == 100 || n % 1000 == 0) printf("[%.2f][쉼] 모듈+%lX %u번째 (장면 %04X)\n", ob_now(), (unsigned long)((uintptr_t)__builtin_return_address(0) - ob_module_base), n, ob_scene()); }
+#endif
+}
 void ob_idle_park() { for (;;) std::this_thread::sleep_for(std::chrono::seconds(1)); }
 int ob_fegetround() { switch (std::fegetround()) { case FE_UPWARD: return 1; case FE_DOWNWARD: return 2; case FE_TOWARDZERO: return 3; default: return 0; } }
 int ob_fesetround(int m) { static const int t[] = {FE_TONEAREST, FE_UPWARD, FE_DOWNWARD, FE_TOWARDZERO}; return std::fesetround(t[m & 3]); }
@@ -77,6 +87,6 @@ int main(int argc, char** argv) {
     c.message_queue_control = {.requeue_vi = false};
     std::thread([] { ultramodern::sleep_milliseconds(500); recomp::start_game(id, ""); }).detach();
     std::thread([] { uint16_t last = 0xfffe; int k = 0; uint32_t d0 = 0, v0 = 0, a0 = 0; for (;;) { ultramodern::sleep_milliseconds(50); uint16_t s = ob_scene(); if (s != last && s < 0x1F) { printf("[%.2f][scene] %04X\n", ob_now(), s); last = s; }
-        if (++k % 200 == 0) { printf("[%.2f][stat] 10초 동안 화면 %u, VI %u, 소리 %u%s\n", ob_now(), ob_n_dl - d0, ob_n_vi - v0, ob_n_audio - a0, plat_cpu().c_str()); d0 = ob_n_dl; v0 = ob_n_vi; a0 = ob_n_audio; } } }).detach();
+        if (++k % 200 == 0) { printf("[%.2f][stat] 10초 동안 화면 %u, VI %u, 소리 %u, 쉼 %u회 %ums%s\n", ob_now(), ob_n_dl - d0, ob_n_vi - v0, ob_n_audio - a0, n_yield.exchange(0), us_yield.exchange(0) / 1000, plat_cpu().c_str()); d0 = ob_n_dl; v0 = ob_n_vi; a0 = ob_n_audio; } } }).detach();
     recomp::start(c); plat_exit();
 }
