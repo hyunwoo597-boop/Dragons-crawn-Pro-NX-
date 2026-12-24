@@ -232,4 +232,8 @@ void ob_seed_config() {
     set_param(v, "EnableShadersStorage", bool_param(ob_env("OB_SHADERS", 1)), false);
     set_param(v, "txHiresEnable", bool_param(false), false);
     set_param(v, "ShowFPS", bool_param(false), false);
+#ifndef __SWITCH__
+    // PC 시험용: OB_SET="이름=값,이름=값" (b=켜고 끄는 값은 이름 앞에 !)
+    if (const char* e = getenv("OB_SET")) { std::string t(e); size_t i = 0; while (i < t.size()) { size_t c = t.find(',', i); if (c == t.npos) c = t.size(); std::string kv = t.substr(i, c - i); size_t q = kv.find('='); bool b = kv[0] == '!'; int n = atoi(kv.c_str() + q + 1); std::string k = kv.substr(b, q - b); set_param(v, k.c_str(), b ? bool_param(n) : int_param(n), false); printf("[시험] %s=%d\n", k.c_str(), n); i = c + 1; } }
+#endif
 }

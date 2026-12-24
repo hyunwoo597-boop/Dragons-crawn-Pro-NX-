@@ -40,4 +40,13 @@ static const std::vector<u64> ob_shader_keys = {
     0x3bff9bfffffd7e38ull,
     0x3dfffffffffcf279ull,
     0x3ffffffffffe793cull,
+    0x3812da25ffb7ffffull,
+    0x386196c3ff2fffffull,
+    0x38ff97ffff2cfe7full,
+    0x39ff97ffff2cfe7full,
+    0x3a11a7ffff13fe3full,
+    0x3a157fff3ffdf438ull,
+    0x3a62ffff2ffd7238ull,
+    0x3affa7fffffdfe38ull,
+    0x3b11a7fffffffe38ull,
 };

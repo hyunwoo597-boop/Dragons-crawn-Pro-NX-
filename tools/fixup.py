@@ -93,3 +93,5 @@ s=rd(ev); keep='#ifdef __SWITCH__\n#include <switch/types.h>'; assert keep in s
 s=s.replace(keep,'@@KEEP@@').replace('#ifdef __SWITCH__','#ifdef OB_NX').replace('@@KEEP@@',keep); wr(ev,s)
 # 실행용 사본 이름을 롬과 겹치지 않게 (사용자 롬을 지우는 일이 없도록)
 sub('librecomp/src/recomp.cpp','return game_id + u8".z64";','return game_id + u8".cache";')
+# 할 일이 없을 때 그림 스레드가 1ms마다 깨지 않게
+sub(ev,'wait_dequeue_timed(action, 1ms)','wait_dequeue_timed(action, 8ms)')

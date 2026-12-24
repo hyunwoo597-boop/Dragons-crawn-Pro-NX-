@@ -7,6 +7,7 @@
 #include <chrono>
 #include "GBI.h"
 #include "ob_shader_keys.inc"
+#include "writer.h"
 void ob_progress(unsigned done, unsigned total); std::string ob_data_dir();
 namespace {
 struct BinHead { char magic[8]; u64 id; }; struct RecHead { u32 magic, len; u64 key, sum; };
@@ -25,13 +26,13 @@ void add_bin(graphics::CombinerProgram* p) {
     static int first = 0; const std::string mark = path("shaders.off");  // 드라이버 저장 기능이 죽으면 이 파일이 남아, 다음부터 그 기능을 쓰지 않는다
     if (!first) if (FILE* f = fopen(mark.c_str(), "wb")) fclose(f);
     std::vector<char> d; const bool ok = p->getBinaryForm(d) && !d.empty(); if (!first++) remove(mark.c_str()); if (!ok) return;
-    if (FILE* f = fopen(path("shaders.bin").c_str(), "ab")) { RecHead r{0x4352424f, (u32)d.size(), p->getKey().getMux(), fnv(d.data(), d.size())}; fwrite(&r, sizeof r, 1, f); fwrite(d.data(), 1, d.size(), f); fclose(f); }
+    const RecHead r{0x4352424f, (u32)d.size(), p->getKey().getMux(), fnv(d.data(), d.size())}; std::string o((const char*)&r, sizeof r); o.append(d.data(), d.size()); ob_append_later(path("shaders.bin"), std::move(o));
 }
 }
 // 게임 중에 새로 만든 셰이더를 기록
 void ob_shader_add(graphics::CombinerProgram* p) {
     if (!g_ready || !g_known.insert(p->getKey().getMux()).second) return;
-    if (FILE* f = fopen(path("shaders.key").c_str(), "a")) { fprintf(f, "%016llx\n", (unsigned long long)p->getKey().getMux()); fclose(f); }
+    char l[24]; snprintf(l, sizeof l, "%016llx\n", (unsigned long long)p->getKey().getMux()); ob_append_later(path("shaders.key"), l);
     add_bin(p);
 }
 static bool ob_shader_load(graphics::Combiners& out, const opengl::GLInfo& gi, opengl::CachedUseProgram* use) {

@@ -4,10 +4,11 @@
 #include <cstdio>
 #include <vector>
 #include <string>
+#include <atomic>
 #include "video.hpp"
 #include "GL/glcorearb.h"
 static EGLDisplay d; static EGLSurface s; static EGLContext c;
-double ob_now();
+double ob_now(), ob_gtime();
 void* ob_gl_proc(const char* n) { return (void*)eglGetProcAddress(n); }
 bool ob_video_init() {
     if (c) return eglMakeCurrent(d, s, s, c);
@@ -25,15 +26,17 @@ bool ob_video_init() {
     return ok;
 }
 void ob_video_quit() {}
+std::string ob_shot_name; std::atomic<bool> ob_shot_want;
 void ob_video_swap() {
     static std::vector<double> at; static bool init = false; static size_t next = 0;
     if (!init) { init = true; if (const char* e = getenv("OB_SHOTS")) while (*e) { char* q; at.push_back(strtod(e, &q)); e = *q ? q + 1 : q; } }
-    if (next < at.size() && ob_now() >= at[next]) {
+    const bool req = ob_shot_want;
+    if (req || (next < at.size() && ob_gtime() >= at[next])) {
         int w = ob_width(), h = ob_height(); std::vector<unsigned char> b(w * h * 3);
         ((PFNGLPIXELSTOREIPROC)ob_gl_proc("glPixelStorei"))(GL_PACK_ALIGNMENT, 1);
         ((PFNGLREADPIXELSPROC)ob_gl_proc("glReadPixels"))(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, b.data());
-        char fn[64]; snprintf(fn, sizeof fn, "shots/s%05d.ppm", (int)(at[next] * 10)); FILE* f = fopen(fn, "wb"); fprintf(f, "P6 %d %d 255\n", w, h);
-        for (int y = h - 1; y >= 0; y--) fwrite(&b[y * w * 3], 1, w * 3, f); fclose(f); next++;
+        char fn[64]; if (req) snprintf(fn, sizeof fn, "shots/%.50s.ppm", ob_shot_name.c_str()); else snprintf(fn, sizeof fn, "shots/s%05d.ppm", (int)(at[next] * 10)); FILE* f = fopen(fn, "wb"); fprintf(f, "P6 %d %d 255\n", w, h);
+        for (int y = h - 1; y >= 0; y--) fwrite(&b[y * w * 3], 1, w * 3, f); fclose(f); if (req) ob_shot_want = false; else next++;
     }
     eglSwapBuffers(d, s);
 }

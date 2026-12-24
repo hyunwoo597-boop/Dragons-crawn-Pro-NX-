@@ -46,3 +46,42 @@ sub(dp,'if ((config.frameBufferEmulation.copyToRDRAM != Config::ctDisable ||','i
 sub(dp,'config.frameBufferEmulation.copyToRDRAM == Config::ctSync);\n','config.frameBufferEmulation.copyToRDRAM == Config::ctSync || ob_yuv_seen);\n\tob_yuv_seen = false;\n')
 sub(c,'if (config.frameBufferEmulation.copyToRDRAM == Config::CopyToRDRAM::ctDisable && config.frameBufferEmulation.fbInfoDisabled != 0)','if (!_sync && config.frameBufferEmulation.copyToRDRAM == Config::CopyToRDRAM::ctDisable && config.frameBufferEmulation.fbInfoDisabled != 0)')
 sub('FrameBuffer.cpp','void FrameBufferList::renderBuffer()\n{\n','void FrameBufferList::renderBuffer()\n{\n\tif (m_pCurrent && !m_pCurrent->isAuxiliary()) { ob_fb_addr = m_pCurrent->m_startAddress; ob_fb_size = (m_pCurrent->m_width * m_pCurrent->m_height) << m_pCurrent->m_size >> 1; }\n')
+# 픽셀 계산 줄이기 (src/ob_glsl_opt.cpp)
+B='Graphics/OpenGLContext/GLSL/glsl_CombinerProgramBuilder.cpp'
+sub(B,'\tconst std::string strFragmentShader(ssShader.str());','\tstd::string strFragmentShader(ssShader.str());\n\tob_opt_fragment(strFragmentShader, CombinerProgramBuilder::s_cycleType);')
+sub(B,'namespace glsl {','#include "ob_glsl_opt.h"\nnamespace glsl {')
+U='Graphics/OpenGLContext/GLSL/glsl_CombinerProgramUniformFactory.cpp'
+sub(U,'\t_addFog(_program, _uniforms);','\tob_add_uniforms(_program, _uniforms, _inputs.usesTexture() && _inputs.usesTile(0), _inputs.usesTexture() && _inputs.usesTile(1));\n\t_addFog(_program, _uniforms);')
+sub(U,'namespace glsl {','void ob_add_uniforms(GLuint, glsl::UniformGroups&, bool, bool);\nnamespace glsl {')
+sub(t,'\t\tif (config.generalEmulation.enableInaccurateTextureCoordinates != 0) {\n\n\t\t\tconst bool bUseBilinear','\t\tob_tex_params(_t, _pTexture, params);\n\t\tif (config.generalEmulation.enableInaccurateTextureCoordinates != 0) {\n\n\t\t\tconst bool bUseBilinear')
+sub(t,'void TextureCache::activateTexture(u32 _t, CachedTexture *_pTexture)','void ob_tex_params(u32, const CachedTexture*, graphics::Context::TexParameters&);\nvoid TextureCache::activateTexture(u32 _t, CachedTexture *_pTexture)')
+# 불투명한 그림은 섞기를 끄고, 한 가지 색으로 채우는 사각형은 지우기 명령으로
+G='GraphicsDrawer.cpp'
+sub(G,'void GraphicsDrawer::_dualSourceBlending() const\n{\n\tif (gDP.otherMode.cycleType < G_CYC_COPY) {','#include "ob_glsl_opt.h"\nvoid GraphicsDrawer::_dualSourceBlending() const\n{\n\tif (gDP.otherMode.cycleType < G_CYC_COPY && !ob_opaque()) {')
+sub(G,'\tif (!_canDraw())\n\t\treturn;\n\n\tgSP.changed &= ~CHANGED_GEOMETRYMODE; // Don\'t update cull mode\n\tgSP.changed &= ~CHANGED_VIEWPORT; // Don\'t update viewport\n\tif (gSP.changed || gDP.changed)\n\t\t_updateStates(DrawingState::Rect);','\tif (!_canDraw())\n\t\treturn;\n\tif (gDP.otherMode.cycleType == G_CYC_FILL && _obFill(_ulx, _uly, _lrx, _lry))\n\t\treturn;\n\n\tgSP.changed &= ~CHANGED_GEOMETRYMODE; // Don\'t update cull mode\n\tgSP.changed &= ~CHANGED_VIEWPORT; // Don\'t update viewport\n\tif (gSP.changed || gDP.changed)\n\t\t_updateStates(DrawingState::Rect);')
+sub(G,'void GraphicsDrawer::drawRect(int _ulx','''bool GraphicsDrawer::_obFill(int _ulx, int _uly, int _lrx, int _lry)
+{
+	FrameBuffer * pBuf = frameBufferList().getCurrent();
+	if (!ob_opt_enabled('f') || pBuf == nullptr || config.video.multisampling != 0 || dwnd().isAdjustScreen() || m_depthCopyMode != BgDepthCopyMode::eNone || config.generalEmulation.enableFragmentDepthWrite == 0)
+		return false;
+	const bool depth = isCurrentColorImageDepthImage();
+	if (depth && pBuf->m_pDepthBuffer == nullptr)
+		return false;
+	const f32 s = pBuf->m_scale;
+	const f32 x0 = std::max(gDP.scissor.ulx, f32(_ulx)) + f32(pBuf->m_originX), x1 = std::min(gDP.scissor.lrx, f32(_lrx)) + f32(pBuf->m_originX);
+	const f32 y0 = std::max(gDP.scissor.uly, f32(_uly)) + f32(pBuf->m_originY), y1 = std::min(gDP.scissor.lry, f32(_lry)) + f32(pBuf->m_originY);
+	if (x1 > x0 && y1 > y0) {
+		gfxContext.setScissor(roundup(x0, s), roundup(y0, s), roundup(x1 - x0, s), roundup(y1 - y0, s));
+		gfxContext.obClear(&gDP.rectColor.r, depth);
+		gDP.changed |= CHANGED_SCISSOR | CHANGED_RENDERMODE;
+	}
+	return true;
+}
+
+void GraphicsDrawer::drawRect(int _ulx''')
+sub('GraphicsDrawer.h','\tvoid drawRect(int _ulx','\tbool _obFill(int _ulx, int _uly, int _lrx, int _lry);\n\tvoid drawRect(int _ulx')
+sub('Graphics/Context.h','\t\tvoid clearDepthBuffer();','\t\tvoid obClear(const f32 * _color, bool _depth);\n\t\tvoid clearDepthBuffer();')
+sub('Graphics/Context.cpp','void Context::clearDepthBuffer()','void Context::obClear(const f32 * _color, bool _depth)\n{\n\tm_impl->obClear(_color, _depth);\n}\n\nvoid Context::clearDepthBuffer()')
+sub('Graphics/ContextImpl.h','\t\tvirtual void clearDepthBuffer() = 0;','\t\tvirtual void obClear(const f32 * _color, bool _depth) = 0;\n\t\tvirtual void clearDepthBuffer() = 0;')
+sub('Graphics/OpenGLContext/opengl_ContextImpl.h','\t\tvoid clearDepthBuffer() override;','\t\tvoid obClear(const f32 * _color, bool _depth) override;\n\t\tvoid clearDepthBuffer() override;')
+sub('Graphics/OpenGLContext/opengl_ContextImpl.cpp','void ContextImpl::clearDepthBuffer()','void ContextImpl::obClear(const f32 * _color, bool _depth)\n{\n\tm_cachedFunctions->getCachedEnable(graphics::enable::SCISSOR_TEST)->enable(true);\n\tglClearBufferfv(GL_COLOR, 0, _color);\n\tif (_depth) {\n\t\tm_cachedFunctions->getCachedDepthMask()->setDepthMask(true);\n\t\tglClearBufferfv(GL_DEPTH, 0, _color);\n\t}\n}\n\nvoid ContextImpl::clearDepthBuffer()')

@@ -40,6 +40,7 @@ static void print_backtrace(const ThreadExceptionDump* ctx) {
     }
 }
 
+void ob_writer_crash(void);
 void __libnx_exception_handler(ThreadExceptionDump* ctx) {
     printf("\n[OB64] CRASH desc=0x%x esr=0x%x far=0x%lx\n", ctx->error_desc, ctx->esr, ctx->far.x);
     printf("[OB64] pc=0x%010lx lr=0x%010lx (module offsets) sp=0x%lx fp=0x%lx\n",
@@ -52,7 +53,7 @@ void __libnx_exception_handler(ThreadExceptionDump* ctx) {
     print_backtrace(ctx);
     fflush(stdout);
     // The log stays open: the SD card only learns its new size when it is synced, and a crash would lose the end.
-    fsync(fileno(stdout));
+    ob_writer_crash();
     // Leave time for the nxlink socket to drain before the process dies.
     svcSleepThread(2000000000ULL);
     svcExitProcess();

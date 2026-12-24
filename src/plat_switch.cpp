@@ -11,14 +11,14 @@
 #include <switch.h>
 #include "plat.hpp"
 #include "video.hpp"
+#include "writer.h"
 extern "C" u32 __nx_nv_transfermem_size; u32 __nx_nv_transfermem_size = 32 * 1024 * 1024;
 static const char* DIR = "sdmc:/switch/ob64kr";
 SDL_Window* ob_window; static PadState g_pad; static std::atomic<uint32_t> g_state; static std::atomic<float> g_x, g_y; static HidVibrationDeviceHandle g_vib[2][2]; static std::atomic<bool> g_rumble;
 extern "C" bool dk64nx_wait_vsync() { return false; }
-static void sync_log() { fflush(stdout); fsync(fileno(stdout)); }
 void plat_init() {
     mkdir("sdmc:/switch", 0777); mkdir(DIR, 0777); std::string l = std::string(DIR) + "/ob64kr.log", p = std::string(DIR) + "/ob64kr.prev.log";
-    remove(p.c_str()); rename(l.c_str(), p.c_str()); freopen(l.c_str(), "w", stdout); if (dup2(fileno(stdout), fileno(stderr)) < 0) freopen(l.c_str(), "a", stderr);  // 한 파일에 같은 위치로 쓰게 setvbuf(stdout, nullptr, _IONBF, 0); setvbuf(stderr, nullptr, _IONBF, 0);
+    remove(p.c_str()); rename(l.c_str(), p.c_str()); ob_writer_start(l);
     printf("[OB64] 시작. 실행 방식 %d\n", (int)appletGetAppletType());
     if (appletGetAppletType() != AppletType_Application && appletGetAppletType() != AppletType_SystemApplication) { plat_fatal("앨범에서 실행하면 메모리가 부족합니다.\nR 버튼을 누른 채 게임을 실행해 홈브루 메뉴를 열어 주세요."); plat_exit(); }
     padConfigureInput(1, HidNpadStyleSet_NpadStandard); padInitializeDefault(&g_pad);
@@ -26,7 +26,7 @@ void plat_init() {
     appletSetAutoSleepDisabled(false);
 }
 std::string plat_dir() { return DIR; }
-void plat_fatal(const std::string& m) { fprintf(stderr, "[오류] %s\n", m.c_str()); ErrorApplicationConfig c; errorApplicationCreate(&c, m.c_str(), nullptr); errorApplicationShow(&c); }
+void plat_fatal(const std::string& m) { fprintf(stderr, "[오류] %s\n", m.c_str()); ErrorApplicationConfig c; errorApplicationCreate(&c, m.c_str(), nullptr); ob_writer_flush(); errorApplicationShow(&c); }
 ultramodern::renderer::WindowHandle plat_window() {
     if (SDL_Init(SDL_INIT_VIDEO) != 0) printf("[SDL] %s\n", SDL_GetError());
     ob_window = SDL_CreateWindow("ob64kr", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, ob_width(), ob_height(), SDL_WINDOW_OPENGL);
@@ -42,13 +42,12 @@ void plat_pump() {
     auto ax = [](int v) { float f = v / 32767.f; return std::fabs(f) < 0.12f ? 0.f : (f > 1 ? 1.f : f < -1 ? -1.f : f); };
     g_state = b; g_x = ax(l.x); g_y = ax(l.y);
     static bool on = false; if (on != g_rumble) { on = g_rumble; HidVibrationValue v{}; v.freq_low = 160; v.freq_high = 320; v.amp_low = v.amp_high = on ? 0.35f : 0.f; HidVibrationValue two[2] = {v, v}; hidSendVibrationValues(g_vib[padIsHandheld(&g_pad) ? 0 : 1], two, 2); }
-    static u64 last = 0; u64 t = armTicksToNs(armGetSystemTick()); if (t - last > 5000000000ull) { last = t; sync_log(); }
     svcSleepThread(4000000);
 }
 bool plat_pad(uint16_t* b, float* x, float* y) { *b = (uint16_t)g_state; *x = g_x; *y = g_y; return true; }
 void plat_rumble(bool on) { g_rumble = on; }
 // --- 소리: 게임 주파수 -> 48kHz
-static SDL_AudioDeviceID g_dev; static SDL_AudioStream* g_stream; static uint32_t g_rate = 32000; static std::mutex g_am;
+static SDL_AudioDeviceID g_dev; static SDL_AudioStream* g_stream; static uint32_t g_rate = 32000; static std::mutex g_am; static std::atomic<uint32_t> g_gap;
 static void open_audio() {
     if (g_dev) return; SDL_InitSubSystem(SDL_INIT_AUDIO); SDL_AudioSpec w{}; w.freq = 48000; w.format = AUDIO_S16SYS; w.channels = 2; w.samples = 1024;
     g_dev = SDL_OpenAudioDevice(nullptr, 0, &w, nullptr, 0); if (!g_dev) { printf("[소리] 열기 실패 %s\n", SDL_GetError()); return; } SDL_PauseAudioDevice(g_dev, 0);
@@ -59,14 +58,15 @@ void plat_audio(int16_t* s, size_t n) {
     for (size_t i = 0; i + 1 < n; i += 2) { t[i] = s[i + 1]; t[i + 1] = s[i]; }
     SDL_AudioStreamPut(g_stream, t.data(), n * 2); int a = SDL_AudioStreamAvailable(g_stream); if (a <= 0) return;
     static std::vector<uint8_t> o; o.resize(a); a = SDL_AudioStreamGet(g_stream, o.data(), a);
-    if (SDL_GetQueuedAudioSize(g_dev) > 48000 * 4 / 4) return;  // 0.25초 넘게 밀리면 버림
+    const uint32_t q = SDL_GetQueuedAudioSize(g_dev); if (q == 0) g_gap++;
+    if (q > 48000 * 4 / 4) return;  // 0.25초 넘게 밀리면 버림
     SDL_QueueAudio(g_dev, o.data(), a);
 }
 size_t plat_audio_left() { std::lock_guard l(g_am); if (!g_dev) return 0; uint64_t f = SDL_GetQueuedAudioSize(g_dev) / 4; f = f * g_rate / 48000; uint64_t one = g_rate / 60; return f > one ? f - one : 0; }
-void plat_exit() { printf("[OB64] 끝\n"); sync_log(); svcExitProcess(); __builtin_unreachable(); }
+void plat_exit() { printf("[OB64] 끝\n"); ob_writer_flush(); svcExitProcess(); __builtin_unreachable(); }
 
 std::string plat_cpu() {
     static u64 idle0[3], t0; const u64 t = armGetSystemTick(); std::string r = ", CPU"; bool ok = true;
     for (int c = 0; c < 3; c++) { u64 v = 0; if (R_FAILED(svcGetInfo(&v, InfoType_IdleTickCount, INVALID_HANDLE, c))) ok = false; if (t0) r += " " + std::to_string(100 - int((v - idle0[c]) * 100 / (t - t0))) + "%"; idle0[c] = v; }
-    t0 = t; return ok ? r + (appletGetOperationMode() == AppletOperationMode_Console ? ", TV" : ", 휴대") : "";
+    t0 = t; if (uint32_t n = g_gap.exchange(0)) r += ", 소리 끊김 " + std::to_string(n); return ok ? r + (appletGetOperationMode() == AppletOperationMode_Console ? ", TV" : ", 휴대") : "";
 }

@@ -9,6 +9,11 @@
 #include "ultramodern/renderer_context.hpp"
 #include "video.hpp"
 #include "prof.h"
+#include "replay_linux.hpp"
+void ob_prof_stop();
+#ifndef __SWITCH__
+std::string ob_cap_name; std::atomic<bool> ob_cap_want;
+#endif
 #ifdef __SWITCH__
 extern "C" unsigned ob_bo_created, ob_bo_reused, ob_bo_live, ob_bo_failed;
 #endif
@@ -41,7 +46,11 @@ struct Ctx final : ultramodern::renderer::RendererContext {
 #endif
         next = ob_now() + 10; n = slow = 0; sum = worst = 0; at0 = b;
     }
-    explicit Ctx(uint8_t* rdram) {
+    uint8_t* rd;
+    explicit Ctx(uint8_t* rdram) : rd(rdram) {
+#ifndef __SWITCH__
+        if (getenv("OB_REPLAY")) rd = rdram = (uint8_t*)calloc(1, 0x4000000);   // 게임이 건드리지 않는 따로 둔 메모리
+#endif
         chosen_api = ultramodern::renderer::GraphicsApi::Auto; ob_seed_config();
         static const char nm[] = "OgreBattle64        "; for (int i = 0; i < 20; i++) rom_header[(0x20 + i) ^ 3] = nm[i];
         setup_result = ultramodern::renderer::SetupResult::GraphicsDeviceNotFound;
@@ -83,6 +92,10 @@ struct Ctx final : ultramodern::renderer::RendererContext {
 
             if (!InitiateGFX(info) || !RomOpen()) return;
         setup_result = ultramodern::renderer::SetupResult::Success; opened = true;
+#ifndef __SWITCH__
+        if (getenv("OB_REPLAY")) { auto* v = ultramodern::renderer::get_vi_regs(); v->VI_STATUS_REG = 0x311E; v->VI_ORIGIN_REG = 0x280; v->VI_WIDTH_REG = 320; v->VI_V_SYNC_REG = 0x20D; v->VI_H_SYNC_REG = 0xC15; v->VI_H_START_REG = 0x6C02EC; v->VI_V_START_REG = 0x2501FF; v->VI_X_SCALE_REG = 0x200; v->VI_Y_SCALE_REG = 0x400; UpdateScreen(); }
+        ob_replay(rdram, dmem, [] { sp_status_reg = 0x0203; ProcessDList(); });
+#endif
     }
     bool valid() override { return opened; }
     bool update_config(const ultramodern::renderer::GraphicsConfig&, const ultramodern::renderer::GraphicsConfig&) override { return true; }
@@ -91,6 +104,9 @@ struct Ctx final : ultramodern::renderer::RendererContext {
         ob_on_dl(task); const OSTask_s& t = task->t;
         const uint32_t w[16] = {t.type, t.flags, phys(t.ucode_boot), t.ucode_boot_size, phys(t.ucode), t.ucode_size, phys(t.ucode_data), t.ucode_data_size, phys(t.dram_stack), t.dram_stack_size, phys(t.output_buff), t.output_buff_size, phys(t.data_ptr), t.data_size, phys(t.yield_data_ptr), t.yield_data_size};
         memcpy(&dmem[0xFC0], w, sizeof w); sp_status_reg = 0x0203;
+#ifndef __SWITCH__
+        ob_capture(rd, w);
+#endif
         const ObProf a = ob_prof; double ms = 0; ob_fbwatch_begin(); { ObTimer tm(ms); ProcessDList(); } ob_fbwatch_end(ob_fb_addr, ob_fb_size);
 #ifndef __SWITCH__
         if (int d = ob_env("OB_DLMS", 0)) if (int(ob_now() / 40) % 2) { const double want = d - ms; if (want > 0) std::this_thread::sleep_for(std::chrono::duration<double, std::milli>(want)); }  // 느린 그래픽칩 흉내 (40초마다 번갈아)
