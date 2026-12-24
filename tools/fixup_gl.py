@@ -85,3 +85,9 @@ sub('Graphics/Context.cpp','void Context::clearDepthBuffer()','void Context::obC
 sub('Graphics/ContextImpl.h','\t\tvirtual void clearDepthBuffer() = 0;','\t\tvirtual void obClear(const f32 * _color, bool _depth) = 0;\n\t\tvirtual void clearDepthBuffer() = 0;')
 sub('Graphics/OpenGLContext/opengl_ContextImpl.h','\t\tvoid clearDepthBuffer() override;','\t\tvoid obClear(const f32 * _color, bool _depth) override;\n\t\tvoid clearDepthBuffer() override;')
 sub('Graphics/OpenGLContext/opengl_ContextImpl.cpp','void ContextImpl::clearDepthBuffer()','void ContextImpl::obClear(const f32 * _color, bool _depth)\n{\n\tm_cachedFunctions->getCachedEnable(graphics::enable::SCISSOR_TEST)->enable(true);\n\tglClearBufferfv(GL_COLOR, 0, _color);\n\tif (_depth) {\n\t\tm_cachedFunctions->getCachedDepthMask()->setDepthMask(true);\n\t\tglClearBufferfv(GL_DEPTH, 0, _color);\n\t}\n}\n\nvoid ContextImpl::clearDepthBuffer()')
+# 사각형마다 읽는 텍스처 범위를 ob_glsl_opt.cpp에 알려 준다
+A='Graphics/OpenGLContext/GLSL/glsl_CombinerProgramUniformFactoryAccurate.cpp'
+sub(A,'\t\tuTexCoordBounds.set(tcbounds, _force);','\t\tuTexCoordBounds.set(tcbounds, _force);\n\t\tob_tex_bounds(useTexCoordBounds, tcbounds);')
+sub(A,'namespace {\nusing namespace glsl;','void ob_tex_bounds(bool, const float*);\nnamespace {\nusing namespace glsl;')
+# 새로 만든 화면 버퍼는 검게 비운다 (게임이 그리지 않는 맨 끝 줄에 앞서 쓰던 메모리가 비치지 않게)
+sub('FrameBuffer.cpp','\t\tm_pCurrent = &buffer;\n\t\tRDRAMtoColorBuffer','\t\tm_pCurrent = &buffer;\n\t\tgfxContext.bindFramebuffer(bufferTarget::FRAMEBUFFER, buffer.m_FBO);\n\t\twnd.getDrawer().clearColorBuffer(nullptr);\n\t\tRDRAMtoColorBuffer')

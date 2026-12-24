@@ -231,6 +231,7 @@ void ob_seed_config() {
     set_param(v, "EnableCopyDepthToRDRAM", int_param(0), false);
     set_param(v, "EnableShadersStorage", bool_param(ob_env("OB_SHADERS", 1)), false);
     set_param(v, "txHiresEnable", bool_param(false), false);
+    set_param(v, "EnableTexCoordBounds", int_param(ob_env("OB_BOUNDS", 1)), false);   // 그림 조각 가장자리에 옆 칸 색이 줄로 나오지 않게
     set_param(v, "ShowFPS", bool_param(false), false);
 #ifndef __SWITCH__
     // PC 시험용: OB_SET="이름=값,이름=값" (b=켜고 끄는 값은 이름 앞에 !)

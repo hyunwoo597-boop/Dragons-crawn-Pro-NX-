@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <cstdio>
 #include <memory>
+#include <algorithm>
 #include "Config.h"
 #include "gDP.h"
 #include "gSP.h"
@@ -19,11 +20,12 @@
 
 static bool ob_opt_on(char what) {
 #ifndef __SWITCH__
-    static const char* e = getenv("OB_NOOPT"); return !(e && (strchr(e, what) || strchr(e, '*')));   // 시험용: t 텍스처, b 섞기, w 되감기, f 채우기, o 불투명
+    static const char* e = getenv("OB_NOOPT"); return !(e && (strchr(e, what) || strchr(e, '*')));   // 시험용: t 텍스처, h 가장자리 색, b 섞기, w 되감기, f 채우기, o 불투명
 #else
     (void)what; return true;
 #endif
 }
+bool ob_opaque();
 bool ob_opt_enabled(char what) { return ob_opt_on(what); }
 
 // ---- 텍스처를 그래픽 칩 기능으로 읽을 수 있는지 ----
@@ -34,16 +36,31 @@ static int axis(u32 size, u32 mask, u32 mirror, u32 clamp, s32 c) {   // 0 안 �
     if (en && u32(c) < size && (mask == 0 || u32(c) < (1u << mask))) return 1;
     return 0;
 }
-bool ob_tex_modes(const CachedTexture* t, const gDPTile* tile, int m[2]) {
+static bool g_tcb; static float g_tcbv[4];   // 이번 사각형이 읽는 텍스처 범위 (URasterInfo가 알려 준다)
+void ob_tex_bounds(bool on, const float* v) { g_tcb = on; for (int i = 0; i < 4; i++) g_tcbv[i] = v[i]; }
+static bool tex_basic(const CachedTexture* t, const gDPTile* tile, int m[2]) {
     m[0] = m[1] = 0;
     if (!t || !tile || !ob_opt_on('t') || gDP.otherMode.cycleType >= G_CYC_COPY || t->frameBufferTexture != CachedTexture::fbNone || tile->textureMode != TEXTUREMODE_NORMAL || t->bHDTexture || t->max_level != 0
         || t->hdRatioS != 1.0f || t->hdRatioT != 1.0f || t->offsetS != 0.0f || t->offsetT != 0.0f || config.texture.anisotropy > 1 || config.video.multisampling != 0 || config.texture.bilinearMode == BILINEAR_3POINT) return false;
     m[0] = axis(t->width, tile->masks, tile->mirrors, tile->clamps, s32(tile->lrs) - s32(tile->uls)); m[1] = axis(t->height, tile->maskt, tile->mirrort, tile->clampt, s32(tile->lrt) - s32(tile->ult));
-    return m[0] && m[1];
+    return t->width && t->height;
+}
+// 축의 값이 0이면 좌표가 그림 밖으로 나가지 않는 것이 확실할 때만 (끝 고정으로) 읽을 수 있다
+static bool ob_tex_modes(const CachedTexture* t, const gDPTile* tile, int m[2]) {
+    if (!tex_basic(t, tile, m)) return false;
+    const float sc[2] = {calcShiftScaleS(*tile), calcShiftScaleT(*tile)}, of[2] = {tile->fuls, tile->fult}, n[2] = {float(t->width), float(t->height)};
+    for (int i = 0; i < 2; i++) if (!m[i]) { if (!g_tcb) return false; const float a = g_tcbv[i] * sc[i] - of[i], b = g_tcbv[i + 2] * sc[i] - of[i]; if (std::min(a, b) < 0.0f || std::max(a, b) > n[i] - 1.0f) return false; m[i] = 1; }
+    return true;
+}
+// 투명한 칸에 칠해진 바탕색(초록 등)이 가장자리로 새는 그림인가: 투명도가 있다/없다뿐인 형식을 부드럽게 늘릴 때
+static bool halo(const CachedTexture* t) {
+    const auto& o = gDP.otherMode; if (!ob_opt_on('h') || o.textureFilter == G_TF_POINT || dwnd().getDrawer().getDrawingState() != DrawingState::TexRect) return false;
+    if (o.alphaCompare == 0 && o.cvgXAlpha == 0 && ob_opaque()) return false;
+    return o.textureLUT == G_TT_RGBA16 || (o.textureLUT == G_TT_NONE && ((t->format == G_IM_FMT_RGBA && t->size == G_IM_SIZ_16b) || (t->format == G_IM_FMT_IA && t->size == G_IM_SIZ_4b)));
 }
 void ob_tex_params(u32 t, const CachedTexture* tex, graphics::Context::TexParameters& p) {
-    using namespace graphics; int m[2]; if (!ob_tex_modes(tex, gSP.textureTile[t], m)) return;
-    auto w = [](int k) { return k == 1 ? textureParameters::WRAP_CLAMP_TO_EDGE : k == 2 ? textureParameters::WRAP_REPEAT : textureParameters::WRAP_MIRRORED_REPEAT; };
+    using namespace graphics; int m[2]; if (!tex_basic(tex, gSP.textureTile[t], m)) return;
+    auto w = [](int k) { return k <= 1 ? textureParameters::WRAP_CLAMP_TO_EDGE : k == 2 ? textureParameters::WRAP_REPEAT : textureParameters::WRAP_MIRRORED_REPEAT; };
     p.minFilter = p.magFilter = textureParameters::FILTER_LINEAR; p.wrapS = w(m[0]); p.wrapT = w(m[1]);
 }
 
@@ -78,7 +95,7 @@ public:
             const CachedTexture* c = textureCache().current[t]; const gDPTile* p = gSP.textureTile[t]; int m[2];
             if (!ob_tex_modes(c, p, m)) { put(uObTex[t], 0.0f, 0.0f, 0.0f, 0.0f, f); continue; }
             const float iw = 1.0f / c->width, ih = 1.0f / c->height;
-            put(uObTex[t], iw, ih, o.textureFilter == G_TF_POINT ? 1.0f : 0.0f, 0.0f, f);
+            put(uObTex[t], iw, ih, o.textureFilter == G_TF_POINT ? 1.0f : 0.0f, halo(c) ? 1.0f : 0.0f, f);
             const bool cs = p->masks == 0 || p->clamps, ct = p->maskt == 0 || p->clampt;
             put(uObLim[t], cs ? 0.0f : -4096.0f, ct ? 0.0f : -4096.0f, cs ? float(s32(p->lrs) - s32(p->uls)) : 4096.0f, ct ? float(s32(p->lrt) - s32(p->ult)) : 4096.0f, f);
         }
@@ -143,7 +160,12 @@ void ob_opt_fragment(std::string& s, unsigned cycle) {
                 "lowp vec4 obTex(sampler2D t, highp vec2 c, highp vec2 sc, highp vec2 of, highp vec4 k, highp vec4 lim) {\n"
                 "  highp vec2 u = c * sc - of; u = u - 2048.0 * floor(u * (1.0 / 2048.0) + 0.5);\n"
                 "  if (k.z != 0.0) u = floor(u);\n"
-                "  return textureLod(t, (clamp(u, lim.xy, lim.zw) + 0.5) * k.xy, 0.0);\n}\n";
+                "  lowp vec4 r = textureLod(t, (clamp(u, lim.xy, lim.zw) + 0.5) * k.xy, 0.0);\n"
+                "  if (k.w != 0.0 && r.a > 0.0 && r.a < 1.0) {\n"   // 투명한 칸의 색은 빼고 섞는다
+                "    highp vec2 b = floor(u), g = u - b; lowp vec4 c0 = textureLod(t, (clamp(b, lim.xy, lim.zw) + 0.5) * k.xy, 0.0), c1 = textureLod(t, (clamp(b + vec2(1.0, 0.0), lim.xy, lim.zw) + 0.5) * k.xy, 0.0),\n"
+                "      c2 = textureLod(t, (clamp(b + vec2(0.0, 1.0), lim.xy, lim.zw) + 0.5) * k.xy, 0.0), c3 = textureLod(t, (clamp(b + 1.0, lim.xy, lim.zw) + 0.5) * k.xy, 0.0);\n"
+                "    highp vec4 w = vec4((1.0 - g.x) * (1.0 - g.y), g.x * (1.0 - g.y), (1.0 - g.x) * g.y, g.x * g.y) * vec4(c0.a, c1.a, c2.a, c3.a); highp float n = w.x + w.y + w.z + w.w;\n"
+                "    if (n > 0.0) r.rgb = (c0.rgb * w.x + c1.rgb * w.y + c2.rgb * w.z + c3.rgb * w.w) / n;\n  }\n  return r;\n}\n";
         }
     }
     if (!decl.empty()) { size_t i = s.find("void main()"); s.insert(i, decl); }
