@@ -44,7 +44,7 @@ void plat_pump() {
     SDL_Event e; while (SDL_PollEvent(&e)) if (e.type == SDL_QUIT) plat_exit();
     padUpdate(&g_pad); u64 k = padGetButtons(&g_pad); if (padGetButtonsDown(&g_pad) & HidNpadButton_Minus) ob_toggle_wide(); HidAnalogStickState l = padGetStickPos(&g_pad, 0), r = padGetStickPos(&g_pad, 1); uint32_t b = 0;
     static const struct { u64 nx; uint16_t n64; } map[] = {{HidNpadButton_A, 0x8000}, {HidNpadButton_B, 0x4000}, {HidNpadButton_ZL, 0x2000}, {HidNpadButton_ZR, 0x2000}, {HidNpadButton_Plus, 0x1000}, {HidNpadButton_Up, 0x0800}, {HidNpadButton_Down, 0x0400}, {HidNpadButton_Left, 0x0200}, {HidNpadButton_Right, 0x0100}, {HidNpadButton_L, 0x0020}, {HidNpadButton_R, 0x0010}, {HidNpadButton_X, 0x0008}, {HidNpadButton_Y, 0x0002}};
-    static bool zr;   // ZR: 필드에서는 두 배 속도, 다른 화면에서는 ZL과 같은 Z 버튼
+    static bool zr;   // ZR: 필드에서는 네 배 속도, 다른 화면에서는 ZL과 같은 Z 버튼
     if (padGetButtonsDown(&g_pad) & HidNpadButton_ZR) zr = ob_turbo_key(); if (!(k & HidNpadButton_ZR)) zr = false; if (zr) k &= ~(u64)HidNpadButton_ZR;
     for (auto& m : map) if (k & m.nx) b |= m.n64;
     const float th = 16000; if (r.y > th) b |= 8; if (r.y < -th) b |= 4; if (r.x < -th) b |= 2; if (r.x > th) b |= 1;
