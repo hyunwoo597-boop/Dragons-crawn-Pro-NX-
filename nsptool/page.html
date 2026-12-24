@@ -43,10 +43,11 @@ ol{margin:10px 0 0;padding-left:22px}ol li{margin-bottom:8px}
 
 <section>
 <h2>1. 파일 고르기</h2>
-<p class="hint">세 파일을 한꺼번에 골라도 되고, 아래 줄을 눌러 하나씩 골라도 됩니다. 어떤 파일인지는 알아서 구분합니다.</p>
+<p class="hint">일본판 원본 롬을 고르면 한글 패치가 자동으로 적용됩니다. 한꺼번에 골라도 되고 하나씩 골라도 됩니다.</p>
 <button class="main" id="pick">파일 고르기</button>
 <ul id="list"></ul>
 <p class="err" id="pickErr" role="alert" hidden></p>
+<label class="check" id="keepRow" hidden><input type="checkbox" id="keep" checked> 다음부터 키는 고르지 않기 (이 휴대폰에만 저장)</label>
 </section>
 
 <section><details id="opt"><summary>게임 이름·아이콘·타이틀 바꾸기 (선택)</summary>
@@ -61,7 +62,7 @@ ol{margin:10px 0 0;padding-left:22px}ol li{margin-bottom:8px}
 
 <section>
 <h2>2. NSP 만들기</h2>
-<p class="hint" id="state">파일 세 개를 먼저 골라 주세요.</p>
+<p class="hint" id="state">파일을 먼저 골라 주세요.</p>
 <div id="done" hidden style="margin-bottom:10px"><a class="btn main" id="save">휴대폰에 저장</a></div>
 <button class="main" id="make" disabled>NSP 만들기</button>
 <progress id="bar" max="1" value="0" hidden></progress>
@@ -75,7 +76,7 @@ ol{margin:10px 0 0;padding-left:22px}ol li{margin-bottom:8px}
 <li>홈 메뉴에서 게임을 켜면 사용자를 고르고 시작합니다. 세이브는 그 사용자의 세이브 데이터에 저장됩니다.</li>
 <li>NRO판에서 하던 세이브가 SD카드의 switch/ob64kr 폴더에 있으면 처음 켤 때 자동으로 가져옵니다.</li>
 </ol>
-<p class="hint" style="margin:12px 0 0">만든 NSP에는 롬과 게임 코드가 들어 있습니다. 본인 기기에서만 쓰고 배포하지 마세요. 고른 파일과 키는 이 화면 안에서만 쓰이고 어디로도 전송되지 않습니다.</p>
+<p class="hint" style="margin:12px 0 0">이 도구와 만든 NSP에는 게임 코드가 들어 있습니다. 본인 기기에서만 쓰고 배포하지 마세요. 고른 파일과 키는 이 화면 안에서만 쓰이고 어디로도 전송되지 않습니다.</p>
 </section>
 <input type="file" id="file" multiple hidden><input type="file" id="iconFile" accept="image/*" hidden>
 </main>
@@ -86,34 +87,46 @@ ol{margin:10px 0 0;padding-left:22px}ol li{margin-bottom:8px}
 @TITLE@
 </script>
 <script>
+@PATCH@
+</script>
+<script>
 'use strict';
-const DATA = { main: '@MAIN@', npdm: '@NPDM@', icon: '@ICON@', ranges: @RANGES@ };
+const DATA = { main: '@MAIN@', npdm: '@NPDM@', icon: '@ICON@', ranges: @RANGES@, mod: '@MOD@', vcd: '@VCD@' };
 const $ = id => document.getElementById(id), bytes = b => { const s = atob(b), o = new Uint8Array(s.length); for (let i = 0; i < o.length; i++) o[i] = s.charCodeAt(i); return o; };
 let icon = bytes(DATA.icon), busy = false, url = null;
 $('logo').src = $('icon').src = 'data:image/jpeg;base64,' + DATA.icon;
 const items = {
-  rom: { name: '한글판 롬 1.5', help: '.z64 · .n64 · .v64 파일' },
-  mod: { name: 'ob64kr_game.bin', help: '1.5판용으로 새로 받은 파일' },
+  rom: { name: '일본판 원본 롬 (Rev 1)', help: 'Ogre Battle 64 일본판 · .z64 .n64 .v64 파일' },
   keys: { name: 'prod.keys', help: 'Lockpick_RCM으로 내 스위치에서 뽑은 키. 보통 SD카드의 switch 폴더에 있습니다' }
 };
 for (const [k, it] of Object.entries(items)) { // 줄 하나 = 파일 하나
   const li = document.createElement('li'), b = document.createElement('button'), m = document.createElement('span'), t = document.createElement('span'), n = document.createElement('b'), s = document.createElement('small');
   m.className = 'mark'; m.setAttribute('aria-hidden', 'true'); n.textContent = it.name; s.textContent = it.help; t.append(n, s); b.append(m, t); b.onclick = pick; li.append(b); $('list').append(li); it.set = (cls, text) => { if (cls === 'bad') it.data = null; reset(); li.className = cls; m.textContent = cls === 'ok' ? '✓' : cls === 'bad' ? '!' : ''; s.textContent = text || it.help; };
 }
+const STORE = 'ob64kr.keys', canKeep = (() => { try { localStorage.setItem(STORE + '.t', '1'); const ok = localStorage.getItem(STORE + '.t') === '1'; localStorage.removeItem(STORE + '.t'); return ok; } catch (e) { return false; } })();
+function loadKeys() { if (!canKeep) return; const k = NSP.parseKeys(localStorage.getItem(STORE) || ''); if (k.header && k.area) { items.keys.data = k; $('keepRow').hidden = false; items.keys.set('ok', '저장해 둔 키 사용'); } }
+function saveKeys() { if (canKeep && $('keep').checked) localStorage.setItem(STORE, 'header_key=' + NSP.hex(items.keys.data.header) + '\nkey_area_key_application_00=' + NSP.hex(items.keys.data.area)); }
+$('keep').onchange = () => { if (canKeep && !$('keep').checked) localStorage.removeItem(STORE); };
 function pick() { if (busy) return; $('file').value = ''; $('file').click(); }
 $('pick').onclick = pick;
 const mb = n => (n / 1048576).toFixed(1) + 'MB';
-const find = (d, s) => { const a = [...s].map(c => c.charCodeAt(0)); out: for (let i = 0; i < d.length - a.length; i++) { for (let k = 0; k < a.length; k++) if (d[i + k] !== a[k]) continue out; return i; } return -1; };
-const ROM_ID = '9233FC943C9B0914'; // 모듈을 만든 롬(1.5)의 지문
+const gunzip = async d => { if (typeof DecompressionStream === 'undefined') throw Error('이 브라우저에서는 쓸 수 없습니다. 크롬을 최신으로 업데이트해 주세요'); return new Uint8Array(await new Response(new Blob([d]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()); };
+const rest = () => new Promise(r => setTimeout(r, 30)); // 화면이 바뀔 틈
+let vcd = null;
+async function readRom(r) { // 원본이면 한글 패치를 적용하고, 이미 한글판이면 그대로 쓴다. 쓸 수 없으면 까닭을 던진다
+  const id = String.fromCharCode(...r.subarray(0x3B, 0x3F)); if (id === 'NOBE') throw Error('북미판입니다. 일본판 Rev 1 원본이 필요합니다'); if (id !== 'NOBJ') throw Error('오우거배틀 64 롬이 아닙니다 (' + id.replace(/[^ -~]/g, '?') + ')');
+  if (!r[0x3F]) throw Error('일본판이지만 Rev 0입니다. Rev 1 원본이 필요합니다'); if (!vcd) { const b = await gunzip(bytes(DATA.vcd)); vcd = { b, w: PATCH.windows(b) }; }
+  if (!PATCH.wrong(r, vcd.w)) return [r, '한글 패치 1.5가 이미 적용된 롬'];
+  const o = PATCH.apply(vcd.b, vcd.w, r), n = o ? PATCH.wrong(o, vcd.w) : 0; if (o && !n) return [o, '한글 패치 1.5 적용됨'];
+  const c = NSP.checkRom(r, DATA.ranges); if (!c) return [r, '한글판 롬 그대로 사용']; if (c === 1) throw Error('예전 한글판입니다. 일본판 Rev 1 원본이나 한글 1.5판을 골라 주세요');
+  throw Error(o ? '한글 패치가 맞지 않습니다 (5곳 중 ' + n + '곳이 다름). 손대지 않은 일본판 Rev 1 원본인지 확인해 주세요' : '롬 크기가 다릅니다 (' + mb(r.length) + ', 40.0MB여야 함)');
+}
 async function take(f) { // 내용으로 종류를 알아낸다
   const d = new Uint8Array(await f.arrayBuffer());
-  if (d.length > 64 && d[0] === 0x7f && d[1] === 0x45 && d[2] === 0x4c && d[3] === 0x46) {
-    const at = find(d, 'OB64KRM\0'); if (at < 0) return items.mod.set('bad', f.name + ' — 이 게임의 파일이 아닙니다');
-    if (d[18] !== 183) return items.mod.set('bad', f.name + ' — 스위치용 파일이 아닙니다'); if (NSP.hex(d.slice(at + 16, at + 24).reverse()).toUpperCase() !== ROM_ID) return items.mod.set('bad', f.name + ' — 예전 한글판용입니다. 1.5판용 파일을 골라 주세요'); items.mod.data = d; return items.mod.set('ok', f.name + ' · ' + mb(d.length));
-  }
-  if (d.length < 0x400000) { const t = new TextDecoder().decode(d); if (/header_key|key_area_key|master_key/.test(t)) { const k = NSP.parseKeys(t); if (!k.header || !k.area) return items.keys.set('bad', (k.header ? 'key_area_key_application_00' : 'header_key') + ' 키가 들어 있지 않습니다. Lockpick_RCM으로 다시 뽑아 주세요'); items.keys.data = k; return items.keys.set('ok', f.name + ' · 필요한 키 2개 확인'); } }
+  if (d[0] === 0x7f && d[1] === 0x45 && d[2] === 0x4c && d[3] === 0x46) return f.name + ' (이제 도구 안에 들어 있습니다)';
+  if (d.length < 0x400000) { const t = new TextDecoder().decode(d); if (/header_key|key_area_key|master_key/.test(t)) { const k = NSP.parseKeys(t); if (!k.header || !k.area) return items.keys.set('bad', (k.header ? 'key_area_key_application_00' : 'header_key') + ' 키가 들어 있지 않습니다. Lockpick_RCM으로 다시 뽑아 주세요'); items.keys.data = k; $('keepRow').hidden = !canKeep; return items.keys.set('ok', f.name + ' · 필요한 키 2개 확인'); } }
   const r = NSP.normalizeRom(d);
-  if (r) { const id = String.fromCharCode(...r.subarray(0x3B, 0x3F)), bad = NSP.checkRom(r, DATA.ranges); if (bad) return items.rom.set('bad', f.name + ' — ' + (bad === 1 ? '1.5판이 아닌 예전 한글판입니다. 1.5판 롬을 골라 주세요' : id === 'NOBJ' ? '이 한글판과 게임 코드가 다릅니다 (' + bad + '곳). 다른 버전의 롬 같습니다' : '오우거배틀 64 한글판 롬이 아닙니다 (' + id + ')')); items.rom.data = r; return items.rom.set('ok', f.name + ' · ' + mb(r.length)); }
+  if (r) { items.rom.set('', '한글 패치를 적용하는 중…'); items.rom.data = null; await rest(); try { const [o, t] = await readRom(r); items.rom.data = o; return items.rom.set('ok', f.name + ' · ' + t); } catch (x) { return items.rom.set('bad', f.name + ' — ' + x.message); } }
   return f.name;
 }
 $('file').onchange = async e => { show('pickErr'); const unknown = []; for (const f of e.target.files) { try { const u = await take(f); if (u) unknown.push(u); } catch (x) { unknown.push(f.name); } } if (unknown.length) show('pickErr', '쓰지 않는 파일: ' + unknown.join(', ')); refresh(); };
@@ -136,12 +149,13 @@ $('iconFile').onchange = e => { // 가운데를 정사각형으로 잘라 256x25
 $('make').onclick = async () => {
   const i = info(); if (busy || typeof i === 'string') return; busy = true; reset(); refresh(); show('err'); $('bar').hidden = false; $('bar').value = 0; $('state').textContent = '만드는 중입니다. 화면을 켜 두세요.';
   try {
-    let rom = items.rom.data; if ($('credit').checked) { await new Promise(r => setTimeout(r, 30)); rom = TITLE.clean(rom); if (!rom) throw Error('타이틀 그림이 예상과 달라 표기를 지울 수 없습니다. 위의 "번역자 표기 지우기"를 끄고 다시 해 주세요.'); }
-    const o = await NSP.build({ ...i, icon, main: bytes(DATA.main), npdm: bytes(DATA.npdm), files: [['rom.z64', rom], ['ob64kr_game.bin', items.mod.data]], keys: items.keys.data }, p => { $('bar').value = p; });
-    url = URL.createObjectURL(new Blob([o], { type: 'application/octet-stream' })); $('save').href = url; $('save').download = 'OB64KR_v' + i.version.replace(/[^0-9A-Za-z._-]/g, '_') + '_' + i.t + '.nsp'; $('done').hidden = false; $('make').className = 'plain'; $('make').textContent = '다시 만들기'; busy = false; refresh(); $('state').textContent = '완성됐습니다 (' + mb(o.length) + '). 아래 버튼으로 저장하세요.';
+    await rest(); let rom = items.rom.data; const lock = bytes(DATA.mod); NSP.ctr(NSP.expand(NSP.sha256(rom.subarray(0x1060, 0x2E210)).subarray(0, 16)), 0, lock); const mod = await gunzip(lock); // 게임 파일은 롬 내용으로 잠겨 있다
+    if ($('credit').checked) { rom = TITLE.clean(rom); if (!rom) throw Error('타이틀 그림이 예상과 달라 표기를 지울 수 없습니다. 위의 "번역자 표기 지우기"를 끄고 다시 해 주세요.'); }
+    const o = await NSP.build({ ...i, icon, main: bytes(DATA.main), npdm: bytes(DATA.npdm), files: [['rom.z64', rom], ['ob64kr_game.bin', mod]], keys: items.keys.data }, p => { $('bar').value = p; });
+    url = URL.createObjectURL(new Blob([o], { type: 'application/octet-stream' })); $('save').href = url; $('save').download = 'OB64KR_v' + i.version.replace(/[^0-9A-Za-z._-]/g, '_') + '_' + i.t + '.nsp'; $('done').hidden = false; $('make').className = 'plain'; $('make').textContent = '다시 만들기'; saveKeys(); busy = false; refresh(); $('state').textContent = '완성됐습니다 (' + mb(o.length) + '). 아래 버튼으로 저장하세요.';
   } catch (x) { busy = false; refresh(); show('err', '만들지 못했습니다: ' + (/alloc|memory|length/i.test(x.message) ? '메모리가 부족합니다. 다른 앱과 탭을 닫고 다시 해 주세요.' : x.message)); }
   $('bar').hidden = true;
 };
-refresh();
+loadKeys(); refresh();
 </script>
 </body></html>
