@@ -43,7 +43,7 @@ bool ob_pick_rom(const std::string& dir, uint64_t& hash_out) {
                     g_rom = std::move(d); std::filesystem::remove(dir + "/ob64-kr.cache", ec); std::filesystem::remove(dir + "/ob64-kr.cache.txt", ec);   // 예전 판이 만든 사본 정리
                     hash_out = h; return true;
                 }
-                char t[200]; snprintf(t, sizeof t, "크기 %.1fMB, ID %.4s, 버전 %d\n게임 코드 %d곳 중 %d곳이 다릅니다", d.size() / 1048576.0, (const char*)&d[0x3B], d[0x3F], total, bad); why = t;
+                char t[200]; snprintf(t, sizeof t, "크기 %.1fMB, ID %.4s, 버전 %d\n게임 코드 %d곳 중 %d곳이 다릅니다", d.size() / 1048576.0, (const char*)&d[0x3B], d[0x3F], total, bad); why = t; if (bad == 1) why += "\n1.5판이 아닌 예전 한글판입니다";
             }
         }
         printf("[롬] 사용 못 함: %s: %s\n", name.c_str(), why.c_str());

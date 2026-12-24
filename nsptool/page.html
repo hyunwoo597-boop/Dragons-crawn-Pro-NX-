@@ -52,7 +52,7 @@ ol{margin:10px 0 0;padding-left:22px}ol li{margin-bottom:8px}
 <div class="icon"><img id="icon" alt="현재 아이콘"><button class="plain" id="iconBtn">아이콘 그림 고르기</button></div>
 <label>게임 이름<input type="text" id="title" value="오우거배틀 64 한글판" maxlength="80"></label>
 <label>제작자<input type="text" id="author" value="루카" maxlength="60"></label>
-<label>버전<input type="text" id="version" value="1.1.0" maxlength="15"></label>
+<label>버전<input type="text" id="version" value="1.2.0" maxlength="15"></label>
 <label>타이틀 ID (바꾸면 다른 게임으로 설치되고 세이브도 따로 생깁니다)<input type="text" id="tid" value="01000B644B520000" maxlength="16" autocapitalize="characters" spellcheck="false"></label>
 <p class="err" id="optErr" hidden></p>
 </details></section>
@@ -87,8 +87,8 @@ const $ = id => document.getElementById(id), bytes = b => { const s = atob(b), o
 let icon = bytes(DATA.icon), busy = false, url = null;
 $('logo').src = $('icon').src = 'data:image/jpeg;base64,' + DATA.icon;
 const items = {
-  rom: { name: '한글판 롬', help: '.z64 · .n64 · .v64 파일' },
-  mod: { name: 'ob64kr_game.bin', help: 'SD카드의 switch/ob64kr 폴더에 있는 파일' },
+  rom: { name: '한글판 롬 1.5', help: '.z64 · .n64 · .v64 파일' },
+  mod: { name: 'ob64kr_game.bin', help: '1.5판용으로 새로 받은 파일' },
   keys: { name: 'prod.keys', help: 'Lockpick_RCM으로 내 스위치에서 뽑은 키. 보통 SD카드의 switch 폴더에 있습니다' }
 };
 for (const [k, it] of Object.entries(items)) { // 줄 하나 = 파일 하나
@@ -98,16 +98,17 @@ for (const [k, it] of Object.entries(items)) { // 줄 하나 = 파일 하나
 function pick() { if (busy) return; $('file').value = ''; $('file').click(); }
 $('pick').onclick = pick;
 const mb = n => (n / 1048576).toFixed(1) + 'MB';
-const has = (d, s, end) => { const a = [...s].map(c => c.charCodeAt(0)); out: for (let i = 0; i < end - a.length; i++) { for (let k = 0; k < a.length; k++) if (d[i + k] !== a[k]) continue out; return true; } return false; };
+const find = (d, s) => { const a = [...s].map(c => c.charCodeAt(0)); out: for (let i = 0; i < d.length - a.length; i++) { for (let k = 0; k < a.length; k++) if (d[i + k] !== a[k]) continue out; return i; } return -1; };
+const ROM_ID = '9233FC943C9B0914'; // 모듈을 만든 롬(1.5)의 지문
 async function take(f) { // 내용으로 종류를 알아낸다
   const d = new Uint8Array(await f.arrayBuffer());
   if (d.length > 64 && d[0] === 0x7f && d[1] === 0x45 && d[2] === 0x4c && d[3] === 0x46) {
-    if (!has(d, 'OB64KRM', d.length)) return items.mod.set('bad', f.name + ' — 이 게임의 파일이 아닙니다');
-    if (d[18] !== 183) return items.mod.set('bad', f.name + ' — 스위치용 파일이 아닙니다'); items.mod.data = d; return items.mod.set('ok', f.name + ' · ' + mb(d.length));
+    const at = find(d, 'OB64KRM\0'); if (at < 0) return items.mod.set('bad', f.name + ' — 이 게임의 파일이 아닙니다');
+    if (d[18] !== 183) return items.mod.set('bad', f.name + ' — 스위치용 파일이 아닙니다'); if (NSP.hex(d.slice(at + 16, at + 24).reverse()).toUpperCase() !== ROM_ID) return items.mod.set('bad', f.name + ' — 예전 한글판용입니다. 1.5판용 파일을 골라 주세요'); items.mod.data = d; return items.mod.set('ok', f.name + ' · ' + mb(d.length));
   }
   if (d.length < 0x400000) { const t = new TextDecoder().decode(d); if (/header_key|key_area_key|master_key/.test(t)) { const k = NSP.parseKeys(t); if (!k.header || !k.area) return items.keys.set('bad', (k.header ? 'key_area_key_application_00' : 'header_key') + ' 키가 들어 있지 않습니다. Lockpick_RCM으로 다시 뽑아 주세요'); items.keys.data = k; return items.keys.set('ok', f.name + ' · 필요한 키 2개 확인'); } }
   const r = NSP.normalizeRom(d);
-  if (r) { const id = String.fromCharCode(...r.subarray(0x3B, 0x3F)), bad = NSP.checkRom(r, DATA.ranges); if (bad) return items.rom.set('bad', f.name + ' — ' + (id === 'NOBJ' ? '이 한글판과 게임 코드가 다릅니다 (' + bad + '곳). 다른 버전의 롬 같습니다' : '오우거배틀 64 한글판 롬이 아닙니다 (' + id + ')')); items.rom.data = r; return items.rom.set('ok', f.name + ' · ' + mb(r.length)); }
+  if (r) { const id = String.fromCharCode(...r.subarray(0x3B, 0x3F)), bad = NSP.checkRom(r, DATA.ranges); if (bad) return items.rom.set('bad', f.name + ' — ' + (bad === 1 ? '1.5판이 아닌 예전 한글판입니다. 1.5판 롬을 골라 주세요' : id === 'NOBJ' ? '이 한글판과 게임 코드가 다릅니다 (' + bad + '곳). 다른 버전의 롬 같습니다' : '오우거배틀 64 한글판 롬이 아닙니다 (' + id + ')')); items.rom.data = r; return items.rom.set('ok', f.name + ' · ' + mb(r.length)); }
   return f.name;
 }
 $('file').onchange = async e => { show('pickErr'); const unknown = []; for (const f of e.target.files) { try { const u = await take(f); if (u) unknown.push(u); } catch (x) { unknown.push(f.name); } } if (unknown.length) show('pickErr', '쓰지 않는 파일: ' + unknown.join(', ')); refresh(); };

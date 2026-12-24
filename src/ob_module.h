@@ -2,6 +2,7 @@
 #pragma once
 #include <stdint.h>
 #define OB_MODULE_VERSION 1
+#define OB_ROM_ID 0x9233FC943C9B0914ull   // 모듈을 만든 한글판 롬(1.5)의 지문. 엔진과 모듈의 짝을 맞추는 데 쓴다
 struct ObFn { void* func; uint32_t offset; uint32_t size; };
 struct ObBankFn { int32_t ram; void* func; uint32_t size; };
 struct ObBank { const char* name; uint32_t rom; int32_t ram; uint32_t size; int32_t ram_end; const struct ObBankFn* funcs; uint64_t count; };

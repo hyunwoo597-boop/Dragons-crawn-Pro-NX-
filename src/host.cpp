@@ -64,6 +64,7 @@ int main(int argc, char** argv) {
     plat_init(); const std::string dir = plat_dir(), assets = plat_asset_dir(); std::string err;
     g_mod = ob_load_module((assets + "/ob64kr_game.bin").c_str(), err);
     if (!g_mod) { plat_fatal(err + (plat_installed() ? "\nNSP를 다시 만들어 주세요." : "\nob64kr_game.bin 을 switch/ob64kr 폴더에 넣어 주세요.")); plat_exit(); }
+    if (g_mod->rom_hash != OB_ROM_ID) { plat_fatal("ob64kr_game.bin 이 예전 한글판용입니다.\n1.5판용 파일로 바꿔 주세요."); plat_exit(); }
     recomp::register_config_path(dir);
     static std::vector<FuncEntry> mf; for (uint64_t i = 0; i < g_mod->main_count; i++) mf.push_back({(recomp_func_t*)g_mod->main_funcs[i].func, g_mod->main_funcs[i].offset, g_mod->main_funcs[i].size});
     static FuncEntry entry[] = {{(recomp_func_t*)g_mod->entrypoint, 0, 0x3C}};
