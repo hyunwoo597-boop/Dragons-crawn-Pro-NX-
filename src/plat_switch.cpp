@@ -72,7 +72,7 @@ void plat_audio(int16_t* s, size_t n) {
 size_t plat_audio_left() { std::lock_guard l(g_am); if (!g_dev) return 0; uint64_t f = SDL_GetQueuedAudioSize(g_dev) / 4; f = f * g_rate / 48000; uint64_t one = g_rate / 60; return f > one ? f - one : 0; }
 void plat_exit() {
     printf("[OB64] 끝\n");
-    if (g_nsp) { if (g_dev) SDL_PauseAudioDevice(g_dev, 1); svcSleepThread(300000000ull); ob_writer_flush(); nsp_env_close(); appletExit(); envGetExitFuncPtr()(0); }   // 막 쓴 세이브까지 확정한 뒤 홈 메뉴에 정상 종료를 알린다
+    if (g_nsp) { if (g_dev) SDL_PauseAudioDevice(g_dev, 1); svcSleepThread(300000000ull); ob_writer_flush(); nsp_env_close(); for (int i = 0; i < 16; i++) appletExit(); envGetExitFuncPtr()(0); }   // 막 쓴 세이브까지 확정한 뒤 홈 메뉴에 정상 종료를 알린다
     ob_writer_flush(); svcExitProcess(); __builtin_unreachable();
 }
 
