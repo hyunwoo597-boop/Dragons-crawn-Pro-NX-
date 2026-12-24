@@ -215,6 +215,8 @@ void* ob_dlsym(void*, const char* name) {
 
 std::string ob_data_dir() { return DATA_DIR; }
 void ob_seed_config() {
+    // 화면이 비어 보이는 곳이 있으면 폴더에 copy.on 파일을 두어 예전처럼 매번 복사하게 한다
+    int copy = 0; if (FILE* f = fopen((ob_data_dir() + "/copy.on").c_str(), "rb")) { fclose(f); copy = 2; printf("[설정] copy.on: 화면을 매번 메모리로 복사\n"); }
     m64p_handle g, v; nx_ConfigOpenSection("Video-General", &g); nx_ConfigOpenSection("Video-GLideN64", &v);
     set_param(g, "Fullscreen", bool_param(true), false);
     set_param(g, "ScreenWidth", int_param(ob_width()), false);
@@ -223,7 +225,7 @@ void ob_seed_config() {
     set_param(v, "UseNativeResolutionFactor", int_param(ob_env("OB_RES", 3)), false);
     set_param(v, "AspectRatio", int_param(1), false);
     set_param(v, "ThreadedVideo", bool_param(false), false);
-    set_param(v, "EnableCopyColorToRDRAM", int_param(ob_env("OB_COPY", 0)), false);
+    set_param(v, "EnableCopyColorToRDRAM", int_param(ob_env("OB_COPY", copy)), false);
     set_param(v, "EnableCopyAuxiliaryToRDRAM", bool_param(ob_env("OB_AUX", 1)), false);
     set_param(v, "EnableCopyColorFromRDRAM", bool_param(ob_env("OB_FROM", 0)), false);
     set_param(v, "EnableCopyDepthToRDRAM", int_param(0), false);

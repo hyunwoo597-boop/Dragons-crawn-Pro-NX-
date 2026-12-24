@@ -22,7 +22,9 @@ bool g_ready = false; std::set<u64> g_known;
 struct MemBuf : std::streambuf { MemBuf(char* p, size_t n) { setg(p, p, p + n); } };
 void add_bin(graphics::CombinerProgram* p) {
     if (!graphics::Context::ShaderProgramBinary) return;
-    std::vector<char> d; if (!p->getBinaryForm(d) || d.empty()) return;
+    static int first = 0; const std::string mark = path("shaders.off");  // 드라이버 저장 기능이 죽으면 이 파일이 남아, 다음부터 그 기능을 쓰지 않는다
+    if (!first) if (FILE* f = fopen(mark.c_str(), "wb")) fclose(f);
+    std::vector<char> d; const bool ok = p->getBinaryForm(d) && !d.empty(); if (!first++) remove(mark.c_str()); if (!ok) return;
     if (FILE* f = fopen(path("shaders.bin").c_str(), "ab")) { RecHead r{0x4352424f, (u32)d.size(), p->getKey().getMux(), fnv(d.data(), d.size())}; fwrite(&r, sizeof r, 1, f); fwrite(d.data(), 1, d.size(), f); fclose(f); }
 }
 }
@@ -36,6 +38,7 @@ static bool ob_shader_load(graphics::Combiners& out, const opengl::GLInfo& gi, o
     std::vector<u64> keys; std::set<u64> dup; auto want = [&](u64 k) { if (dup.insert(k).second) keys.push_back(k); };
     for (u64 k : ob_shader_keys) want(k);
     if (FILE* f = fopen(path("shaders.key").c_str(), "r")) { char l[64]; unsigned long long k; int n; while (fgets(l, sizeof l, f)) if (sscanf(l, "%llx%n", &k, &n) == 1 && n == 16) want(k); fclose(f); }
+    if (FILE* f = fopen(path("shaders.off").c_str(), "rb")) { fclose(f); graphics::Context::ShaderProgramBinary = false; printf("[셰이더] 드라이버 저장 기능 끔 (shaders.off)\n"); }
     // 저장된 결과물 읽기. 지난번에 읽다가 멈췄다면(표시 파일이 남아 있으면) 버리고 새로 만든다.
     std::map<u64, std::vector<char>> bins; const std::string bp = path("shaders.bin"), mark = path("shaders.loading"); const BinHead want_head{{'O','B','S','H','D','R','1',0}, cache_id()}; bool reuse = false;
     bool bad = false; if (FILE* f = fopen(mark.c_str(), "rb")) { fclose(f); bad = true; printf("[셰이더] 지난번에 읽는 도중 멈춤 - 저장분을 버림\n"); }

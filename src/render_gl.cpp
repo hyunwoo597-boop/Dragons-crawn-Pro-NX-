@@ -2,6 +2,7 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <thread>
 #include "m64p_common.h"
 #include "m64p_plugin.h"
 #include "librecomp/addresses.hpp"
@@ -90,7 +91,11 @@ struct Ctx final : ultramodern::renderer::RendererContext {
         ob_on_dl(task); const OSTask_s& t = task->t;
         const uint32_t w[16] = {t.type, t.flags, phys(t.ucode_boot), t.ucode_boot_size, phys(t.ucode), t.ucode_size, phys(t.ucode_data), t.ucode_data_size, phys(t.dram_stack), t.dram_stack_size, phys(t.output_buff), t.output_buff_size, phys(t.data_ptr), t.data_size, phys(t.yield_data_ptr), t.yield_data_size};
         memcpy(&dmem[0xFC0], w, sizeof w); sp_status_reg = 0x0203;
-        const ObProf a = ob_prof; double ms = 0; ob_fbwatch_begin(); { ObTimer tm(ms); ProcessDList(); } ob_fbwatch_end(ob_fb_addr, ob_fb_size); report(a, ms);
+        const ObProf a = ob_prof; double ms = 0; ob_fbwatch_begin(); { ObTimer tm(ms); ProcessDList(); } ob_fbwatch_end(ob_fb_addr, ob_fb_size);
+#ifndef __SWITCH__
+        if (int d = ob_env("OB_DLMS", 0)) if (int(ob_now() / 40) % 2) { const double want = d - ms; if (want > 0) std::this_thread::sleep_for(std::chrono::duration<double, std::milli>(want)); }  // 느린 그래픽칩 흉내 (40초마다 번갈아)
+#endif
+        report(a, ms);
     }
     void send_dummy_workload(uint32_t) override {}
     void update_screen() override { ob_on_vi(); double ms = 0; ob_fbwatch_begin(); { ObTimer tm(ms); UpdateScreen(); } ob_fbwatch_end(0, 0); vi_n++; vi_sum += ms; if (ms > vi_worst) vi_worst = ms; }
