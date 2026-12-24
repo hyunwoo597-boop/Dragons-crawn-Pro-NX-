@@ -89,5 +89,12 @@ sub('Graphics/OpenGLContext/opengl_ContextImpl.cpp','void ContextImpl::clearDept
 A='Graphics/OpenGLContext/GLSL/glsl_CombinerProgramUniformFactoryAccurate.cpp'
 sub(A,'\t\tuTexCoordBounds.set(tcbounds, _force);','\t\tuTexCoordBounds.set(tcbounds, _force);\n\t\tob_tex_bounds(useTexCoordBounds, tcbounds);')
 sub(A,'namespace {\nusing namespace glsl;','void ob_tex_bounds(bool, const float*);\nnamespace {\nusing namespace glsl;')
-# 새로 만든 화면 버퍼는 검게 비운다 (게임이 그리지 않는 맨 끝 줄에 앞서 쓰던 메모리가 비치지 않게)
-sub('FrameBuffer.cpp','\t\tm_pCurrent = &buffer;\n\t\tRDRAMtoColorBuffer','\t\tm_pCurrent = &buffer;\n\t\tgfxContext.bindFramebuffer(bufferTarget::FRAMEBUFFER, buffer.m_FBO);\n\t\twnd.getDrawer().clearColorBuffer(nullptr);\n\t\tRDRAMtoColorBuffer')
+# 게임 중에 4:3 / 꽉 찬 화면을 바꿀 수 있게
+sub('DisplayWindow.h','\tstatic DisplayWindow & get();','\tvoid obSetAspect(int _aspect);\n\tstatic DisplayWindow & get();')
+sub('DisplayWindow.cpp','void DisplayWindow::_setBufferSize()','void DisplayWindow::obSetAspect(int _aspect)\n{\n\tconfig.frameBufferEmulation.aspect = _aspect;\n\t_setBufferSize();\n\tupdateScale();\n}\n\nvoid DisplayWindow::_setBufferSize()')
+sub('FrameBuffer.h','\tvoid renderBuffer();','\tvoid renderBuffer();\n\tvoid obResize() { if (config.frameBufferEmulation.enableOverscan == 0) m_overscan.init(); }')
+sub('FrameBuffer.h','#include "Textures.h"','#include "Config.h"\n#include "Textures.h"')
+# 화면(기본 버퍼)이 glClearBufferfv로는 안 지워지는 드라이버가 있어 glClear로 지운다
+sub('Graphics/OpenGLContext/opengl_ContextImpl.cpp','\tif (m_glInfo.isGLES2) {\n\t\tm_cachedFunctions->getCachedClearColor()','\tif (true) {\n\t\tm_cachedFunctions->getCachedClearColor()')
+# 꽉 찬 화면에서는 게임이 비워 둔 얇은 테두리까지 채운다
+sub('FrameBuffer.cpp','\tObjectHandle readBuffer;\n\n\tif (pFilteredBuffer->m_pTexture->frameBufferTexture == CachedTexture::fbMultiSample) {\n\t\tpFilteredBuffer->resolveMultisampledTexture(true);','\tif (config.frameBufferEmulation.aspect == Config::aStretch && pNextBuffer == nullptr) {\n\t\tconst s32 w = static_cast<s32>(wnd.getWidth()), h = static_cast<s32>(wnd.getHeight());\n\t\tif (dstCoord[0] - hOffset < w / 20 && hOffset + w - dstCoord[2] < w / 20 && dstCoord[1] - vOffset < h / 20 && vOffset + h - dstCoord[3] < h / 20) {\n\t\t\tdstCoord[0] = hOffset; dstCoord[1] = vOffset; dstCoord[2] = hOffset + w; dstCoord[3] = vOffset + h;\n\t\t}\n\t}\n\n\tObjectHandle readBuffer;\n\n\tif (pFilteredBuffer->m_pTexture->frameBufferTexture == CachedTexture::fbMultiSample) {\n\t\tpFilteredBuffer->resolveMultisampledTexture(true);')

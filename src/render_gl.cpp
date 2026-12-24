@@ -26,6 +26,11 @@ void ob_fbwatch_begin(); void ob_fbwatch_end(uint32_t, uint32_t);
 static void ob_fbwatch_begin() {} static void ob_fbwatch_end(uint32_t, uint32_t) {}
 #endif
 void ob_on_dl(const OSTask*); void ob_on_vi();
+#include "writer.h"
+void ob_set_aspect(int); std::string ob_data_dir();
+static std::atomic<int> g_wide{-1};   // -1 아직 안 읽음, 0 원래 비율, 1 꽉 찬 화면
+static int wide() { int w = g_wide; if (w < 0) { w = 0; if (FILE* f = fopen((ob_data_dir() + "/screen.txt").c_str(), "r")) { w = fgetc(f) == '1'; fclose(f); } g_wide = w; } return w; }
+void ob_toggle_wide() { const int w = !wide(); g_wide = w; ob_write_later(ob_data_dir() + "/screen.txt", w ? "1\n" : "0\n"); printf("[화면] %s\n", w ? "꽉 찬 화면" : "원래 비율 4:3"); }
 namespace {
 uint8_t dmem[0x1000], imem[0x1000], rom_header[0x40];
 unsigned mi_intr_reg, sp_status_reg, dpc_start_reg, dpc_end_reg, dpc_current_reg, dpc_status_reg, dpc_clock_reg, dpc_bufbusy_reg, dpc_pipebusy_reg, dpc_tmem_reg;
@@ -114,7 +119,8 @@ struct Ctx final : ultramodern::renderer::RendererContext {
         report(a, ms);
     }
     void send_dummy_workload(uint32_t) override {}
-    void update_screen() override { ob_on_vi(); double ms = 0; ob_fbwatch_begin(); { ObTimer tm(ms); UpdateScreen(); } ob_fbwatch_end(0, 0); vi_n++; vi_sum += ms; if (ms > vi_worst) vi_worst = ms; }
+    int shown = 0;
+    void update_screen() override { ob_on_vi(); if (const int w = wide(); w != shown) { shown = w; ob_set_aspect(w ? 0 : 1); } double ms = 0; ob_fbwatch_begin(); { ObTimer tm(ms); UpdateScreen(); } ob_fbwatch_end(0, 0); vi_n++; vi_sum += ms; if (ms > vi_worst) vi_worst = ms; }
     void shutdown() override { if (opened) { RomClosed(); opened = false; } }
     uint32_t get_display_framerate() const override { return 60; }
     float get_resolution_scale() const override { return 1.f; }
