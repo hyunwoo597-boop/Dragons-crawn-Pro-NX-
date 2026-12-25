@@ -27,7 +27,17 @@ static std::vector<uint8_t> g_rom;
 const std::vector<uint8_t>& ob_rom_ref() { return g_rom; }
 bool ob_have_rom() { return !g_rom.empty(); }
 bool ob_take_rom(std::vector<uint8_t>& d) { if (g_rom.empty()) return false; d = std::move(g_rom); g_rom.clear(); return true; }
-bool ob_pick_rom(const std::string& dir, uint64_t& hash_out) {
+static int check(const std::vector<uint8_t>& d, bool any, int& total, std::string& diff) {     // any = 일본판 원본도 받는다 (기기에서 변환할 때)
+    int bad = 0; total = 0; std::vector<uint8_t> t;
+    auto one = [&](const RomRange& r) {
+        total++; bool ok = r.end <= d.size();
+        if (ok && any) { t.assign(d.begin() + r.start, d.begin() + r.end); for (uint32_t p : rom_patched) if (p >= r.start && p < r.end) t[p - r.start] = 0; ok = XXH3_64bits(t.data(), t.size()) == r.hash; }
+        else if (ok) ok = XXH3_64bits(d.data() + r.start, r.end - r.start) == r.hash;
+        if (!ok) { bad++; diff += std::string(" ") + r.name; } };
+    if (any) for (auto& r : rom_ranges_any) one(r); else for (auto& r : rom_ranges) one(r);
+    return bad;
+}
+bool ob_pick_rom(const std::string& dir, uint64_t& hash_out, bool any_ver) {
     std::error_code ec; std::string best; int best_bad = 1000; bool any = false;
     for (auto& e : std::filesystem::directory_iterator(dir.back() == ':' ? dir + "/" : dir, ec)) {
         std::string p = e.path().string(), name = e.path().filename().string(), x = e.path().extension().string(); for (auto& c : x) c = tolower(c);
@@ -37,14 +47,13 @@ bool ob_pick_rom(const std::string& dir, uint64_t& hash_out) {
             char id[96]; int order = normalize(d);
             if (order < 0) { snprintf(id, sizeof id, "N64 롬이 아닙니다 (%zu바이트)", d.size()); why = id; }
             else {
-                uint64_t h = XXH3_64bits(d.data(), d.size()); std::string diff; bad = 0; int total = 0;
-                for (auto& r : rom_ranges) { total++; if (r.end > d.size() || XXH3_64bits(d.data() + r.start, r.end - r.start) != r.hash) { bad++; diff += std::string(" ") + r.name; } }
+                uint64_t h = XXH3_64bits(d.data(), d.size()); std::string diff; int total = 0; bad = check(d, any_ver, total, diff);
                 printf("[롬] %s 크기=%zu 순서=%d ID=%.4s 버전=%d CRC=%02X%02X%02X%02X 지문=%016llX 다른 코드=%d/%d%s\n", name.c_str(), d.size(), order, (const char*)&d[0x3B], d[0x3F], d[0x10], d[0x11], d[0x12], d[0x13], (unsigned long long)h, bad, total, diff.c_str());
                 if (!bad) {
                     g_rom = std::move(d); std::filesystem::remove(dir + "/ob64-kr.cache", ec); std::filesystem::remove(dir + "/ob64-kr.cache.txt", ec);   // 예전 판이 만든 사본 정리
                     hash_out = h; return true;
                 }
-                char t[200]; snprintf(t, sizeof t, "크기 %.1fMB, ID %.4s, 버전 %d\n게임 코드 %d곳 중 %d곳이 다릅니다", d.size() / 1048576.0, (const char*)&d[0x3B], d[0x3F], total, bad); why = t; if (bad == 1) why += "\n1.5판이 아닌 예전 한글판입니다";
+                char t[200]; snprintf(t, sizeof t, "크기 %.1fMB, ID %.4s, 버전 %d\n게임 코드 %d곳 중 %d곳이 다릅니다", d.size() / 1048576.0, (const char*)&d[0x3B], d[0x3F], total, bad); why = t; if (bad == 1 && !any_ver) why += "\n1.5판이 아닌 예전 한글판입니다";
             }
         }
         printf("[롬] 사용 못 함: %s: %s\n", name.c_str(), why.c_str());

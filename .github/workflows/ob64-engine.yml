@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash tools/prep_runtime.sh
-      - run: bash tests/build.sh && /tmp/live_test.rsp 5000; /tmp/live_test 40000
+      - run: bash tests/build.sh && /tmp/live_test.rsp 5000 && /tmp/live_test 40000
   build:
     runs-on: ubuntu-latest
     steps:

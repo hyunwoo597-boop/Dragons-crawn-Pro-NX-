@@ -12,6 +12,9 @@ static uint64_t S; static uint32_t rnd() { S = S * 6364136223846793005ull + 1442
 int main(int argc, char** argv) {
     int n = argc > 1 ? atoi(argv[1]) : 2000, bad = 0; uint8_t* ram = (uint8_t*)calloc(64 << 20, 1); uint64_t all = 0; bool each = argc > 2;
     static const int vf[] = {0x00, 0x04, 0x05, 0x06, 0x07, 0x08, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x14, 0x20, 0x23, 0x28, 0x2C, 0x2A, 0x27, 0x13, 0x15, 0x21, 0x22, 0x29, 0x2B, 0x2D};
+    // 명령 하나씩: 어느 명령이 기계마다 다른지 찾는다
+    for (int fn : vf) { uint64_t h = 1469598103934665603ull; for (int q = 0; q < 640; q++) { S = fn * 7919ull + q * 104729ull; for (int i = 0; i < 4; i++) rnd(); std::vector<uint8_t> t; for (uint32_t w : {18u << 26 | 1u << 25 | (uint32_t)(q & 15) << 21 | R(32) << 16 | R(32) << 11 | R(32) << 6 | (uint32_t)fn, 13u}) for (int b = 24; b >= 0; b -= 8) t.push_back(w >> b);
+        std::vector<uint8_t> st(4096); for (int i = 0; i < 512; i++) st[i] = R(4) ? rnd() : R(2) ? 0xFF : 0; for (int i = 512; i < 512 + 48; i++) st[i] = rnd(); for (int i = 560; i < 640; i += 2) st[i] = st[i + 1] = R(2) ? 0xFF : 0; size_t sz = 640; std::string err; live_rsp_test(t.data(), t.size(), ram, st.data(), sz, err); for (int i = 0; i < 640; i++) h = (h ^ st[i]) * 1099511628211ull; } printf("명령 %02X %016llX\n", fn, (unsigned long long)h); }
     for (int k = 0; k < n; k++) {
         S = k * 1000003ull + 99; for (int i = 0; i < 4; i++) rnd(); std::vector<uint32_t> c;
         auto simple = [&]() -> uint32_t { int d = 1 + R(20), s = R(21), t = R(21); switch (R(12)) {

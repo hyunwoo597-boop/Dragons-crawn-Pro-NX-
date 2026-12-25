@@ -58,7 +58,7 @@ static void on_dma(uint32_t rom, uint32_t ram, uint32_t) {
 }
 static RspExitReason run_audio(uint8_t* r, uint32_t u) { ob_n_audio++; if (((RspUcodeFunc*)g_mod->audio_ucode)(r, u) != RspExitReason::Broke) printf("[rsp] 소리 작업 하나 건너뜀\n"); return RspExitReason::Broke; }
 static RspExitReason run_none(uint8_t*, uint32_t) { return RspExitReason::Broke; }
-bool ob_pick_rom(const std::string& dir, uint64_t& hash_out); const std::vector<uint8_t>& ob_rom_ref();
+bool ob_pick_rom(const std::string& dir, uint64_t& hash_out, bool any_ver); const std::vector<uint8_t>& ob_rom_ref();
 void ob_save_commit() { plat_commit(plat_dir()); }
 std::string ob_data_dir(); std::filesystem::path ob_mod_base() { return ob_data_dir(); }
 int main(int argc, char** argv) {
@@ -70,7 +70,7 @@ int main(int argc, char** argv) {
         if (g_mod->rom_hash != OB_ROM_ID) { plat_fatal("ob64kr_game.bin 이 예전 한글판용입니다.\n1.5판용 파일로 바꿔 주세요."); plat_exit(); }
     }
     if (!g_mod || getenv("OB_LIVE")) {      // 변환된 파일이 없으면 롬에서 바로 바꾼다
-        if (!ob_pick_rom(assets, rom_hash)) plat_exit(); picked = true; auto t = std::chrono::steady_clock::now(); const ObModule* old = g_mod;
+        if (!ob_pick_rom(assets, rom_hash, true)) plat_exit(); picked = true; auto t = std::chrono::steady_clock::now(); const ObModule* old = g_mod;
         g_mod = live_build(ob_rom_ref().data(), ob_rom_ref().size(), ob_find_import, nullptr, err);
         if (!g_mod) { plat_fatal("게임 코드를 바꾸지 못했습니다.\n" + err); plat_exit(); }
         printf("[live] 걸린 시간 %.2f초\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t).count());
@@ -94,7 +94,7 @@ int main(int argc, char** argv) {
     recomp::overlays::register_overlays({.code_sections = sec, .num_code_sections = 2, .total_num_sections = 2}, {.table = none, .len = 1});
     for (uint64_t i = 0; i < g_mod->bank_count; i++) { auto& v = g_bank_funcs.emplace_back(); for (uint64_t k = 0; k < g_mod->banks[i].count; k++) v.push_back({g_mod->banks[i].funcs[k].ram, (recomp_func_t*)ob_turbo_hook(g_mod->banks[i].name, g_mod->banks[i].funcs[k].ram, g_mod->banks[i].funcs[k].func), g_mod->banks[i].funcs[k].size}); }
     static std::u8string id = u8"ob64-kr";
-    if (!picked && !ob_pick_rom(assets, rom_hash)) plat_exit();
+    if (!picked && !ob_pick_rom(assets, rom_hash, false)) plat_exit();
     recomp::GameEntry e{}; e.rom_hash = rom_hash; e.internal_name = "OgreBattle64"; e.display_name = "Ogre Battle 64 KR"; e.game_id = id;
     e.entrypoint_address = 0x80070C00; e.entrypoint = (recomp_func_t*)g_mod->entrypoint; e.save_type = recomp::SaveType::Sram; e.is_enabled = true; e.has_compressed_code = false;
     e.on_init_callback = [](uint8_t* r, recomp_context*) { ob_rdram = r; recomp::overlays::set_streamed_dma_hook(on_dma); };
