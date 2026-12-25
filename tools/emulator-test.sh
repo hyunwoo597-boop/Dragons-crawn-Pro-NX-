@@ -36,3 +36,18 @@ tap 405 2205 8; tap 360 368 4; shot d-channels
 adb shell pidof $P >> shots/verify.txt
 adb logcat -d -b crash > shots/crash.txt
 adb logcat -d | grep -E "am_proc|Killing|Process.*died|Force|fourthtube.*(kill|died|Displayed|START)|lowmemory|AndroidRuntime" | tail -60 > shots/life.txt
+C='"context":{"client":{"hl":"ko","gl":"KR","clientName":"MWEB","clientVersion":"2.20261201.01.00","utcOffsetMinutes":540}}'
+B='https://m.youtube.com/youtubei/v1/browse?prettyPrint=false'
+curl -s -H 'Content-Type: application/json' -d "{\"browseId\":\"UCLA_DiR1FfKNvjuUpBHmylQ\",\"params\":\"EgZ2aWRlb3PyBgQKAjoA\",$C}" "$B" > shots/chan.json
+python3 - <<'P' > toks.txt
+import json
+def w(o,p=''):
+    if isinstance(o,dict):
+        for k,v in o.items():
+            if k=='continuationCommand' or k in('nextContinuationData','reloadContinuationData'): print((v.get('token') or v.get('continuation') or ''),p+'/'+k)
+            w(v,p+'/'+k)
+    elif isinstance(o,list):
+        for i,v in enumerate(o): w(v,p+'/'+str(i))
+w(json.load(open('shots/chan.json')))
+P
+cp toks.txt shots/; n=0; while read -r T path; do n=$((n+1)); curl -s -H 'Content-Type: application/json' -d "{\"continuation\":\"$T\",$C}" "$B" > shots/cont$n.json; done < <(tail -3 toks.txt)
