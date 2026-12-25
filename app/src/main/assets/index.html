@@ -46,6 +46,8 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .av{flex:none;width:48px;height:48px;border-radius:50%;object-fit:cover;background:var(--line)}
 .let{display:flex;align-items:center;justify-content:center;font-size:19px;color:var(--dim)}
 .ch{align-items:center}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:16px 10px;padding:4px 16px 16px}.grid .msg{grid-column:1/-1}
+.sh{min-width:0}.st{aspect-ratio:9/16;border-radius:6px;overflow:hidden;background:var(--line);margin-bottom:6px}.st img{width:100%;height:100%;object-fit:cover;display:block}.sh .tt{font-size:14px}
 h1{font-size:18px;line-height:1.35;margin:14px 16px 4px;overflow-wrap:anywhere}
 .meta{color:var(--dim);font-size:13px;margin:0 16px}
 .pill{flex:none;height:42px;padding:0 16px;border-radius:8px;background:var(--acc);color:var(--on);font-weight:700}
@@ -123,7 +125,7 @@ function video(r) {
   const over = (r.thumbnailOverlays || []).map(x => text(get(x, 'thumbnailOverlayTimeStatusRenderer.text'))).find(Boolean);
   return { type: 'video', id: r.videoId, title: text(r.title) || text(r.headline), len: text(r.lengthText) || over || '',
     author: text(by), cid: channelOf(by) || channelOf(r.channelThumbnail),
-    info: [text(r.shortViewCountText) || text(r.metadataText), text(r.publishedTimeText)].filter(Boolean).join(' · ') };
+    info: [text(r.shortViewCountText) || text(r.metadataText), text(r.publishedTimeText) || text(get(r, 'upcomingEventData.upcomingEventText'))].filter(Boolean).join(' · ') };
 }
 function lockup(r) {
   const m = get(r, 'metadata.lockupMetadataViewModel') || {}, type = r.contentType || '';
@@ -135,9 +137,15 @@ function lockup(r) {
   return { type: 'video', id: r.contentId, title: text(m.title), len: text(badge && badge.text), author: two ? rows[0].join(' ') : '',
     cid: channelOf(m.image) || channelOf(m.metadata), info: (rows[two ? 1 : 0] || []).join(' · ') };
 }
+function short(r) {
+  const id = find(r.onTap, 'videoId') || (r.entityId || '').slice(-11), o = r.overlayMetadata || {};
+  const alt = (r.accessibilityText || '').replace(/ - Shorts[^-]*$/, ''), info = get(o, 'secondaryText.content') || text(find(o.secondRow, 'text'));
+  return { type: 'short', id, title: get(o, 'primaryText.content') || (info && alt.endsWith(', ' + info) ? alt.slice(0, -info.length - 2) : alt), info, len: '', author: '', cid: '',
+    pic: get(r, 'thumbnailViewModel.thumbnailViewModel.image.sources.0.url') || '' };
+}
 const readers = {
   videoWithContextRenderer: video, compactVideoRenderer: video, videoRenderer: video, gridVideoRenderer: video, videoCardRenderer: video,
-  playlistVideoRenderer: video, lockupViewModel: lockup,
+  playlistVideoRenderer: video, lockupViewModel: lockup, shortsLockupViewModel: short,
   compactChannelRenderer: channel, channelRenderer: channel, compactPlaylistRenderer: playlist, compactRadioRenderer: playlist
 };
 function channel(r) {
@@ -219,6 +227,10 @@ const listEl = $('#list');
 function el(tag, cls, txt) { const e = document.createElement(tag); if (cls) e.className = cls; if (txt) e.textContent = txt; return e; }
 function img(src, cls) { const i = el('img', cls); i.loading = 'lazy'; i.alt = ''; i.referrerPolicy = 'no-referrer'; if (src) i.src = src; return i; }
 function row(v) {
+  if (v.type === 'short') {
+    const b = el('button', 'sh'), t = el('div', 'st'); t.append(img(v.pic)); b.append(t, el('div', 'tt', v.title)); if (v.info) b.append(el('div', 'sub', v.info));
+    b.onclick = () => open(Object.assign({}, v, { type: 'video' })); return b;
+  }
   const b = el('button', 'row' + (v.type === 'channel' ? ' ch' : '')), tx = el('div', 'tx');
   if (v.type === 'channel') b.append(v.icon ? img(v.icon, 'av') : el('div', 'av let', (v.title || '?').trim().charAt(0)));
   else { const t = el('div', 'th'), id = v.type === 'video' ? v.id : v.first; if (id) t.append(img('https://i.ytimg.com/vi/' + id + '/mqdefault.jpg')); if (v.len) t.append(el('b', '', v.len)); b.append(t); }
@@ -246,7 +258,7 @@ async function render() {
 }
 /* s.data에 결과를 담아 두어 뒤로 가기 때 다시 받지 않는다. */
 async function feed(s, live, key, load, empty) {
-  const box = el('div'), wait = el('div', 'msg', '불러오는 중'); listEl.append(box, wait);
+  const box = el('div', key === 'shorts' ? 'grid' : ''), wait = el('div', 'msg', '불러오는 중'); listEl.append(box, wait);
   s.data = s.data || {};
   let d = s.data[key];
   if (!d) { try { d = await load(''); } catch (e) { wait.remove(); throw e; } s.data[key] = d; }
@@ -264,9 +276,18 @@ listEl.addEventListener('scroll', async () => {
   if (!more || loading || listEl.scrollTop + listEl.clientHeight < listEl.scrollHeight - 900) return;
   loading = true; const t = token; try { await more(); } catch (e) { await new Promise(f => setTimeout(f, 3000)); } if (t === token) loading = false;
 });
-const search = q => async c => parse(await api('search', c ? { continuation: c } : { query: q }));
-const related = id => async c => parse(await api('next', c ? { continuation: c } : { videoId: id }));
+const plain = r => { r.items = r.items.filter(v => v.type !== 'short'); return r; };
+const search = q => async c => plain(parse(await api('search', c ? { continuation: c } : { query: q })));
+const related = id => async c => plain(parse(await api('next', c ? { continuation: c } : { videoId: id })));
 const topics = ['추천', '음악', '게임', '뉴스', '영화', '스포츠', '요리'];
+const chTabs = [['videos', 'EgZ2aWRlb3PyBgQKAjoA', '올린 영상이 없습니다.'], ['shorts', 'EgZzaG9ydHPyBgUKA5oBAA==', '쇼츠가 없습니다.'], ['streams', 'EgdzdHJlYW1z8gYECgJ6AA==', '라이브 영상이 없습니다.']];
+/* 그 탭이 없는 채널이면 유튜브가 홈 탭을 대신 돌려주므로, 주소가 맞는 탭만 쓴다. */
+function chTab(d, name) {
+  const all = get(d, 'contents.singleColumnBrowseResultsRenderer.tabs');
+  if (!all) return d;
+  const t = all.map(x => x.tabRenderer || {}).find(x => (get(x, 'endpoint.commandMetadata.webCommandMetadata.url') || '').endsWith('/' + name));
+  return get(t, 'content.richGridRenderer') ? { contents: t.content } : {};
+}
 const views = {
   async home(s, live) {
     listEl.append(tabs(topics, s.tab, i => { s.tab = i; s.y = 0; render(); }));
@@ -277,21 +298,24 @@ const views = {
   },
   search: (s, live) => feed(s, live, 'q', search(s.q)),
   async channel(s, live) {
-    s.data = s.data || {};
+    s.data = s.data || {}; s.tab = s.tab || 0;
+    const [name, params, empty] = chTabs[s.tab];
     const load = async c => {
-      const d = await api('browse', c ? { continuation: c } : { browseId: s.id, params: 'EgZ2aWRlb3PyBgQKAjoA' });
-      if (!c) { const m = find(d, 'channelMetadataRenderer') || {}; s.title = m.title || s.title; s.icon = pic(get(m, 'avatar.thumbnails')) || s.icon; s.desc = m.description || ''; saveIcon(s.id, s.icon); }
-      const r = parse(d); r.items = r.items.filter(v => v.type === 'video'); r.items.forEach(v => { v.author = v.author || s.title; v.cid = v.cid || s.id; }); return r;
+      const d = await api('browse', c ? { continuation: c } : { browseId: s.id, params });
+      if (!c) { const m = find(d, 'channelMetadataRenderer') || {}; s.title = m.title || s.title; s.icon = pic(get(m, 'avatar.thumbnails')) || s.icon; saveIcon(s.id, s.icon); }
+      const r = parse(c ? d : chTab(d, name)); r.items = r.items.filter(v => v.type === (s.tab === 1 ? 'short' : 'video'));
+      r.items.forEach(v => { v.author = s.tab === 1 ? '' : v.author || s.title; v.cid = v.cid || s.id; }); return r;
     };
-    if (!s.data.v) { const w = el('div', 'msg', '불러오는 중'); listEl.append(w); try { s.data.v = await load(''); } finally { w.remove(); } if (!live()) return; }
-    listEl.append(owner({ cid: s.id, author: s.title, icon: s.icon, subs: '' }, true));
-    return feed(s, live, 'v', load, '올린 영상이 없습니다.');
+    const head = () => listEl.append(owner({ cid: s.id, author: s.title, icon: s.icon, subs: '' }, true), tabs(['동영상', '쇼츠', '라이브'], s.tab, i => { s.tab = i; s.y = 0; render(); }));
+    if (s.title) head(); // 한 탭을 못 불러와도 다른 탭으로 갈 수 있게 먼저 그린다
+    else { const w = el('div', 'msg', '불러오는 중'); listEl.append(w); try { s.data[name] = await load(''); } finally { w.remove(); } if (!live()) return; head(); }
+    return feed(s, live, name, load, empty);
   },
   async watch(s, live) {
     s.data = s.data || {};
     if (!s.info) {
       const w = el('div', 'msg', '불러오는 중'); listEl.append(w);
-      try { const d = await api('next', s.list ? { videoId: s.id, playlistId: s.list } : { videoId: s.id }); s.info = watchInfo(d); s.data.rel = parse(d.contents); s.data.rel.items = s.data.rel.items.filter(v => v.id !== s.id); }
+      try { const d = await api('next', s.list ? { videoId: s.id, playlistId: s.list } : { videoId: s.id }); s.info = watchInfo(d); s.data.rel = plain(parse(d.contents)); s.data.rel.items = s.data.rel.items.filter(v => v.id !== s.id); }
       finally { w.remove(); }
       s.title = s.info.title || s.title; s.info.author = s.info.author || s.author || ''; s.info.cid = s.info.cid || s.cid || '';
       remember(s); if (now && now.id === s.id) { now.title = s.title; bar(); }
@@ -379,7 +403,7 @@ function newVideos(subs) {
 }
 /* 채널 페이지에서 영상을 한 쪽씩 가져온다. */
 async function latest(c, token) {
-  const d = await api('browse', token ? { continuation: token } : { browseId: c.id, params: 'EgZ2aWRlb3PyBgQKAjoA' }), r = parse(d);
+  const d = await api('browse', token ? { continuation: token } : { browseId: c.id, params: 'EgZ2aWRlb3PyBgQKAjoA' }), r = parse(token ? d : chTab(d, 'videos'));
   const unit = { '초': 1 / 60, '분': 1, '시간': 60, '일': 1440, '주': 10080, '개월': 43200, '년': 525600 };
   if (!token) saveIcon(c.id, pic(get(find(d, 'channelMetadataRenderer'), 'avatar.thumbnails')));
   return { next: r.next, items: r.items.filter(v => v.type === 'video').map(v => {

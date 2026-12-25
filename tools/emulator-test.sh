@@ -30,31 +30,9 @@ tap 945 2205 2; shot a0-settings
 tap 400 681 6; shot a-picker
 sleep 5; touch_text takeout-test 12; shot b-imported; cp u.xml shots/
 tap 405 2205 15; shot c-newvideos
-for i in $(seq 30); do adb shell input swipe 540 1900 540 300 80; sleep 0.6; done; sleep 3; shot c2-older
-for i in $(seq 30); do adb shell input swipe 540 1900 540 300 80; sleep 0.6; done; sleep 3; shot c3-older
 tap 405 2205 8; tap 360 368 4; shot d-channels
+tap 500 883 8; shot e-videos; tap 336 553 8; shot f-shorts
+tap 527 553 8; shot g-live; tap 336 553 3; tap 200 1000 12; shot h-playshort
 adb shell pidof $P >> shots/verify.txt
 adb logcat -d -b crash > shots/crash.txt
 adb logcat -d | grep -E "am_proc|Killing|Process.*died|Force|fourthtube.*(kill|died|Displayed|START)|lowmemory|AndroidRuntime" | tail -60 > shots/life.txt
-cat > cap.py <<'P'
-import json,urllib.request as U
-C={"client":{"hl":"ko","gl":"KR","clientName":"MWEB","clientVersion":"2.20261201.01.00","utcOffsetMinutes":540}}
-def post(b):
-    b["context"]=C; r=U.Request("https://m.youtube.com/youtubei/v1/browse?prettyPrint=false",json.dumps(b).encode(),{"Content-Type":"application/json"}); return json.load(U.urlopen(r))
-def tok(o):
-    if isinstance(o,dict):
-        if 'continuationItemRenderer' in o: return o['continuationItemRenderer']['continuationEndpoint']['continuationCommand']['token']
-        o=list(o.values())
-    if isinstance(o,list):
-        for v in o:
-            t=tok(v)
-            if t: return t
-for n,i in(('nasa','UCLA_DiR1FfKNvjuUpBHmylQ'),('jawed','UC4QobU6STFB0P71PMvOGN5A')):
-    for k,p in(('shorts','EgZzaG9ydHPyBgUKA5oBAA=='),('streams','EgdzdHJlYW1z8gYECgJ6AA==')):
-        try:
-            d=post({"browseId":i,"params":p}); json.dump(d,open(f'shots/{n}-{k}.json','w'))
-            t=tok(d['contents'])
-            if t: json.dump(post({"continuation":t}),open(f'shots/{n}-{k}-2.json','w'))
-        except Exception as e: print(n,k,e)
-P
-python3 cap.py > shots/cap.txt 2>&1
