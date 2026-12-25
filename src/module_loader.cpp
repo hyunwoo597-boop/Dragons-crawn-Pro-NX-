@@ -23,6 +23,7 @@ static void* find_import(const char* n) {
     for (size_t i = 0; i < ob_import_count; i++) if (!strcmp(ob_imports[i].name, n)) return ob_imports[i].addr;
     return nullptr;
 }
+void* ob_find_import(const char* n) { return find_import(n); }
 const ObModule* ob_load_module(const char* path, std::string& err) {
     FILE* f = fopen(path, "rb"); if (!f) { err = "게임 모듈 파일이 없습니다"; return nullptr; }
     fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);

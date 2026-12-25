@@ -17,6 +17,7 @@
 #include "ultramodern/ultramodern.hpp"
 #include "ultramodern/renderer_context.hpp"
 #include "module_loader.hpp"
+#include "live.hpp"
 #include "plat.hpp"
 uint32_t ob_n_dl, ob_n_vi, ob_n_audio; uint8_t* ob_rdram;
 static const ObModule* g_mod;
@@ -57,14 +58,33 @@ static void on_dma(uint32_t rom, uint32_t ram, uint32_t) {
 }
 static RspExitReason run_audio(uint8_t* r, uint32_t u) { ob_n_audio++; if (((RspUcodeFunc*)g_mod->audio_ucode)(r, u) != RspExitReason::Broke) printf("[rsp] 소리 작업 하나 건너뜀\n"); return RspExitReason::Broke; }
 static RspExitReason run_none(uint8_t*, uint32_t) { return RspExitReason::Broke; }
-bool ob_pick_rom(const std::string& dir, uint64_t& hash_out);
+bool ob_pick_rom(const std::string& dir, uint64_t& hash_out); const std::vector<uint8_t>& ob_rom_ref();
 void ob_save_commit() { plat_commit(plat_dir()); }
 std::string ob_data_dir(); std::filesystem::path ob_mod_base() { return ob_data_dir(); }
 int main(int argc, char** argv) {
     plat_init(); const std::string dir = plat_dir(), assets = plat_asset_dir(); std::string err;
-    g_mod = ob_load_module((assets + "/ob64kr_game.bin").c_str(), err);
-    if (!g_mod) { plat_fatal(err + (plat_installed() ? "\nNSP를 다시 만들어 주세요." : "\nob64kr_game.bin 을 switch/ob64kr 폴더에 넣어 주세요.")); plat_exit(); }
-    if (g_mod->rom_hash != OB_ROM_ID) { plat_fatal("ob64kr_game.bin 이 예전 한글판용입니다.\n1.5판용 파일로 바꿔 주세요."); plat_exit(); }
+    uint64_t rom_hash = 0; bool picked = false; const std::string mod = assets + "/ob64kr_game.bin";
+    if (std::filesystem::exists(mod)) {
+        g_mod = ob_load_module(mod.c_str(), err);
+        if (!g_mod) { plat_fatal(err + (plat_installed() ? "\nNSP를 다시 만들어 주세요." : "\nob64kr_game.bin 을 다시 넣어 주세요.")); plat_exit(); }
+        if (g_mod->rom_hash != OB_ROM_ID) { plat_fatal("ob64kr_game.bin 이 예전 한글판용입니다.\n1.5판용 파일로 바꿔 주세요."); plat_exit(); }
+    }
+    if (!g_mod || getenv("OB_LIVE")) {      // 변환된 파일이 없으면 롬에서 바로 바꾼다
+        if (!ob_pick_rom(assets, rom_hash)) plat_exit(); picked = true; auto t = std::chrono::steady_clock::now(); const ObModule* old = g_mod;
+        g_mod = live_build(ob_rom_ref().data(), ob_rom_ref().size(), ob_find_import, nullptr, err);
+        if (!g_mod) { plat_fatal("게임 코드를 바꾸지 못했습니다.\n" + err); plat_exit(); }
+        printf("[live] 걸린 시간 %.2f초\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t).count());
+#ifndef __SWITCH__
+        if (old && getenv("OB_RSPCMP")) {   // 시험용: 미리 변환한 것과 결과 견주기
+            static const ObModule *a, *b; a = old; b = g_mod; static ObModule mix; mix = *g_mod; g_mod = &mix; static long n[2], bad[2]; static double tm[2][2];
+            struct C { static RspExitReason go(uint8_t* r, uint32_t u, int k) { static std::vector<uint8_t> R(0x800000), D(4096), R2(0x800000), D2(4096); memcpy(R.data(), r, 0x800000); memcpy(D.data(), dmem, 4096);
+                auto now = [] { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }; double t = now(); auto x = ((RspUcodeFunc*)(k ? a->njpeg_ucode : a->audio_ucode))(r, u); tm[k][0] += now() - t; memcpy(R2.data(), r, 0x800000); memcpy(D2.data(), dmem, 4096); memcpy(r, R.data(), 0x800000); memcpy(dmem, D.data(), 4096);
+                t = now(); auto y = ((RspUcodeFunc*)(k ? b->njpeg_ucode : b->audio_ucode))(r, u); tm[k][1] += now() - t; n[k]++; if (x != y || memcmp(r, R2.data(), 0x800000) || memcmp(dmem, D2.data(), 4096)) { if (bad[k]++ < 5) printf("[rsp견줌] 다름 %d #%ld\n", k, n[k]); }
+                if (n[k] % 300 == 1) printf("[rsp견줌] %s %ld개 다름 %ld 시간 %.3f / %.3fms\n", k ? "그림" : "소리", n[k], bad[k], tm[k][0] / n[k] * 1000, tm[k][1] / n[k] * 1000); return y; } };
+            mix.audio_ucode = (void*)+[](uint8_t* r, uint32_t u) { return C::go(r, u, 0); }; mix.njpeg_ucode = (void*)+[](uint8_t* r, uint32_t u) { return C::go(r, u, 1); };
+        }
+#endif
+    }
     recomp::register_config_path(dir);
     static std::vector<FuncEntry> mf; for (uint64_t i = 0; i < g_mod->main_count; i++) mf.push_back({(recomp_func_t*)g_mod->main_funcs[i].func, g_mod->main_funcs[i].offset, g_mod->main_funcs[i].size});
     static FuncEntry entry[] = {{(recomp_func_t*)g_mod->entrypoint, 0, 0x3C}};
@@ -74,7 +94,7 @@ int main(int argc, char** argv) {
     recomp::overlays::register_overlays({.code_sections = sec, .num_code_sections = 2, .total_num_sections = 2}, {.table = none, .len = 1});
     for (uint64_t i = 0; i < g_mod->bank_count; i++) { auto& v = g_bank_funcs.emplace_back(); for (uint64_t k = 0; k < g_mod->banks[i].count; k++) v.push_back({g_mod->banks[i].funcs[k].ram, (recomp_func_t*)ob_turbo_hook(g_mod->banks[i].name, g_mod->banks[i].funcs[k].ram, g_mod->banks[i].funcs[k].func), g_mod->banks[i].funcs[k].size}); }
     static std::u8string id = u8"ob64-kr";
-    uint64_t rom_hash = 0; if (!ob_pick_rom(assets, rom_hash)) plat_exit();
+    if (!picked && !ob_pick_rom(assets, rom_hash)) plat_exit();
     recomp::GameEntry e{}; e.rom_hash = rom_hash; e.internal_name = "OgreBattle64"; e.display_name = "Ogre Battle 64 KR"; e.game_id = id;
     e.entrypoint_address = 0x80070C00; e.entrypoint = (recomp_func_t*)g_mod->entrypoint; e.save_type = recomp::SaveType::Sram; e.is_enabled = true; e.has_compressed_code = false;
     e.on_init_callback = [](uint8_t* r, recomp_context*) { ob_rdram = r; recomp::overlays::set_streamed_dma_hook(on_dma); };

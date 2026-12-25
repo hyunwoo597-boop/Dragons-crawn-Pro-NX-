@@ -5,6 +5,15 @@ on:
 permissions:
   contents: write
 jobs:
+  converter-test:      # 변환기를 x86-64와 ARM64에서 무작위 코드로 시험한다 (게임 데이터 없음)
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tools/prep_runtime.sh
+      - run: bash tests/build.sh && /tmp/live_test.rsp 5000; /tmp/live_test 40000
   build:
     runs-on: ubuntu-latest
     steps:

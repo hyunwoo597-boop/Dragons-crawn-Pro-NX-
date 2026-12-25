@@ -7,20 +7,23 @@
 #include <switch.h>
 
 // ponytail: one region, bump-allocated and never freed: mods are compiled once, when the game starts.
-#define JIT_SIZE (16 * 1024 * 1024)
+#define JIT_SIZE (24 * 1024 * 1024)
 #define JIT_ALIGN 16
 
 static Jit jit;
 static bool jit_ready = false;
 static size_t jit_used = 0;
 static Mutex jit_mutex;
+static Result jit_result;
 
 // A libnx Jit maps the same pages twice: writable (sljit writes there) and executable (the code runs there).
 void* dk64nx_jit_alloc(size_t size) {
     mutexLock(&jit_mutex);
     void* block = NULL;
-    if (!jit_ready && R_SUCCEEDED(jitCreate(&jit, JIT_SIZE))) {
-        jit_ready = true;
+    if (!jit_ready) {
+        jit_result = jitCreate(&jit, JIT_SIZE);
+        if (R_SUCCEEDED(jit_result)) jit_result = jitTransitionToWritable(&jit);
+        jit_ready = R_SUCCEEDED(jit_result);
     }
     size = (size + JIT_ALIGN - 1) & ~(size_t)(JIT_ALIGN - 1);
     if (jit_ready && jit_used + size <= JIT_SIZE) {
@@ -29,6 +32,12 @@ void* dk64nx_jit_alloc(size_t size) {
     }
     mutexUnlock(&jit_mutex);
     return block;
+}
+
+// 게임 코드 변환이 끝난 뒤 한 번: 캐시를 정리하고 실행할 수 있게 바꾼다. 0이면 성공.
+unsigned ob_jit_finish(size_t* used) {
+    if (used) *used = jit_used;
+    return jit_ready ? jitTransitionToExecutable(&jit) : jit_result ? jit_result : 1;
 }
 
 // The homebrew loader reuses this process after the game: the region's pages must not stay locked by its code memory.

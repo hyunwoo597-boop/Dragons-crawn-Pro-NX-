@@ -1,0 +1,32 @@
+// 롬의 게임 코드를 기기 안에서 바로 기계어로 바꾸는 변환기. 엔진에는 게임 코드가 들어 있지 않고,
+// 주소표(live_table.cpp)와 사용자의 롬만으로 ObModule과 같은 모양을 만들어 준다.
+#pragma once
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include "ob_module.h"
+struct LiveFn { uint32_t ram, size; };              // size 0 = 엔진이 대신하는 시스템 함수, 홀수 = 안에서만 쓰는 조각
+struct LiveJt { uint32_t jr, table; int count; };   // 점프표
+struct LiveBank { const char* name; uint32_t rom, ram, size, ram_end; const LiveFn* fn; int nfn; const LiveJt* jt; int njt; };
+struct LiveSys { uint32_t ram; const char* name; };
+extern const LiveBank live_banks[]; extern const size_t live_bank_count;
+extern const LiveSys live_sys[]; extern const size_t live_sys_count;
+
+typedef void* (*LiveImport)(const char* name);
+struct LiveOptions {
+    LiveImport import;          // 엔진 기능 이름 → 주소
+    bool direct_main = true;    // 본체 함수는 찾지 않고 바로 부른다
+    bool check_sp = false;      // 시험용: 부른 함수가 스택 위치를 되돌려 놓았는지 확인
+    bool hooks = true;
+    bool strict = false;        // 시험용: 주소를 매번 새로 계산
+};
+// 한 묶음을 바꾼다. rom은 스위치가 읽는 순서(리틀 엔디언 32비트)로 뒤집지 않은 원본 바이트.
+// main_fn: 본체 함수 주소표(정렬됨)에서 찾는 함수, 없으면 nullptr
+struct LiveCode { void** fn = nullptr; void* code = nullptr; size_t size = 0; std::string error; };
+typedef void* (*LiveFind)(uint32_t ram);
+bool live_compile_bank(const LiveBank& b, const uint8_t* rom, const LiveOptions& o, LiveFind find_main, LiveCode& out);
+// 시험용: 임의의 코드 조각 하나를 바꾼다
+void* live_compile_words(const uint32_t* words_be, int n, uint32_t ram, const LiveOptions& o, std::string& err);
+extern "C" void live_rare(uint8_t* rdram, void* ctx, uint32_t w);
+const ObModule* live_build(const uint8_t* rom, size_t rom_size, LiveImport import, void (*progress)(int done, int total), std::string& err);
+bool live_build_rsp(const uint8_t* rom, void*& audio, void*& jpeg, std::string& err);

@@ -8,6 +8,8 @@
 #define SLJIT_PROT_EXECUTABLE_ALLOCATOR 1
 
 #include <stddef.h>
+/* 캐시 정리는 전부 만든 뒤 ob_jit_finish에서 한꺼번에 한다 (실행 쪽 주소는 그때까지 접근할 수 없을 수 있음). */
+#define SLJIT_CACHE_FLUSH(from, to)
 #ifdef __cplusplus
 extern "C" {
 #endif

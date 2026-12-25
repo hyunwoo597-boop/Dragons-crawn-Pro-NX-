@@ -24,6 +24,7 @@ static int normalize(std::vector<uint8_t>& d) {
     return -1;
 }
 static std::vector<uint8_t> g_rom;
+const std::vector<uint8_t>& ob_rom_ref() { return g_rom; }
 bool ob_have_rom() { return !g_rom.empty(); }
 bool ob_take_rom(std::vector<uint8_t>& d) { if (g_rom.empty()) return false; d = std::move(g_rom); g_rom.clear(); return true; }
 bool ob_pick_rom(const std::string& dir, uint64_t& hash_out) {
