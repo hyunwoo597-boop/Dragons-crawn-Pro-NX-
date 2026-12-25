@@ -30,7 +30,9 @@ tap 945 2205 2; shot a0-settings
 tap 400 681 6; shot a-picker
 sleep 5; echo "before $(adb shell pidof $P)" >> shots/touch.txt; adb shell am kill $P; sleep 3; echo "after kill [$(adb shell pidof $P)]" >> shots/touch.txt; touch_text takeout-test 12; shot b-imported; cp u.xml shots/
 tap 405 2205 15; shot c-newvideos
-tap 360 368 4; shot d-channels
+for i in $(seq 30); do adb shell input swipe 540 1900 540 300 80; sleep 0.6; done; sleep 3; shot c2-older
+for i in $(seq 30); do adb shell input swipe 540 1900 540 300 80; sleep 0.6; done; sleep 3; shot c3-older
+tap 405 2205 8; tap 360 368 4; shot d-channels
 adb shell pidof $P >> shots/verify.txt
 adb logcat -d -b crash > shots/crash.txt
 adb logcat -d | grep -E "am_proc|Killing|Process.*died|Force|fourthtube.*(kill|died|Displayed|START)|lowmemory|AndroidRuntime" | tail -60 > shots/life.txt

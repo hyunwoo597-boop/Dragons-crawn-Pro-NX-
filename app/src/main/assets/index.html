@@ -261,7 +261,7 @@ async function feed(s, live, key, load, empty) {
 }
 listEl.addEventListener('scroll', async () => {
   if (!more || loading || listEl.scrollTop + listEl.clientHeight < listEl.scrollHeight - 900) return;
-  loading = true; const t = token; try { await more(); } catch (e) { more = null; } if (t === token) loading = false;
+  loading = true; const t = token; try { await more(); } catch (e) { await new Promise(f => setTimeout(f, 3000)); } if (t === token) loading = false;
 });
 const search = q => async c => parse(await api('search', c ? { continuation: c } : { query: q }));
 const related = id => async c => parse(await api('next', c ? { continuation: c } : { videoId: id }));
@@ -316,7 +316,7 @@ const views = {
     listEl.append(tabs(['새 영상', '채널 ' + subs.length], s.tab || 0, i => { s.tab = i; s.y = 0; render(); }));
     if (!subs.length) { listEl.append(message('구독한 채널이 없습니다. 채널에서 구독을 누르거나, 유튜브 구독 목록을 가져오세요.', '구독 목록 가져오기', () => NB.pickSubs())); return; }
     if (s.tab) { subs.forEach(c => listEl.append(row({ type: 'channel', id: c.id, title: c.title, icon: c.icon }))); return; }
-    return feed(s, live, 'new', () => newVideos(subs));
+    return feed(s, live, 'new' + subs.map(c => c.id).join(), c => c ? fresh.page() : newVideos(subs));
   },
   async history() {
     const h = store.get('history', []);
@@ -332,38 +332,59 @@ const views = {
       el('div', 'desc', '제작자 : 서울탁주 기간제 사원\n2월에 짤릴예정'));
   }
 };
-/* 구독 채널의 새 영상. 채널이 많아도 검색 등이 밀리지 않게 6개씩 받고, 결과는 10분간 다시 쓴다. */
+/* 구독 채널의 영상을 날짜순으로 섞어 40개씩 내보낸다. 채널마다 받아 둔 것이 떨어지면 다음 쪽을 이어 받으므로
+   끝까지 내리면 옛 영상까지 나온다. 채널이 많아도 검색 등이 밀리지 않게 6개씩 받고, 첫 목록은 10분간 다시 쓴다. */
 let fresh = null;
 function newVideos(subs) {
   const key = subs.map(c => c.id).join();
-  if (fresh && fresh.key === key && Date.now() - fresh.at < 600000) return fresh.job;
-  const f = fresh = { key, at: Date.now() }, all = []; let i = 0, done = 0, good = 0, rssFail = 0;
-  const one = async c => {
-    if (rssFail < 5) try { const a = rss(await request('https://www.youtube.com/feeds/videos.xml?channel_id=' + encodeURIComponent(c.id))); rssFail = 0; return a; } catch (e) { rssFail++; }
-    return latest(c);
-  };
-  const worker = async () => {
-    while (i < subs.length) {
-      const c = subs[i++];
-      try { all.push(...await one(c)); good++; } catch (e) {}
-      done++; const w = $('#list > .msg'); if (w && fresh === f && cur().v === 'subs' && !cur().tab) w.textContent = '새 영상 확인 중 ' + done + ' / ' + subs.length;
-    }
-  };
-  f.job = Promise.all(Array.from({ length: 6 }, worker)).then(() => {
-    if (!good) { if (fresh === f) fresh = null; throw new Error('새 영상 목록 응답 없음'); }
-    return { items: all.sort((a, b) => b.t - a.t).slice(0, 200), next: '' };
+  if (fresh && fresh.key === key && Date.now() - fresh.at < 600000) return fresh.first;
+  const f = fresh = { key, at: Date.now() }, src = subs.map(c => ({ c, q: [], seen: new Set(), next: '', last: Date.now(), started: false, end: false }));
+  let rssFail = 0;
+  const add = (x, items) => items.forEach(v => {
+    if (x.seen.has(v.id)) return;
+    x.seen.add(v.id); x.last = v.t = Math.min(v.t || x.last, x.last); x.q.push(v);
   });
-  return f.job;
+  async function fill(x) {
+    if (!x.started && rssFail < 5) {
+      try { const a = rss(await request('https://www.youtube.com/feeds/videos.xml?channel_id=' + encodeURIComponent(x.c.id))); rssFail = 0; if (a.length) { x.started = true; add(x, a); return; } }
+      catch (e) { rssFail++; }
+    }
+    for (let n = 0; n < 4 && !x.q.length && !x.end; n++) { // RSS로 이미 본 영상뿐인 쪽은 건너뛴다
+      const d = await latest(x.c, x.next); x.started = true; add(x, d.items); x.next = d.next; if (!d.next) x.end = true;
+    }
+  }
+  async function fillAll(list, tell) {
+    let i = 0, done = 0, good = 0;
+    await Promise.all(Array.from({ length: 6 }, async () => {
+      while (i < list.length) { const x = list[i++]; try { await fill(x); good++; } catch (e) { x.wait = true; } done++; if (tell) tell(done); }
+    }));
+    return good;
+  }
+  f.page = async () => {
+    const items = []; src.forEach(x => { x.wait = false; });
+    while (items.length < 40) {
+      const dry = src.filter(x => !x.q.length && !x.end && !x.wait); if (dry.length) await fillAll(dry);
+      const x = src.reduce((a, b) => b.q.length && (!a || b.q[0].t > a.q[0].t) ? b : a, null);
+      if (!x) break;
+      items.push(x.q.shift());
+    }
+    return { items, next: src.some(x => x.q.length || !x.end) ? 'more' : '' };
+  };
+  f.first = fillAll(src, n => { const w = $('#list > .msg'); if (w && fresh === f && cur().v === 'subs' && !cur().tab) w.textContent = '새 영상 확인 중 ' + n + ' / ' + src.length; }).then(good => {
+    if (!good) { if (fresh === f) fresh = null; throw new Error('새 영상 목록 응답 없음'); }
+    return f.page();
+  });
+  return f.first;
 }
-/* RSS가 막히면 채널 페이지에서 최근 영상을 가져온다. */
-async function latest(c) {
-  const d = await api('browse', { browseId: c.id, params: 'EgZ2aWRlb3PyBgQKAjoA' });
+/* 채널 페이지에서 영상을 한 쪽씩 가져온다. */
+async function latest(c, token) {
+  const d = await api('browse', token ? { continuation: token } : { browseId: c.id, params: 'EgZ2aWRlb3PyBgQKAjoA' }), r = parse(d);
   const unit = { '초': 1 / 60, '분': 1, '시간': 60, '일': 1440, '주': 10080, '개월': 43200, '년': 525600 };
-  saveIcon(c.id, pic(get(find(d, 'channelMetadataRenderer'), 'avatar.thumbnails')));
-  return parse(d).items.filter(v => v.type === 'video').slice(0, 10).map(v => {
+  if (!token) saveIcon(c.id, pic(get(find(d, 'channelMetadataRenderer'), 'avatar.thumbnails')));
+  return { next: r.next, items: r.items.filter(v => v.type === 'video').map(v => {
     const m = /(\d+)\s*(초|분|시간|일|주|개월|년)\s*전/.exec(v.info);
     return Object.assign(v, { author: v.author || c.title, cid: c.id, t: m ? Date.now() - m[1] * unit[m[2]] * 60000 : 0 });
-  });
+  }) };
 }
 function rss(x) {
   const d = new DOMParser().parseFromString(x, 'text/xml');
@@ -467,7 +488,7 @@ const App = window.App = {
   pause() { if (ytReady && now) yt.pauseVideo(); }
 };
 $('#form').onsubmit = e => { e.preventDefault(); const q = $('#q').value.trim(); if (!q) return; $('#q').blur(); const l = parseLink(q); if (l) open(l); else go({ v: 'search', q }); };
-$('#nav').onclick = e => { const b = e.target.closest('button'); if (b) go({ v: b.dataset.v, tab: 0 }, true); };
+$('#nav').onclick = e => { const b = e.target.closest('button'); if (b && b.dataset.v === 'subs' && cur().v === 'subs') fresh = null; if (b) go({ v: b.dataset.v, tab: 0 }, true); };
 $('#closeBtn').onclick = closeVideo;
 $('#shareBtn').onclick = () => NB.share(link());
 $('#now').onclick = () => { if (now.id && !(cur().v === 'watch' && cur().id === now.id)) open2(now); };
