@@ -1,8 +1,9 @@
 #!/bin/bash
-# 에뮬레이터에서 실제 유튜브로 검색·재생·전체화면·PIP를 눌러 보고 화면을 남긴다.
+# 에뮬레이터에서 실행·구독 가져오기·배포 APK 설치를 확인하고 화면을 남긴다.
 P=com.luka.fourthtube; mkdir -p shots
 shot() { adb exec-out screencap -p > shots/$1.png; }
 send() { adb shell "am start -n $P/.MainActivity -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT '$1'"; }
+tap() { adb shell input tap $1 $2; sleep ${3:-4}; }
 adb install test.apk || exit 1
 adb logcat -c
 adb shell am start -W -n $P/.MainActivity; sleep 12; shot 1-home
