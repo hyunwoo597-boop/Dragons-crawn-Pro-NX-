@@ -1,5 +1,7 @@
 // 소리·그림 처리기(RSP) 프로그램을 롬에서 읽어 기계어로 바꾼다. 벡터 명령은 정해진 함수를 부른다.
+#include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -67,7 +69,11 @@ struct Asm {
     // 자주 쓰는 정수 레지스터는 부르기에도 남는 기계 레지스터에 둔다
     void pick() {
         int cnt[32] = {}; for (int i = 0; i < n; i++) { uint32_t x = w(i); int op = x >> 26; if (op == 18 && (x >> 25 & 1)) continue; cnt[x >> 21 & 31]++; if (op != 50 && op != 58) cnt[x >> 16 & 31]++; if (!op) cnt[x >> 11 & 31]++; }
-        cnt[0] = 0; const int most = SLJIT_NUMBER_OF_SAVED_REGISTERS - 2; for (int k = 0; k < most; k++) { int b = 0; for (int i = 1; i < 32; i++) if (cnt[i] > cnt[b]) b = i; if (!b) break; cnt[b] = 0; H[b] = SLJIT_S(2 + k); nsv++; } }
+        cnt[0] = 0; int most = SLJIT_NUMBER_OF_SAVED_REGISTERS - 2;
+#ifdef LIVE_TEST
+        if (getenv("RSP_REGS")) most = std::min(most, atoi(getenv("RSP_REGS")));
+#endif
+        for (int k = 0; k < most; k++) { int b = 0; for (int i = 1; i < 32; i++) if (cnt[i] > cnt[b]) b = i; if (!b) break; cnt[b] = 0; H[b] = SLJIT_S(2 + k); nsv++; } }
     int reg(int r, int t) { if (r && H[r]) return H[r]; get(t, r); return t; }
     int out(int r) { return H[r] ? H[r] : R0; }
     void ptr(int d, size_t o) { sljit_emit_op2(c, SLJIT_ADD, d, 0, S, 0, SLJIT_IMM, (sljit_sw)o); }
@@ -158,5 +164,10 @@ bool live_build_rsp(const uint8_t* rom, void*& audio, void*& jpeg, std::string& 
     audio = (void*)run_audio; jpeg = (void*)run_jpeg; return true;
 }
 #ifdef LIVE_TEST
-int live_rsp_test(const uint8_t* text, int size, uint8_t* rdram, uint8_t* state_out, size_t& state_size, std::string& err) { Code f = build(text, size, 0x1080, err); if (!f) return -1; static uint8_t init[sizeof(State)]; memcpy(init, state_out, sizeof init < state_size ? sizeof init : state_size); memcpy((void*)&g_state, init, sizeof g_state); memset(g_state.r, 0, sizeof g_state.r); int r = (int)f(&g_state, rdram); memcpy(state_out, (void*)&g_state, sizeof g_state); state_size = sizeof g_state; return r; }
+#ifdef TEST_DUAL
+void test_jit_finish();
+#else
+static void test_jit_finish() {}
+#endif
+int live_rsp_test(const uint8_t* text, int size, uint8_t* rdram, uint8_t* state_out, size_t& state_size, std::string& err) { Code f = build(text, size, 0x1080, err); if (!f) return -1; test_jit_finish(); static uint8_t init[sizeof(State)]; memcpy(init, state_out, sizeof init < state_size ? sizeof init : state_size); memcpy((void*)&g_state, init, sizeof g_state); memset(g_state.r, 0, sizeof g_state.r); g_state.r[1] = 0xFC0; int r = (int)f(&g_state, rdram); memcpy(state_out, (void*)&g_state, sizeof g_state); state_size = sizeof g_state; return r; }
 #endif

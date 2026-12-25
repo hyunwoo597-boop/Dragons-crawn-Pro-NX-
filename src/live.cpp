@@ -26,7 +26,7 @@ constexpr M FP = (((M)1 << 32) - 1) << F0;
 constexpr M LOCAL = B(HI) | B(LO) | B(CC);      // 함수 밖으로 나가지 않는 값
 constexpr M OUT = (GP | FP) & ~B(1);            // 부르거나 돌아갈 때 살아 있는 값 (at 제외)
 
-#if defined(__aarch64__) || defined(_M_ARM64)
+#if defined(__aarch64__) || defined(_M_ARM64) || defined(LIVE_ARM)
 constexpr bool ARM = true;
 constexpr int NHP = 3;
 const int kInt[] = {SLJIT_R5, SLJIT_R6, SLJIT_R7, SLJIT_R8, SLJIT_R9, SLJIT_R(10), SLJIT_R(11), SLJIT_R(12), SLJIT_R(13), SLJIT_R(14), SLJIT_R(15)};

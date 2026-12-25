@@ -10,6 +10,11 @@
 #include <vector>
 #include "../src/live.hpp"
 #include "recomp.h"
+#ifdef TEST_DUAL
+void test_jit_finish();
+#else
+static void test_jit_finish() {}
+#endif
 static uint64_t S; static uint32_t rnd() { S = S * 6364136223846793005ull + 1442695040888963407ull; return S >> 33; } static uint32_t R(uint32_t n) { return rnd() % n; }
 static const uint32_t BASE = 0x80200000; static uint8_t *A, *Bm; static std::vector<recomp_context>* trace; static uint32_t pend; static uint64_t mseed; static int ncall;
 static void mock(uint32_t id, recomp_context* c) {
@@ -103,7 +108,7 @@ static int bad, total, skipped; static sigjmp_buf jb; static volatile int inrun;
 static bool sameF(const fpr& a, const fpr& b) { if (a.u64 == b.u64) return true; if (std::isnan(a.d) && std::isnan(b.d)) return true; if (a.u32h == b.u32h && std::isnan(a.fl) && std::isnan(b.fl)) return true; if (a.u32l == b.u32l && std::isnan(a.fh) && std::isnan(b.fh)) return true; return std::isnan(a.fl) && std::isnan(b.fl) && std::isnan(a.fh) && std::isnan(b.fh); }
 static uint64_t H; static bool quiet;
 static bool test(int k, G& g) { const uint32_t ram = 0x80100000; const int bad0 = bad; S = k * 77771ull + 5; for (int i = 0; i < 3; i++) rnd(); do {
-        std::string err; LiveOptions o; o.import = imp; o.hooks = false; o.direct_main = false; void* f = live_compile_words(g.c.data(), g.c.size(), ram, o, err); if (!f) { if (!quiet) printf("#%d 변환 실패 %s\n", k, err.c_str()); bad++; break; }
+        std::string err; LiveOptions o; o.import = imp; o.hooks = false; o.direct_main = false; void* f = live_compile_words(g.c.data(), g.c.size(), ram, o, err); test_jit_finish(); if (!f) { if (!quiet) printf("#%d 변환 실패 %s\n", k, err.c_str()); bad++; break; }
         for (int s = 0; s < 4; s++) {
             total++; recomp_context a{}; gpr* q = &a.r0; for (int i = 1; i < 32; i++) q[i] = (gpr)(int32_t)(R(3) ? rnd() * 2 + R(2) : R(20) - 5); for (int p : ptrs) q[p] = (gpr)(int32_t)(BASE + 0x800 + R(256) * 8); fpr* z = &a.f0; for (int i = 0; i < 32; i++) z[i].d = i & 1 ? 0 : R(2) ? (R(2000) - 1000.0) / 16 : 0; for (int i = 0; i < 32; i += 2) if (R(2)) z[i].fl = (int)(R(2000) - 1000) / 8.f; a.mips3_float_mode = 1;
             uint32_t* w = (uint32_t*)(A + (BASE & 0x3FFFFFF)); for (int i = 0; i < 2048; i++) w[i] = R(3) ? (R(2) ? 0x41000000 + R(0x2000000) : rnd() * 2 + 1) : R(300); memset(A + 0x3800000 + (BASE & 0x7FFFFF), 0x11, 1024); memset(A, 0x22, 4096);

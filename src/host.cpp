@@ -64,7 +64,7 @@ std::string ob_data_dir(); std::filesystem::path ob_mod_base() { return ob_data_
 int main(int argc, char** argv) {
     plat_init(); const std::string dir = plat_dir(), assets = plat_asset_dir(); std::string err;
     uint64_t rom_hash = 0; bool picked = false; const std::string mod = assets + "/ob64kr_game.bin";
-    if (std::filesystem::exists(mod)) {
+    std::error_code ec; if (std::filesystem::exists(mod, ec)) {
         g_mod = ob_load_module(mod.c_str(), err);
         if (!g_mod) { plat_fatal(err + (plat_installed() ? "\nNSP를 다시 만들어 주세요." : "\nob64kr_game.bin 을 다시 넣어 주세요.")); plat_exit(); }
         if (g_mod->rom_hash != OB_ROM_ID) { plat_fatal("ob64kr_game.bin 이 예전 한글판용입니다.\n1.5판용 파일로 바꿔 주세요."); plat_exit(); }
@@ -77,10 +77,10 @@ int main(int argc, char** argv) {
 #ifndef __SWITCH__
         if (old && getenv("OB_RSPCMP")) {   // 시험용: 미리 변환한 것과 결과 견주기
             static const ObModule *a, *b; a = old; b = g_mod; static ObModule mix; mix = *g_mod; g_mod = &mix; static long n[2], bad[2]; static double tm[2][2];
-            struct C { static RspExitReason go(uint8_t* r, uint32_t u, int k) { static std::vector<uint8_t> R(0x800000), D(4096), R2(0x800000), D2(4096); memcpy(R.data(), r, 0x800000); memcpy(D.data(), dmem, 4096);
-                auto now = [] { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }; double t = now(); auto x = ((RspUcodeFunc*)(k ? a->njpeg_ucode : a->audio_ucode))(r, u); tm[k][0] += now() - t; memcpy(R2.data(), r, 0x800000); memcpy(D2.data(), dmem, 4096); memcpy(r, R.data(), 0x800000); memcpy(dmem, D.data(), 4096);
-                t = now(); auto y = ((RspUcodeFunc*)(k ? b->njpeg_ucode : b->audio_ucode))(r, u); tm[k][1] += now() - t; n[k]++; if (x != y || memcmp(r, R2.data(), 0x800000) || memcmp(dmem, D2.data(), 4096)) { if (bad[k]++ < 5) printf("[rsp견줌] 다름 %d #%ld\n", k, n[k]); }
-                if (n[k] % 300 == 1) printf("[rsp견줌] %s %ld개 다름 %ld 시간 %.3f / %.3fms\n", k ? "그림" : "소리", n[k], bad[k], tm[k][0] / n[k] * 1000, tm[k][1] / n[k] * 1000); return y; } };
+            struct C { static RspExitReason go(uint8_t* r, uint32_t u, int k) { static uint8_t *X = (uint8_t*)calloc(64 << 20, 1), *Y = (uint8_t*)calloc(64 << 20, 1); static uint8_t D[4096], E[4096]; memcpy(X, r, 0x800000); asm volatile("" ::: "memory"); for (int i = 0; i < 0x800000; i += 4) *(volatile uint32_t*)(Y + i) = *(volatile uint32_t*)(X + i); memcpy(D, dmem, 4096);    // 다른 스레드가 끼어들지 않게 사본에서 돌린다
+                auto now = [] { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }; double t = now(); auto x = ((RspUcodeFunc*)(k ? a->njpeg_ucode : a->audio_ucode))(X, u); tm[k][0] += now() - t; memcpy(E, dmem, 4096); memcpy(dmem, D, 4096);
+                t = now(); auto y = ((RspUcodeFunc*)(k ? b->njpeg_ucode : b->audio_ucode))(Y, u); tm[k][1] += now() - t; n[k]++; if ((x != y || memcmp(X, Y, 0x800000) || memcmp(dmem, E, 4096)) && bad[k]++ < 5) { int c = 0, f = -1, l = 0, dc = 0, df = -1, dl = 0; for (int i = 0; i < 0x800000; i++) if (X[i] != Y[i]) { if (f < 0) f = i; c++; l = i; } for (int i = 0; i < 4096; i++) if (dmem[i] != E[i]) { if (df < 0) df = i; dc++; dl = i; } printf("[rsp견줌] 다름 %d #%ld 끝 %d/%d 램 %d곳 %X~%X, dmem %d곳 %X~%X\n", k, n[k], (int)x, (int)y, c, f, l, dc, df, dl); if (k) { FILE* o = fopen("/tmp/lv/jpg.bin", "wb"); fwrite(D, 1, 4096, o); fwrite(r, 1, 0x800000, o); fclose(o); } }
+                if (n[k] % 300 == 1 || k) printf("[rsp견줌] %s %ld개 다름 %ld 시간 %.3f / %.3fms\n", k ? "그림" : "소리", n[k], bad[k], tm[k][0] / n[k] * 1000, tm[k][1] / n[k] * 1000); memcpy(dmem, D, 4096); return ((RspUcodeFunc*)(k ? b->njpeg_ucode : b->audio_ucode))(r, u); } };
             mix.audio_ucode = (void*)+[](uint8_t* r, uint32_t u) { return C::go(r, u, 0); }; mix.njpeg_ucode = (void*)+[](uint8_t* r, uint32_t u) { return C::go(r, u, 1); };
         }
 #endif
