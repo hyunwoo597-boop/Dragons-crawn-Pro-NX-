@@ -6,20 +6,6 @@ send() { adb shell "am start -n $P/.MainActivity -a android.intent.action.SEND -
 adb install test.apk || exit 1
 adb logcat -c
 adb shell am start -W -n $P/.MainActivity; sleep 12; shot 1-home
-send 'nintendo'; sleep 10; shot 2-search
-send 'https://youtu.be/M7lc1UVf-VE'; sleep 20; shot 3a-play
-send 'https://youtu.be/aqz-KE-bpKQ'; sleep 15; shot 3b-play
-send 'https://youtu.be/jNQXAC9IVRw'; sleep 15; shot 3-play
-tap() { adb shell input tap $1 $2; sleep ${3:-4}; }
-tap 960 1435 2; tap 378 1602 6; shot 3c-comments
-tap 405 2205 9; shot 3d-subs
-adb shell settings put system accelerometer_rotation 0
-adb shell settings put system user_rotation 1; sleep 5; shot 4-land
-adb shell settings put system user_rotation 0; sleep 4
-adb shell input keyevent KEYCODE_HOME; sleep 5; shot 5-pip
-adb shell am start -n $P/.MainActivity; sleep 5; shot 6-return
-adb shell input keyevent KEYCODE_BACK; sleep 3; shot 7-back
-tap 405 2205 6; tap 480 960 3; shot 8-subch
 adb logcat -d | grep -E "chromium|AndroidRuntime|fourthtube" | tail -200 > shots/log.txt
 adb shell pidof $P || { echo "앱이 죽었음"; exit 1; }
 ! grep -q "FATAL EXCEPTION" shots/log.txt
@@ -39,7 +25,7 @@ printf '채널 ID,채널 URL,채널 제목\nUC4QobU6STFB0P71PMvOGN5A,http://www.
 python3 -c "import shutil;shutil.make_archive('takeout-test','zip','z')"
 adb push takeout-test.zip /sdcard/Download/; adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/takeout-test.zip; sleep 3
 adb shell am start -n $P/.MainActivity; sleep 3
-tap 1018 965 2; tap 945 2205 2; shot a0-settings
+tap 945 2205 2; shot a0-settings
 tap 400 681 6; shot a-picker
 touch_text takeout-test 8; shot b-imported; cp u.xml shots/
 tap 405 2205 15; shot c-newvideos

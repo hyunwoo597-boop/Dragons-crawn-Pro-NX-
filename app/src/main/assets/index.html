@@ -395,8 +395,9 @@ function remember(s) {
 }
 function open(v) {
   if (v.type === 'channel') return go({ v: 'channel', id: v.id, title: v.title || '', icon: v.icon || '' });
+  if (v.type === 'list' && !v.first && /^RD[\w-]{11}$/.test(v.id)) v = Object.assign({}, v, { first: v.id.slice(2) }); // 믹스는 ID 안에 첫 영상이 들어 있음
   const s = { v: 'watch', id: v.type === 'list' ? v.first : v.id, list: v.type === 'list' ? v.id : '', title: v.title || '', author: v.author || '', cid: v.cid || '', len: v.len || '' };
-  if (!s.title) s.title = '재생목록';
+  if (!s.title) s.title = s.list ? '재생목록' : '영상';
   play(s); if (s.id) go(s); else render();
 }
 
