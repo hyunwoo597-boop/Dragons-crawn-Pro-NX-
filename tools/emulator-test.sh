@@ -39,7 +39,8 @@ printf '채널 ID,채널 URL,채널 제목\nUC4QobU6STFB0P71PMvOGN5A,http://www.
 python3 -c "import shutil;shutil.make_archive('takeout-test','zip','z')"
 adb push takeout-test.zip /sdcard/Download/; adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/takeout-test.zip; sleep 3
 adb shell am start -n $P/.MainActivity; sleep 3
-touch_text 설정; touch_text '구독 목록 가져오기' 6; shot a-picker
-touch_text takeout-test 6; shot b-imported
-touch_text 구독 14; shot c-newvideos
-touch_text '채널 3' 4; shot d-channels
+tap 1018 965 2; tap 945 2205 2; shot a0-settings
+tap 400 681 6; shot a-picker
+touch_text takeout-test 8; shot b-imported; cp u.xml shots/
+tap 405 2205 15; shot c-newvideos
+tap 500 368 4; shot d-channels
