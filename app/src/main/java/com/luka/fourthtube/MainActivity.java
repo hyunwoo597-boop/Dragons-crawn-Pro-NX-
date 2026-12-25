@@ -107,7 +107,7 @@ public class MainActivity extends Activity {
     }
 
     // ---- 전체화면 ----
-    private void setImmersive(boolean on) {
+    private void hideBars(boolean on) {
         getWindow().getDecorView().setSystemUiVisibility(on
                 ? View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                 | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
@@ -120,7 +120,7 @@ public class MainActivity extends Activity {
         root.removeView(fullView);
         fullView = null;
         web.setVisibility(View.VISIBLE);
-        setImmersive(false);
+        hideBars(false);
         setRequestedOrientation(-1);
         if (fullCallback != null) { fullCallback.onCustomViewHidden(); fullCallback = null; }
     }
@@ -204,7 +204,7 @@ public class MainActivity extends Activity {
             fullCallback = cb;
             root.addView(v, match());
             web.setVisibility(View.INVISIBLE);
-            setImmersive(true);
+            hideBars(true);
             setRequestedOrientation(6 /* SCREEN_ORIENTATION_SENSOR_LANDSCAPE */);
         }
 
@@ -241,7 +241,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void immersive(boolean on) {
-            runOnUiThread(() -> { if (fullView == null) setImmersive(on); });
+            runOnUiThread(() -> { if (fullView == null) hideBars(on); });
         }
 
         @JavascriptInterface
