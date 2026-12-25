@@ -32,6 +32,8 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -53,6 +55,7 @@ public class MainActivity extends Activity {
     private volatile boolean playing;
     private boolean pageReady;
     private String pendingLink;
+    private final List<String> whenReady = new ArrayList<>();
 
     @Override
     protected void onCreate(Bundle state) {
@@ -92,6 +95,11 @@ public class MainActivity extends Activity {
         runOnUiThread(() -> { if (web != null) web.evaluateJavascript(code, null); });
     }
 
+    /** 파일을 고르는 동안 앱이 다시 시작됐을 수 있으므로, 화면이 준비된 뒤에 실행한다. */
+    private void jsWhenReady(String code) {
+        runOnUiThread(() -> { if (pageReady) js(code); else whenReady.add(code); });
+    }
+
     private void openPending() {
         if (!pageReady || pendingLink == null) return;
         js("App.openLink(" + JSONObject.quote(pendingLink) + ")");
@@ -122,7 +130,7 @@ public class MainActivity extends Activity {
         super.onActivityResult(req, result, data);
         if (req != PICK_SUBS || result != RESULT_OK || data == null || data.getData() == null) return;
         Uri u = data.getData();
-        js("App.importing()");
+        jsWhenReady("App.importing()");
         pool.execute(() -> {
             StringBuilder found = new StringBuilder();
             boolean ok = true;
@@ -139,7 +147,7 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 ok = found.length() > 0;
             }
-            js("App.importSubs(" + ok + "," + JSONObject.quote(found.toString()) + ")");
+            jsWhenReady("App.importSubs(" + ok + "," + JSONObject.quote(found.toString()) + ")");
         });
     }
 
@@ -236,7 +244,12 @@ public class MainActivity extends Activity {
 
         @Override
         public void onPageFinished(WebView v, String url) {
-            if (HOME.equals(url)) { pageReady = true; openPending(); }
+            if (HOME.equals(url)) { 
+                pageReady = true;
+                for (String c : whenReady) js(c);
+                whenReady.clear();
+                openPending();
+            }
         }
     }
 
