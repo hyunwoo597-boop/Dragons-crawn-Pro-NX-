@@ -578,7 +578,7 @@ bool Gen::analyze() {
     for (int i = 0; i < n; i++) {
         const In& x = in[i];
         if (x.k == BR || x.k == J) { int t = T(x.target); if (t >= 0) lead[t] = 1; }
-        if (x.k == JR && x.rs != 31) for (int q = 0; q < b.njt; q++) if (b.jt[q].jr == ram + i * 4) for (int e = 0; e < b.jt[q].count; e++) { int t = T(word(b.jt[q].table + e * 4)); if (t < 0) return fail("점프표가 함수 밖을 가리킴"); lead[t] = 2; }
+        if (x.k == JR && x.rs != 31) for (int q = 0; q < b.njt; q++) if (b.jt[q].jr == ram + i * 4) for (int e = 0; e < b.jt[q].count; e++) { int t = T(word(b.jt[q].table + e * 4)); if (t >= 0) lead[t] = 2; }
     }
     // 묶음 나누기
     bl.clear(); bat.assign(n + 2, -1);
@@ -605,7 +605,7 @@ bool Gen::analyze() {
             if (x.k == J) { if (x.target == ram + i * 4) { i++; if (i < n && lead[i]) { fall = push(i); break; } continue; }    // 제자리 무한 반복 = 스레드 쉬기
                 int t = T(x.target); if (t >= 0) taken = push(t); else { call = true; ex = true; } i = std::min(i + 2, n); break; }
             if (x.k == BR || x.k == JR) {
-                ex = true; if (x.rs != 31) { bool tab = false; for (int q = 0; q < b.njt; q++) if (b.jt[q].jr == ram + i * 4) { tab = true; for (int e = 0; e < b.jt[q].count; e++) { int t = push(T(word(b.jt[q].table + e * 4))); bl[t].table = true; } } if (tab) ex = false; else call = true; }
+                ex = true; if (x.rs != 31) { bool tab = false; for (int q = 0; q < b.njt; q++) if (b.jt[q].jr == ram + i * 4) { tab = true; for (int e = 0; e < b.jt[q].count; e++) { int z = T(word(b.jt[q].table + e * 4)); if (z < 0) continue; int t = push(z); bl[t].table = true; } } if (tab) ex = false; else call = true; }
                 i = std::min(i + 2, n); break; }
             i++; if (i < n && lead[i]) { fall = push(i); break; }
         }
@@ -716,7 +716,8 @@ bool Gen::function(int fi, sljit_label*& lab) {
                 if (hasd && !one(i + 1)) return false; idx = i;
                 if (!jt) { call_reg(x.rs, true, 0); leave(); done = true; break; }
                 // 점프표: 읽은 주소가 실제 목적지다. 표의 범위 안인지 보고 그 자리로 뛴다
-                uint32_t lo = ~0u, hi = 0; for (int e = 0; e < jt->count; e++) { uint32_t t = word(jt->table + e * 4); lo = std::min(lo, t); hi = std::max(hi, t); }
+                uint32_t lo = ~0u, hi = 0; for (int e = 0; e < jt->count; e++) { uint32_t t = word(jt->table + e * 4); if (T(t) < 0) continue; lo = std::min(lo, t); hi = std::max(hi, t); }
+                if (lo > hi) return fail("점프표가 비어 있음");
                 { Op p = src(x.rs); op2(SLJIT_SUB32, T0, p.a, p.w, SLJIT_IMM, (sljit_sw)(int32_t)lo); }
                 { M l = 0; for (auto& z : bl) if (z.table) l |= z.live; flush(l); }
                 errs.push_back({sljit_emit_cmp(c, SLJIT_GREATER | SLJIT_32, T0, 0, SLJIT_IMM, (sljit_sw)(hi - lo)), ram + i * 4, jt->table, (int)tabs.size()});
@@ -756,7 +757,7 @@ bool Gen::function(int fi, sljit_label*& lab) {
     for (auto& s : slow) { sljit_set_label(s.j, sljit_emit_label(c)); op1(SLJIT_MOV, SLJIT_MEM1(CX), SPILL, T0, 0); op2(SLJIT_ADD32, T1, s.h, 0, SLJIT_IMM, s.off); slow_jumps.push_back(sljit_emit_jump(c, SLJIT_FAST_CALL)); op2(SLJIT_SUB, s.h, T1, 0, SLJIT_IMM, s.off); op1(SLJIT_MOV, T0, 0, SLJIT_MEM1(CX), SPILL); sljit_set_label(sljit_emit_jump(c, SLJIT_JUMP), s.back); }
     for (auto& e : errs) { tabs[e.t].base = sljit_emit_label(c); sljit_set_label(e.j, tabs[e.t].base); op1(SLJIT_MOV, T0, 0, SLJIT_IMM, (sljit_sw)b.name); op1(SLJIT_MOV, T1, 0, SLJIT_IMM, (sljit_sw)e.jr); op1(SLJIT_MOV, SLJIT_R2, 0, SLJIT_IMM, (sljit_sw)e.tab); icall(i_swerr, SLJIT_ARGS3V(P, 32, 32)); sljit_emit_return_void(c); }
     for (auto& p : todo) { if (!bl[p.second].label) return fail("갈 곳이 없는 분기"); sljit_set_label(p.first, bl[p.second].label); }
-    for (auto& z : jts) { Tab& tb = tabs[z.tab]; for (int e = 0; e < z.jt->count; e++) { uint32_t t = word(z.jt->table + e * 4); tb.l[(t - z.lo) / 4] = bl[bat[(t - ram) / 4]].label; } }
+    for (auto& z : jts) { Tab& tb = tabs[z.tab]; for (int e = 0; e < z.jt->count; e++) { uint32_t t = word(z.jt->table + e * 4); if (T(t) >= 0) tb.l[(t - z.lo) / 4] = bl[bat[(t - ram) / 4]].label; } }
     jts.clear();
     if (sljit_get_compiler_error(c)) return fail("변환기 오류");
     return true;
