@@ -1,0 +1,19 @@
+#!/bin/bash
+# 에뮬레이터에서 실제 유튜브로 검색·재생·전체화면·PIP를 눌러 보고 화면을 남긴다.
+P=com.luka.fourthtube; mkdir -p shots
+shot() { adb exec-out screencap -p > shots/$1.png; }
+send() { adb shell "am start -n $P/.MainActivity -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT '$1'"; }
+adb install test.apk || exit 1
+adb logcat -c
+adb shell am start -W -n $P/.MainActivity; sleep 12; shot 1-home
+send 'nintendo'; sleep 10; shot 2-search
+send 'https://youtu.be/jNQXAC9IVRw'; sleep 20; shot 3-play
+adb shell settings put system accelerometer_rotation 0
+adb shell settings put system user_rotation 1; sleep 5; shot 4-land
+adb shell settings put system user_rotation 0; sleep 4
+adb shell input keyevent KEYCODE_HOME; sleep 5; shot 5-pip
+adb shell am start -n $P/.MainActivity; sleep 5; shot 6-return
+adb shell input keyevent KEYCODE_BACK; sleep 3; shot 7-back
+adb logcat -d | grep -E "chromium|AndroidRuntime|fourthtube" | tail -200 > shots/log.txt
+adb shell pidof $P || { echo "앱이 죽었음"; exit 1; }
+! grep -q "FATAL EXCEPTION" shots/log.txt

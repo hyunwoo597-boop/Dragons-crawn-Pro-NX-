@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<!-- FourthTube Android. GPL-3.0. 유튜브 응답 해석 부분은 FourthTube(3DS)의 youtube_parser를 옮긴 것. -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>FourthTube</title>
+<style>
+:root{--bg:#14181d;--panel:#1d232a;--line:#2d353e;--ink:#eef2f5;--dim:#9aa7b3;--acc:#4cc3d0;--on:#07272b}
+:root.light{--bg:#f3f6f7;--panel:#fff;--line:#d8e0e4;--ink:#172026;--dim:#586772;--acc:#12717d;--on:#fff}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 sans-serif;overflow:hidden}
+body{display:flex;flex-direction:column}
+button,input{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;text-align:left}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;display:block}
+[hidden]{display:none!important}
+#top{flex:none;background:#000}
+#screen{position:relative;width:100%;aspect-ratio:16/9;max-height:45vh;margin:auto;background:#000}
+#screen iframe,#player{position:absolute;inset:0;width:100%;height:100%;border:0}
+#fail{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px;text-align:center;background:#000;color:#eef2f5}
+#bar{display:flex;align-items:center;background:var(--panel);border-bottom:1px solid var(--line)}
+#bar button{height:48px;min-width:48px;display:flex;align-items:center;justify-content:center;color:var(--dim)}
+#now{flex:1;min-width:0;justify-content:flex-start!important;padding-left:16px;color:var(--ink)!important}
+#now span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#head{flex:none;padding:10px 16px}
+#head form{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:10px}
+#q{flex:1;min-width:0;height:46px;padding:0 14px;background:none;border:0;outline-offset:0}
+#head form button{width:50px;display:flex;align-items:center;justify-content:center;color:var(--acc)}
+#list{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+.tabs{display:flex;gap:8px;overflow-x:auto;padding:4px 16px 10px;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tabs button{flex:none;height:40px;padding:0 15px;border:1px solid var(--line);border-radius:8px;color:var(--dim)}
+.tabs button.on{background:var(--acc);border-color:var(--acc);color:var(--on);font-weight:700}
+.row{display:flex;width:100%;gap:12px;padding:9px 16px}
+.row:active{background:var(--panel)}
+.th{position:relative;flex:none;width:148px;aspect-ratio:16/9;border-radius:6px;overflow:hidden;background:var(--line)}
+.th img{width:100%;height:100%;object-fit:cover;display:block}
+.th b{position:absolute;right:4px;bottom:4px;padding:0 5px;border-radius:3px;background:rgba(0,0,0,.8);color:#fff;font-size:12px;font-weight:500}
+.tx{flex:1;min-width:0}
+.tt{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-weight:500;line-height:1.35;overflow-wrap:anywhere}
+.sub{color:var(--dim);font-size:13px;margin-top:3px;overflow-wrap:anywhere}
+.av{flex:none;width:48px;height:48px;border-radius:50%;object-fit:cover;background:var(--line)}
+.ch{align-items:center}
+h1{font-size:18px;line-height:1.35;margin:14px 16px 4px;overflow-wrap:anywhere}
+.meta{color:var(--dim);font-size:13px;margin:0 16px}
+.pill{flex:none;height:42px;padding:0 16px;border-radius:8px;background:var(--acc);color:var(--on);font-weight:700}
+.pill.off{background:none;border:1px solid var(--line);color:var(--ink);font-weight:500}
+.desc,.cm p{white-space:pre-wrap;overflow-wrap:anywhere}
+.desc{margin:10px 16px;color:var(--dim);font-size:14px}
+.cm{display:flex;gap:12px;padding:10px 16px}
+.cm .av{width:34px;height:34px}.cm p{margin:2px 0}
+.msg{padding:36px 24px;text-align:center;color:var(--dim)}
+.msg button{margin-top:14px;text-align:center}
+.set{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:56px;padding:8px 16px;border-bottom:1px solid var(--line)}
+.set i{font-style:normal;color:var(--acc);font-weight:700}
+#nav{flex:none;display:flex;background:var(--panel);border-top:1px solid var(--line)}
+#nav button{flex:1;height:58px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:12px;color:var(--dim)}
+#nav button.on{color:var(--acc)}
+/* 가로로 돌리거나 PIP일 때는 영상만 */
+.video #top{flex:1;display:flex}.video #screen{height:100%;max-height:none;aspect-ratio:auto}
+.video #bar,.video #head,.video #list,.video #nav{display:none}
+</style>
+</head>
+<body>
+<div id="top" hidden>
+  <div id="screen"><div id="player"></div><div id="fail" hidden></div></div>
+</div>
+<div id="bar" hidden>
+  <button id="now" aria-label="영상 정보 보기"><span></span></button>
+  <button id="shareBtn" aria-label="공유"><svg viewBox="0 0 24 24"><path d="M12 15V4M8 7l4-4 4 4M5 12v8h14v-8"/></svg></button>
+  <button id="closeBtn" aria-label="영상 닫기"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+</div>
+<div id="head"><form id="form"><input id="q" type="search" enterkeyhint="search" placeholder="검색어 또는 유튜브 링크" autocomplete="off" aria-label="검색"><button aria-label="검색"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M16 16l5 5"/></svg></button></form></div>
+<div id="list"></div>
+<div id="nav">
+  <button data-v="home"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9H4z"/></svg>홈</button>
+  <button data-v="subs"><svg viewBox="0 0 24 24"><path d="M4 9h16v11H4zM6 5h12M10 12l5 2.5-5 2.5z"/></svg>구독</button>
+  <button data-v="history"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg>기록</button>
+  <button data-v="settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/></svg>설정</button>
+</div>
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+/* ---------- 저장소 ---------- */
+const store = {
+  get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+};
+let opt = Object.assign({ autoplay: true, light: false }, store.get('opt', {}));
+document.documentElement.classList.toggle('light', opt.light);
+
+/* ---------- 통신 ---------- */
+const waiting = {}; let seq = 0;
+function request(url, body) {
+  return new Promise((res, rej) => {
+    const id = 'r' + (++seq); waiting[id] = { res, rej };
+    NB.request(id, url, body ? JSON.stringify(body) : '');
+  });
+}
+async function api(name, body) {
+  body.context = { client: { hl: 'ko', gl: 'KR', clientName: 'MWEB', clientVersion: '2.20261201.01.00', utcOffsetMinutes: 540 } };
+  return JSON.parse(await request('https://m.youtube.com/youtubei/v1/' + name + '?prettyPrint=false', body));
+}
+
+/* ---------- 응답 해석 ---------- */
+const text = o => !o ? '' : typeof o === 'string' ? o : o.simpleText || o.content || (o.runs || []).map(r => r.text).join('');
+const get = (o, path) => path.split('.').reduce((a, k) => a == null ? undefined : a[k], o);
+const pic = a => { a = a || []; const u = (a.find(t => t.width >= 88) || a[a.length - 1] || {}).url || ''; return u.startsWith('//') ? 'https:' + u : u; };
+function find(o, key) { // 깊이 우선으로 첫 key 값
+  if (!o || typeof o !== 'object') return undefined;
+  if (!Array.isArray(o) && key in o) return o[key];
+  for (const k in o) { const r = find(o[k], key); if (r !== undefined) return r; }
+}
+const channelOf = o => { const id = find(o, 'browseId'); return id && id.startsWith('UC') ? id : ''; };
+function video(r) {
+  const by = r.shortBylineText || r.longBylineText || r.bylineText;
+  const over = (r.thumbnailOverlays || []).map(x => text(get(x, 'thumbnailOverlayTimeStatusRenderer.text'))).find(Boolean);
+  return { type: 'video', id: r.videoId, title: text(r.title) || text(r.headline), len: text(r.lengthText) || over || '',
+    author: text(by), cid: channelOf(by) || channelOf(r.channelThumbnail),
+    info: [text(r.shortViewCountText) || text(r.metadataText), text(r.publishedTimeText)].filter(Boolean).join(' · ') };
+}
+function lockup(r) {
+  const m = get(r, 'metadata.lockupMetadataViewModel') || {}, type = r.contentType || '';
+  const rows = (get(m, 'metadata.contentMetadataViewModel.metadataRows') || []).map(w => (w.metadataParts || []).map(p => text(p.text)).filter(Boolean));
+  if (/PLAYLIST|MIX|PODCAST/.test(type)) return { type: 'list', id: r.contentId, title: text(m.title), first: find(r, 'videoId') || '', info: '재생목록' };
+  if (!/VIDEO/.test(type)) return null;
+  const badge = find(r.contentImage, 'thumbnailBadgeViewModel');
+  const two = rows.length > 1;
+  return { type: 'video', id: r.contentId, title: text(m.title), len: text(badge && badge.text), author: two ? rows[0].join(' ') : '',
+    cid: channelOf(m.image) || channelOf(m.metadata), info: (rows[two ? 1 : 0] || []).join(' · ') };
+}
+const readers = {
+  videoWithContextRenderer: video, compactVideoRenderer: video, videoRenderer: video, gridVideoRenderer: video, videoCardRenderer: video,
+  playlistVideoRenderer: video, lockupViewModel: lockup,
+  compactChannelRenderer: channel, channelRenderer: channel, compactPlaylistRenderer: playlist, compactRadioRenderer: playlist
+};
+function channel(r) {
+  return { type: 'channel', id: r.channelId || channelOf(r.navigationEndpoint), title: text(r.displayName) || text(r.title),
+    icon: pic(get(r, 'thumbnail.thumbnails')), info: [text(r.subscriberCountText), text(r.videoCountText)].filter(Boolean).join(' · ') };
+}
+function playlist(r) {
+  return { type: 'list', id: r.playlistId || find(r, 'playlistId'), title: text(r.title), first: find(r.navigationEndpoint, 'videoId') || '', info: ['재생목록', text(r.videoCountText)].filter(Boolean).join(' · ') };
+}
+/* 유튜브가 바깥 구조를 바꿔도 견디도록, 아는 항목만 재귀로 골라낸다. */
+function parse(root) {
+  const items = [], seen = new Set(); let next = '';
+  (function walk(o) {
+    if (!o || typeof o !== 'object') return;
+    if (Array.isArray(o)) { o.forEach(walk); return; }
+    for (const k in o) {
+      if (k === 'engagementPanels' || k === 'reelShelfRenderer') continue;
+      if (readers[k]) { const v = readers[k](o[k]); if (v && v.id && !seen.has(v.type + v.id)) { seen.add(v.type + v.id); items.push(v); } }
+      else if (k === 'continuationItemRenderer') next = get(find(o[k], 'continuationCommand'), 'token') || next;
+      else if (k === 'nextContinuationData') next = o[k].continuation || next;
+      else walk(o[k]);
+    }
+  })(root);
+  return { items, next };
+}
+function watchInfo(d) {
+  const owner = find(d, 'slimOwnerRenderer') || find(d, 'videoOwnerRenderer') || {};
+  const info = find(d, 'slimVideoInformationRenderer') || {}, vm = find(d, 'videoMetadataViewModel') || {};
+  const desc = find(d, 'expandableVideoDescriptionBodyRenderer') || {};
+  const body = desc.attributedDescriptionBodyText || desc.descriptionBodyText || get(find(d, 'slimVideoDescriptionRenderer'), 'description');
+  const head = find(d, 'videoDescriptionHeaderRenderer') || {};
+  let comments = '';
+  (d.engagementPanels || []).forEach(p => {
+    const s = p.engagementPanelSectionListRenderer || {};
+    if (!/comment/.test((s.panelIdentifier || '') + (s.targetId || ''))) return;
+    const c = find(s.content, 'continuationItemRenderer');
+    comments = comments || get(find(c, 'continuationCommand'), 'token') || get(find(s.content, 'reloadContinuationData'), 'continuation') || '';
+  });
+  return { title: text(head.title) || text(info.title) || text(vm.title), author: text(owner.channelName) || text(owner.title) || text(head.channel),
+    cid: channelOf(owner.navigationEndpoint) || channelOf(owner), icon: pic(get(owner, 'thumbnail.thumbnails')),
+    subs: text(owner.expandedSubtitle) || text(owner.subscriberCountText),
+    info: [text(head.views), text(head.publishDate)].filter(Boolean).join(' · ') || text(info.collapsedSubtitle), desc: text(body), comments };
+}
+function parseComments(d) {
+  const out = [];
+  (get(d, 'frameworkUpdates.entityBatchUpdate.mutations') || []).forEach(m => {
+    const c = get(m, 'payload.commentEntityPayload'); if (!c) return;
+    out.push({ who: get(c, 'author.displayName') || '', icon: get(c, 'author.avatarThumbnailUrl') || '', body: text(get(c, 'properties.content')),
+      when: get(c, 'properties.publishedTime') || '', up: get(c, 'toolbar.likeCountNotliked') || '' });
+  });
+  if (!out.length) (function walk(o) {
+    if (!o || typeof o !== 'object') return;
+    if (o.commentRenderer) { const c = o.commentRenderer; out.push({ who: text(c.authorText), icon: pic(get(c, 'authorThumbnail.thumbnails')), body: text(c.contentText), when: text(c.publishedTimeText), up: text(c.voteCount) }); return; }
+    for (const k in o) if (k !== 'replies') walk(o[k]);
+  })(d);
+  let next = '';
+  (d.onResponseReceivedEndpoints || []).forEach(e => {
+    const items = get(e, 'reloadContinuationItemsCommand.continuationItems') || get(e, 'appendContinuationItemsAction.continuationItems') || [];
+    items.forEach(i => { if (i.continuationItemRenderer) next = get(find(i, 'continuationCommand'), 'token') || next; });
+  });
+  return { items: out, next };
+}
+function parseLink(s) {
+  const m = /https?:\/\/[^\s]+/.exec(s || ''); if (!m) return null;
+  let u; try { u = new URL(m[0]); } catch (e) { return null; }
+  const h = u.hostname.replace(/^(www|m|music)\./, ''), p = u.pathname.split('/').filter(Boolean), ok = v => /^[\w-]{11}$/.test(v || '') ? v : '';
+  if (h !== 'youtu.be' && h !== 'youtube.com') return null;
+  const id = h === 'youtu.be' ? ok(p[0]) : ok(u.searchParams.get('v')) || (/^(shorts|live|embed)$/.test(p[0]) ? ok(p[1]) : '');
+  const list = u.searchParams.get('list') || '';
+  if (id || list) return { type: list ? 'list' : 'video', id: list || id, first: id, title: '' };
+  if (p[0] === 'channel') return { type: 'channel', id: p[1] };
+  return null;
+}
+
+/* ---------- 화면 그리기 ---------- */
+const listEl = $('#list');
+function el(tag, cls, txt) { const e = document.createElement(tag); if (cls) e.className = cls; if (txt) e.textContent = txt; return e; }
+function img(src, cls) { const i = el('img', cls); i.loading = 'lazy'; i.alt = ''; i.referrerPolicy = 'no-referrer'; if (src) i.src = src; return i; }
+function row(v) {
+  const b = el('button', 'row' + (v.type === 'channel' ? ' ch' : '')), tx = el('div', 'tx');
+  if (v.type === 'channel') b.append(img(v.icon, 'av'));
+  else { const t = el('div', 'th'), id = v.type === 'video' ? v.id : v.first; if (id) t.append(img('https://i.ytimg.com/vi/' + id + '/mqdefault.jpg')); if (v.len) t.append(el('b', '', v.len)); b.append(t); }
+  tx.append(el('div', 'tt', v.title)); if (v.author) tx.append(el('div', 'sub', v.author)); if (v.info) tx.append(el('div', 'sub', v.info));
+  b.append(tx); b.onclick = () => open(v); return b;
+}
+function tabs(names, cur, pick) {
+  const d = el('div', 'tabs');
+  names.forEach((n, i) => { const b = el('button', i === cur ? 'on' : '', n); b.onclick = () => pick(i); d.append(b); });
+  return d;
+}
+function message(t, label, fn) { const d = el('div', 'msg', t); if (label) { const b = el('button', 'pill', label); b.onclick = fn; d.append(el('br'), b); } return d; }
+
+/* ---------- 화면 이동 ---------- */
+let stack = [{ v: 'home', tab: 0 }], token = 0, more = null, loading = false;
+const cur = () => stack[stack.length - 1];
+function go(s, reset) { cur().y = listEl.scrollTop; if (reset) stack = [{ v: 'home', tab: 0 }]; if (!(reset && s.v === 'home')) stack.push(s); render(); }
+async function render() {
+  const s = cur(), my = ++token, live = () => my === token;
+  more = null; loading = false; listEl.textContent = ''; listEl.scrollTop = 0;
+  document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.v === stack.map(x => x.v).filter(v => v !== 'watch' && v !== 'channel' && v !== 'search').pop()));
+  $('#q').value = s.v === 'search' ? s.q : '';
+  try { await views[s.v](s, live); if (live() && s.y) listEl.scrollTop = s.y; }
+  catch (e) { if (live()) { console.error(e); listEl.append(message('불러오지 못했습니다. (' + (e.message || e) + ')', '다시 시도', render)); } }
+}
+/* s.data에 결과를 담아 두어 뒤로 가기 때 다시 받지 않는다. */
+async function feed(s, live, key, load, empty) {
+  const box = el('div'), wait = el('div', 'msg', '불러오는 중'); listEl.append(box, wait);
+  s.data = s.data || {};
+  let d = s.data[key];
+  if (!d) { try { d = await load(''); } catch (e) { wait.remove(); throw e; } s.data[key] = d; }
+  if (!live()) return;
+  wait.remove(); d.items.forEach(v => box.append(row(v)));
+  if (!d.items.length) box.append(message(empty || '결과가 없습니다.'));
+  more = async () => {
+    if (!d.next) return;
+    const n = await load(d.next); d.next = n.next;
+    n.items = n.items.filter(v => !d.items.some(o => o.id === v.id && o.type === v.type));
+    d.items.push(...n.items); if (live()) n.items.forEach(v => box.append(row(v)));
+  };
+}
+listEl.addEventListener('scroll', async () => {
+  if (!more || loading || listEl.scrollTop + listEl.clientHeight < listEl.scrollHeight - 900) return;
+  loading = true; const t = token; try { await more(); } catch (e) { more = null; } if (t === token) loading = false;
+});
+const search = q => async c => parse(await api('search', c ? { continuation: c } : { query: q }));
+const related = id => async c => parse(await api('next', c ? { continuation: c } : { videoId: id }));
+const topics = ['추천', '음악', '게임', '뉴스', '영화', '스포츠', '요리'];
+const views = {
+  async home(s, live) {
+    listEl.append(tabs(topics, s.tab, i => { s.tab = i; s.y = 0; render(); }));
+    if (s.tab) return feed(s, live, 't' + s.tab, search(topics[s.tab]));
+    const h = store.get('history', []);
+    if (!h.length) { listEl.append(message('영상을 보면 여기에 비슷한 영상이 모입니다. 위에서 주제를 고르거나 검색해 보세요.')); return; }
+    return feed(s, live, 'rec', related(h[0].id));
+  },
+  search: (s, live) => feed(s, live, 'q', search(s.q)),
+  async channel(s, live) {
+    s.data = s.data || {};
+    const load = async c => {
+      const d = await api('browse', c ? { continuation: c } : { browseId: s.id, params: 'EgZ2aWRlb3PyBgQKAjoA' });
+      if (!c) { const m = find(d, 'channelMetadataRenderer') || {}; s.title = m.title || s.title; s.icon = pic(get(m, 'avatar.thumbnails')) || s.icon; s.desc = m.description || ''; }
+      const r = parse(d); r.items = r.items.filter(v => v.type === 'video'); r.items.forEach(v => { v.author = v.author || s.title; v.cid = v.cid || s.id; }); return r;
+    };
+    if (!s.data.v) { const w = el('div', 'msg', '불러오는 중'); listEl.append(w); try { s.data.v = await load(''); } finally { w.remove(); } if (!live()) return; }
+    listEl.append(owner({ cid: s.id, author: s.title, icon: s.icon, subs: '' }, true));
+    return feed(s, live, 'v', load, '올린 영상이 없습니다.');
+  },
+  async watch(s, live) {
+    s.data = s.data || {};
+    if (!s.info) {
+      const w = el('div', 'msg', '불러오는 중'); listEl.append(w);
+      try { const d = await api('next', s.list ? { videoId: s.id, playlistId: s.list } : { videoId: s.id }); s.info = watchInfo(d); s.data.rel = parse(d.contents); s.data.rel.items = s.data.rel.items.filter(v => v.id !== s.id); }
+      finally { w.remove(); }
+      s.title = s.info.title || s.title; s.info.author = s.info.author || s.author || ''; s.info.cid = s.info.cid || s.cid || '';
+      remember(s); if (now && now.id === s.id) { now.title = s.title; bar(); }
+      if (!live()) return;
+    }
+    const f = s.info;
+    listEl.append(el('h1', '', s.title)); if (f.info) listEl.append(el('div', 'meta', f.info));
+    if (f.cid) listEl.append(owner(f));
+    s.tab = s.tab || 0;
+    const t = tabs(['관련 영상', '댓글', '설명'], s.tab, i => { s.tab = i; s.y = 0; render(); }); t.style.paddingTop = '6px'; listEl.append(t);
+    if (s.tab === 0) return feed(s, live, 'rel', related(s.id), '관련 영상이 없습니다.');
+    if (s.tab === 2) { listEl.append(el('div', 'desc', f.desc || '설명이 없습니다.')); return; }
+    if (!f.comments) { listEl.append(message('댓글을 볼 수 없는 영상입니다.')); return; }
+    const box = el('div'), w = el('div', 'msg', '불러오는 중'); listEl.append(box, w);
+    const add = a => a.forEach(c => { const d = el('div', 'cm'), x = el('div', 'tx'); x.append(el('div', 'sub', c.who + '  ' + c.when), el('p', '', c.body)); if (c.up) x.append(el('div', 'sub', '좋아요 ' + c.up)); d.append(img(c.icon, 'av'), x); box.append(d); });
+    try { s.data.com = s.data.com || parseComments(await api('next', { continuation: f.comments })); } finally { w.remove(); }
+    if (!live()) return;
+    const c = s.data.com; add(c.items); if (!c.items.length) box.append(message('댓글이 없습니다.'));
+    more = async () => { if (!c.next) return; const n = parseComments(await api('next', { continuation: c.next })); c.next = n.next; c.items.push(...n.items); if (live()) add(n.items); };
+  },
+  async subs(s, live) {
+    const subs = store.get('subs', []);
+    listEl.append(tabs(['새 영상', '채널 ' + subs.length], s.tab || 0, i => { s.tab = i; s.y = 0; render(); }));
+    if (!subs.length) { listEl.append(message('구독한 채널이 없습니다. 영상이나 채널 화면에서 구독을 누르면 이 기기에 저장됩니다.')); return; }
+    if (s.tab) { subs.forEach(c => listEl.append(row({ type: 'channel', id: c.id, title: c.title, icon: c.icon }))); return; }
+    return feed(s, live, 'new' + subs.map(c => c.id).join(), async () => {
+      const got = await Promise.all(subs.map(c => request('https://www.youtube.com/feeds/videos.xml?channel_id=' + encodeURIComponent(c.id)).then(rss).catch(() => null)));
+      if (got.every(g => !g)) throw new Error('새 영상 목록 응답 없음');
+      return { items: [].concat(...got.filter(Boolean)).sort((a, b) => b.t - a.t).slice(0, 100), next: '' };
+    });
+  },
+  async history() {
+    const h = store.get('history', []);
+    if (!h.length) { listEl.append(message('시청 기록이 없습니다.')); return; }
+    h.forEach(v => listEl.append(row(Object.assign({ type: 'video' }, v))));
+  },
+  async settings() {
+    const sw = (name, k, fn) => { const b = el('button', 'set'); b.append(el('span', '', name), el('i', '', opt[k] ? '켬' : '끔')); b.onclick = () => { opt[k] = !opt[k]; store.set('opt', opt); if (fn) fn(); render(); }; return b; };
+    let armed = false; const clear = el('button', 'set'); clear.append(el('span', '', '시청 기록 지우기'));
+    clear.onclick = () => { if (!armed) { armed = true; clear.firstChild.textContent = '한 번 더 누르면 모두 지워집니다'; return; } store.set('history', []); stack.forEach(x => { x.data = null; }); clear.firstChild.textContent = '지웠습니다'; armed = false; };
+    listEl.append(sw('다음 영상 자동 재생', 'autoplay'), sw('밝은 화면', 'light', () => document.documentElement.classList.toggle('light', opt.light)), clear,
+      el('div', 'desc', 'FourthTube Android 1.0\n3DS 홈브루 FourthTube를 바탕으로 만든 비공식 앱 (GPL-3.0)'));
+  }
+};
+function rss(x) {
+  const d = new DOMParser().parseFromString(x, 'text/xml');
+  return Array.from(d.getElementsByTagName('entry')).map(e => {
+    const g = n => (e.getElementsByTagName(n)[0] || {}).textContent || '', t = Date.parse(g('published'));
+    return { type: 'video', id: g('yt:videoId'), cid: g('yt:channelId'), title: g('title'), author: g('name'), t, info: ago(t) };
+  }).filter(v => v.id);
+}
+function ago(t) { const m = (Date.now() - t) / 60000; return m < 60 ? Math.max(1, Math.floor(m)) + '분 전' : m < 1440 ? Math.floor(m / 60) + '시간 전' : m < 43200 ? Math.floor(m / 1440) + '일 전' : new Date(t).toLocaleDateString('ko-KR'); }
+function owner(f, here) {
+  const d = el('div', 'row ch'), b = el('button', 'tx'), s = el('button');
+  b.append(el('div', 'tt', f.author)); if (f.subs) b.append(el('div', 'sub', f.subs));
+  if (!here) b.onclick = () => open({ type: 'channel', id: f.cid, title: f.author, icon: f.icon });
+  const draw = () => { const on = store.get('subs', []).some(c => c.id === f.cid); s.className = 'pill' + (on ? ' off' : ''); s.textContent = on ? '구독 중' : '구독'; };
+  s.onclick = () => { let a = store.get('subs', []); a = a.some(c => c.id === f.cid) ? a.filter(c => c.id !== f.cid) : a.concat({ id: f.cid, title: f.author, icon: f.icon }); store.set('subs', a); draw(); };
+  draw(); d.append(img(f.icon, 'av'), b, s); return d;
+}
+function remember(s) {
+  const h = store.get('history', []).filter(v => v.id !== s.id);
+  h.unshift({ id: s.id, title: s.title, author: s.info.author, cid: s.info.cid, len: s.len || '' }); store.set('history', h.slice(0, 300));
+}
+function open(v) {
+  if (v.type === 'channel') return go({ v: 'channel', id: v.id, title: v.title || '', icon: v.icon || '' });
+  const s = { v: 'watch', id: v.type === 'list' ? v.first : v.id, list: v.type === 'list' ? v.id : '', title: v.title || '', author: v.author || '', cid: v.cid || '', len: v.len || '' };
+  if (!s.title) s.title = '재생목록';
+  play(s); if (s.id) go(s); else render();
+}
+
+/* ---------- 재생 (유튜브 공식 IFrame 플레이어) ---------- */
+let now = null, yt = null, ytReady = false, apiLoading = false;
+function layout() {
+  const v = !!now && (App.inPip || innerWidth > innerHeight && document.activeElement !== $('#q'));
+  document.body.classList.toggle('video', v); $('#top').hidden = $('#bar').hidden = !now; NB.immersive(v && !App.inPip);
+}
+function bar() { $('#now span').textContent = now ? now.title : ''; }
+function start() {
+  $('#fail').hidden = true;
+  if (now.list) { const a = { list: now.list, listType: 'playlist' }; yt.loadPlaylist(a); } else yt.loadVideoById(now.id);
+}
+function fail(t) {
+  const f = $('#fail'); f.textContent = ''; f.append(el('div', '', t));
+  const b = el('button', 'pill', '유튜브에서 열기'); b.onclick = () => NB.openExternal(link()); f.append(b); f.hidden = false; NB.setPlaying(false);
+}
+const link = () => now.id ? 'https://www.youtube.com/watch?v=' + now.id : 'https://www.youtube.com/playlist?list=' + now.list;
+function play(s) {
+  now = { id: s.id, list: s.list, title: s.title, src: s }; bar(); layout();
+  if (ytReady) return start();
+  $('#fail').hidden = true;
+  if (apiLoading) return;
+  apiLoading = true;
+  const c = document.createElement('script'); c.src = 'https://www.youtube.com/iframe_api';
+  c.onerror = () => { apiLoading = false; c.remove(); fail('플레이어를 불러오지 못했습니다. 인터넷 연결을 확인한 뒤 영상을 다시 눌러 주세요.'); };
+  document.head.append(c);
+}
+window.onYouTubeIframeAPIReady = () => {
+  yt = new YT.Player('player', { width: '100%', height: '100%', playerVars: { playsinline: 1, rel: 0, hl: 'ko', origin: location.origin },
+    events: {
+      onReady() { ytReady = true; if (now) start(); },
+      onStateChange(e) {
+        NB.setPlaying(e.data === 1 || e.data === 3);
+        if (e.data === 0 && now && !now.list && opt.autoplay) next();
+      },
+      onError(e) { fail(e.data === 101 || e.data === 150 ? '올린 사람이 다른 앱에서의 재생을 막은 영상입니다.' : e.data === 100 ? '삭제되었거나 비공개인 영상입니다.' : '재생할 수 없습니다. (오류 ' + e.data + ')'); }
+    } });
+};
+async function next() {
+  const s = now.src, was = now; s.data = s.data || {};
+  if (!s.data.rel) { try { s.data.rel = await related(s.id)(''); } catch (e) { return; } }
+  if (now !== was) return;
+  const a = s.data.rel.items;
+  const seen = store.get('history', []).slice(0, 30).map(v => v.id), v = a.find(x => x.type === 'video' && x.id !== s.id && !seen.includes(x.id));
+  if (!v) return;
+  if (cur() === s) open(v); // 다른 화면을 보는 중이면 화면은 그대로 두고 영상만 넘긴다
+  else { const n = { id: v.id, list: '', title: v.title, info: { author: v.author, cid: v.cid }, len: v.len }; play(n); remember(n); }
+}
+function closeVideo() { if (ytReady) yt.stopVideo(); now = null; NB.setPlaying(false); layout(); }
+
+/* ---------- 앱(Java)과 연결 ---------- */
+const App = window.App = {
+  inPip: false,
+  reply(id, ok, t) { const w = waiting[id]; if (!w) return; delete waiting[id]; ok ? w.res(t) : w.rej(new Error(t)); },
+  back() { if (stack.length > 1) { stack.pop(); render(); return true; } if (now) { closeVideo(); return true; } return false; },
+  openLink(t) { const l = parseLink(t); if (l) open(l); else if (t && !/^https?:/.test(t)) go({ v: 'search', q: t.slice(0, 200) }); },
+  pip(on) { App.inPip = on; layout(); },
+  pause() { if (ytReady && now) yt.pauseVideo(); }
+};
+$('#form').onsubmit = e => { e.preventDefault(); const q = $('#q').value.trim(); if (!q) return; $('#q').blur(); const l = parseLink(q); if (l) open(l); else go({ v: 'search', q }); };
+$('#nav').onclick = e => { const b = e.target.closest('button'); if (b) go({ v: b.dataset.v, tab: 0 }, true); };
+$('#closeBtn').onclick = closeVideo;
+$('#shareBtn').onclick = () => NB.share(link());
+$('#now').onclick = () => { if (now.id && !(cur().v === 'watch' && cur().id === now.id)) open2(now); };
+function open2(n) { const s = { v: 'watch', id: n.id, list: n.list, title: n.title }; go(s); } // 재생은 그대로 두고 정보 화면만 연다
+addEventListener('resize', layout);
+$('#q').addEventListener('focus', layout); $('#q').addEventListener('blur', layout);
+render();
+</script>
+</body>
+</html>
