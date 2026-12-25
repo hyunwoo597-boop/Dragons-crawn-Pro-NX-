@@ -149,6 +149,7 @@ function playlist(r) {
 }
 /* 유튜브가 바깥 구조를 바꿔도 견디도록, 아는 항목만 재귀로 골라낸다. */
 function parse(root) {
+  if (root && root.contents) root = root.contents; // 머리글의 '채널 정보' 등에 든 엉뚱한 다음 쪽 토큰을 피한다
   const items = [], seen = new Set(); let next = '';
   (function walk(o) {
     if (!o || typeof o !== 'object') return;
