@@ -12,7 +12,7 @@ adb shell pidof $P || { echo "앱이 죽었음"; exit 1; }
 ! grep -q "FATAL EXCEPTION" shots/log.txt
 # 정식 서명 APK: 검증 후 1.0 위에 덮어 설치
 "$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/apksigner" verify -v release/FourthTube-Android-1.1.apk > shots/verify.txt 2>&1 || exit 1
-adb uninstall $P; adb install release/old-1.0.apk && adb uninstall $P && adb install test.apk >> shots/verify.txt || exit 1
+adb uninstall $P; adb install release/old-1.0.apk && adb install -r release/FourthTube-Android-1.1.apk >> shots/verify.txt || exit 1
 adb shell dumpsys package $P | grep versionName >> shots/verify.txt
 # 구독 파일 가져오기: ZIP을 만들어 파일 선택창에서 직접 고른다
 touch_text() { # 화면에서 글자를 찾아 누름
@@ -32,9 +32,9 @@ adb logcat -c; adb push takeout-test.zip /sdcard/Download/; adb shell am broadca
 adb shell am start -n $P/.MainActivity; sleep 3
 tap 945 2205 2; shot a0-settings
 tap 400 681 6; shot a-picker
-sleep 8; touch_text takeout-test 8; shot b-imported; cp u.xml shots/
+sleep 5; echo "before $(adb shell pidof $P)" >> shots/touch.txt; adb shell am kill $P; sleep 3; echo "after kill [$(adb shell pidof $P)]" >> shots/touch.txt; touch_text takeout-test 12; shot b-imported; cp u.xml shots/
 tap 405 2205 15; shot c-newvideos
-tap 500 368 4; shot d-channels
+tap 360 368 4; shot d-channels
 adb shell pidof $P >> shots/verify.txt
 adb logcat -d -b crash > shots/crash.txt
 adb logcat -d | grep -E "am_proc|Killing|Process.*died|Force|fourthtube.*(kill|died|Displayed|START)|lowmemory|AndroidRuntime" | tail -60 > shots/life.txt
