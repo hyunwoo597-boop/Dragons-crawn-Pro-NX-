@@ -4,13 +4,18 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <utility>
+#include <vector>
 #include "ob_module.h"
-struct LiveFn { uint32_t ram, size; };              // size 0 = 엔진이 대신하는 시스템 함수, 홀수 = 안에서만 쓰는 조각
+struct LiveFn { uint32_t ram, size; uint16_t sum; };  // size 0 = 엔진이 대신하는 시스템 함수, 홀수 = 안에서만 쓰는 조각. sum = 기준 롬의 지문 (0이면 보지 않음)
 struct LiveJt { uint32_t jr, table; int count; };   // 점프표
 struct LiveBank { const char* name; uint32_t rom, ram, size, ram_end; const LiveFn* fn; int nfn; const LiveJt* jt; int njt; };
 struct LiveSys { uint32_t ram; const char* name; };
 extern const LiveBank live_banks[]; extern const size_t live_bank_count;
 extern const LiveSys live_sys[]; extern const size_t live_sys_count;
+extern const uint32_t live_patched[]; extern const size_t live_patched_count;  // 한글 패치가 고치는 코드 바이트 자리 (지문을 잴 때 0으로 본다)
+// 게임 코드가 기준과 다른 함수 수. where에는 앞의 몇 곳을 적는다
+int live_check(const uint8_t* rom, size_t size, int& total, std::string& where);
 
 typedef void* (*LiveImport)(const char* name);
 struct LiveOptions {
@@ -22,7 +27,7 @@ struct LiveOptions {
 };
 // 한 묶음을 바꾼다. rom은 스위치가 읽는 순서(리틀 엔디언 32비트)로 뒤집지 않은 원본 바이트.
 // main_fn: 본체 함수 주소표(정렬됨)에서 찾는 함수, 없으면 nullptr
-struct LiveCode { void** fn = nullptr; void* code = nullptr; size_t size = 0; std::string error; };
+struct LiveCode { void** fn = nullptr; void* code = nullptr; size_t size = 0; std::string error; std::vector<std::pair<uint32_t, void*>> extra; int changed = 0; };   // extra: 표에 없어 스스로 찾은 함수, changed: 기준과 다른 함수 수
 typedef void* (*LiveFind)(uint32_t ram);
 bool live_compile_bank(const LiveBank& b, const uint8_t* rom, const LiveOptions& o, LiveFind find_main, LiveCode& out);
 // 시험용: 임의의 코드 조각 하나를 바꾼다

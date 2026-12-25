@@ -17,6 +17,20 @@
 #endif
 #include "sljitLir.h"
 
+static uint16_t code_sum(const uint8_t* rom, uint32_t at, uint32_t n) {
+    uint32_t h = 2166136261u; size_t k = 0; while (k < live_patched_count && live_patched[k] < at) k++;
+    for (uint32_t i = at; i < at + n; i++) { uint8_t v = rom[i]; if (k < live_patched_count && live_patched[k] == i) { v = 0; k++; } h = (h ^ v) * 16777619u; }
+    uint16_t r = (uint16_t)(h ^ h >> 16); return r ? r : 1;
+}
+int live_check(const uint8_t* rom, size_t size, int& total, std::string& where) {
+    int bad = 0; total = 0;
+    for (size_t i = 0; i < live_bank_count; i++) { const LiveBank& b = live_banks[i]; for (int k = 0; k < b.nfn; k++) { const LiveFn& f = b.fn[k]; if (!f.size || !f.sum) continue; total++; const uint32_t at = b.rom + f.ram - b.ram, n = f.size & ~3u;
+        if ((size_t)at + n <= size && code_sum(rom, at, n) == f.sum) continue; if (bad++ < 12) { char t[48]; snprintf(t, sizeof t, " %s:%08X", b.name, f.ram); where += t; } } }
+    return bad;
+}
+
+constexpr size_t ROM_BYTES = 0x2800000;     // 게임팩 크기 (40MB)
+
 namespace {
 typedef unsigned __int128 M;
 constexpr int HI = 32, LO = 33, CC = 34, F0 = 35, NR = 67;
@@ -182,7 +196,14 @@ struct Gen {
 
     Gen(const LiveBank& b_, const uint8_t* r, const LiveOptions& o_, LiveFind f, std::string& e) : b(b_), rom(r), o(o_), find_main(f), err(e) {}
     uint32_t word(uint32_t a) const { const uint8_t* p = rom + b.rom + (a - b.ram); return (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
-    int find(uint32_t a) const { int l = 0, h = b.nfn; while (l < h) { int m = (l + h) / 2; if (b.fn[m].ram < a) l = m + 1; else h = m; } return l < b.nfn && b.fn[l].ram == a ? l : -1; }
+    int find(uint32_t a) const { int l = 0, h = b.nfn; while (l < h) { int m = (l + h) / 2; if (b.fn[m].ram < a) l = m + 1; else h = m; } if (l < b.nfn && b.fn[l].ram == a) return l; for (size_t i = 0; i < extra.size(); i++) if (extra[i].ram == a) return b.nfn + (int)i; return -1; }
+    // 기준과 코드가 다른 롬: 표에 없는 함수와 점프표를 스스로 찾는다
+    std::vector<LiveFn> extra; std::vector<std::unique_ptr<LiveJt>> xjt; bool mod = false; int changed = 0;
+    const LiveFn& fnat(int f) const { return f < b.nfn ? b.fn[f] : extra[f - b.nfn]; }
+    uint32_t next_known(uint32_t a) const { for (int i = 0; i < b.nfn; i++) if (b.fn[i].ram > a && !(b.fn[i].size & 1)) return b.fn[i].ram; return b.ram + b.size; }
+    int add_extra(uint32_t t) { if ((t & 3) || t < b.ram || t >= b.ram + b.size) return -1; extra.push_back({t, next_known(t) - t, 0}); flabel.push_back(nullptr); return b.nfn + (int)extra.size() - 1; }
+    bool in_bank(uint32_t a) const { return !(a & 3) && a >= b.ram && a < b.ram + b.size; }
+    const LiveJt* jtab(int i);
     bool fail(const char* m) { char t[160]; snprintf(t, sizeof t, "%s %08X+%X: %s", b.name, ram, idx * 4, m); err = t; return false; }
 
     // -------- 짧은 이름
@@ -276,8 +297,8 @@ struct Gen {
     bool call_addr(uint32_t t, bool tail, M liveafter) {
         flush(tail ? (GP | FP) : OUT | (liveafter & LOCAL)); forget();
         if (t >= b.ram && t < b.ram + b.size && b.nfn) {
-            int f = find(t); if (f < 0) return fail("모르는 함수를 부름");
-            if (b.fn[f].size) { args(); calls.push_back({sljit_emit_call(c, SLJIT_CALL, AVV), f}); return true; }
+            int f = find(t); if (f < 0) f = add_extra(t); if (f < 0) return fail("모르는 함수를 부름");
+            if (fnat(f).size) { args(); calls.push_back({sljit_emit_call(c, SLJIT_CALL, AVV), f}); return true; }
         }
         void* d = nullptr;
         for (size_t i = 0; i < live_sys_count && !d; i++) if (live_sys[i].ram == t && (o.direct_main || (t >= b.ram && t < b.ram + b.size))) d = o.import(live_sys[i].name);
@@ -324,8 +345,8 @@ struct Gen {
         if (o.hooks) hook(ram + i * 4);
         switch (x.k) {
         case NOP: return true;
-        case BAD: return fail("모르는 명령");
         case RARE: rare(x.w); return true;
+        case BAD: return fail("모르는 명령");
         case BRK: flush(~(M)0); forget(); op1(SLJIT_MOV, T0, 0, SLJIT_IMM, (int32_t)(ram + i * 4)); icall(i_break, SLJIT_ARGS1V(W)); return true;
         case ALU: return alu(i, x);
         case LOADG: case STOREG: loadstore(x); return true;
@@ -571,6 +592,22 @@ struct Gen {
     bool run(LiveCode& out);
 };
 
+// 점프표를 찾는다. 표에 있으면 그것을, 기준과 다른 함수면 명령을 거슬러 올라가 (lui + addu + lw + jr) 표의 자리를 알아낸다
+const LiveJt* Gen::jtab(int i) {
+    const uint32_t pc = ram + i * 4; for (auto& q : xjt) if (q->jr == pc) return q->count ? q.get() : nullptr;
+    if (!mod) { for (int q = 0; q < b.njt; q++) if (b.jt[q].jr == pc) return &b.jt[q]; return nullptr; }
+    auto T = [&](uint32_t a) { return in_bank(a) && a >= ram && a < ram + n * 4; };
+    auto def = [&](int at, int r) { for (int k = at - 1; k >= 0; k--) if (in[k].rdm >> r & 1) return k; return -1; };       // 반복문 밖에서 미리 구해 두기도 한다
+    auto konst = [&](int at, int r, uint32_t& v) { int k = def(at, r); if (k < 0) return false; if (in[k].op == 15) { v = (uint32_t)in[k].imm << 16; return true; } if (in[k].op == 9 || in[k].op == 13) { int m = def(k, in[k].rs); if (m >= 0 && in[m].op == 15) { v = ((uint32_t)in[m].imm << 16) + (in[k].op == 9 ? (uint32_t)in[k].imm : (uint32_t)(uint16_t)in[k].imm); return true; } } return false; };
+    auto q = std::make_unique<LiveJt>(LiveJt{pc, 0, 0}); int l = def(i, in[i].rs); uint32_t base = 0;
+    if (l >= 0 && in[l].op == 35) {
+        int a = def(l, in[l].rs); bool ok = false; if (a >= 0 && in[a].op == 0 && in[a].fn == 33) ok = konst(a, in[a].rs, base) || konst(a, in[a].rt, base);
+        if (ok) { q->table = base + in[l].imm; if (q->table < b.ram || (q->table & 3)) ok = false; auto tin = [&](uint32_t a) { return (size_t)a - b.ram + b.rom + 4 <= ROM_BYTES; };       // 넘치게 읽어도 해가 없다 (갈 수 있는 곳이 늘 뿐)
+            while (ok && q->count < 1024 && tin(q->table + q->count * 4) && T(word(q->table + q->count * 4))) q->count++; } }
+    if (!q->count) for (int z = 0; z < b.njt; z++) if (b.jt[z].jr == pc) { *q = b.jt[z]; while (q->count && !T(word(q->table + (q->count - 1) * 4))) q->count--; }     // 못 찾으면 기준 표의 같은 자리
+    xjt.push_back(std::move(q)); return xjt.back()->count ? xjt.back().get() : nullptr;
+}
+
 bool Gen::analyze() {
     // 분기 목적지 모으기
     lead.assign(n + 2, 0); lead[0] = 1; liveaft.assign(n + 1, 0);
@@ -578,7 +615,7 @@ bool Gen::analyze() {
     for (int i = 0; i < n; i++) {
         const In& x = in[i];
         if (x.k == BR || x.k == J) { int t = T(x.target); if (t >= 0) lead[t] = 1; }
-        if (x.k == JR && x.rs != 31) for (int q = 0; q < b.njt; q++) if (b.jt[q].jr == ram + i * 4) for (int e = 0; e < b.jt[q].count; e++) { int t = T(word(b.jt[q].table + e * 4)); if (t >= 0) lead[t] = 2; }
+        if (x.k == JR && x.rs != 31) if (const LiveJt* q = jtab(i)) for (int e = 0; e < q->count; e++) { int t = T(word(q->table + e * 4)); if (t >= 0) lead[t] = 2; }
     }
     // 묶음 나누기
     bl.clear(); bat.assign(n + 2, -1);
@@ -605,7 +642,7 @@ bool Gen::analyze() {
             if (x.k == J) { if (x.target == ram + i * 4) { i++; if (i < n && lead[i]) { fall = push(i); break; } continue; }    // 제자리 무한 반복 = 스레드 쉬기
                 int t = T(x.target); if (t >= 0) taken = push(t); else { call = true; ex = true; } i = std::min(i + 2, n); break; }
             if (x.k == BR || x.k == JR) {
-                ex = true; if (x.rs != 31) { bool tab = false; for (int q = 0; q < b.njt; q++) if (b.jt[q].jr == ram + i * 4) { tab = true; for (int e = 0; e < b.jt[q].count; e++) { int z = T(word(b.jt[q].table + e * 4)); if (z < 0) continue; int t = push(z); bl[t].table = true; } } if (tab) ex = false; else call = true; }
+                ex = true; if (x.rs != 31) { bool tab = false; if (const LiveJt* q = jtab(i)) { tab = true; for (int e = 0; e < q->count; e++) { int z = T(word(q->table + e * 4)); if (z < 0) continue; int t = push(z); bl[t].table = true; } } if (tab) ex = false; else call = true; }
                 i = std::min(i + 2, n); break; }
             i++; if (i < n && lead[i]) { fall = push(i); break; }
         }
@@ -672,10 +709,21 @@ void Gen::allocate() {
 }
 
 bool Gen::function(int fi, sljit_label*& lab) {
-    fidx = fi; ram = b.fn[fi].ram; n = b.fn[fi].size / 4; idx = 0;
-    in.resize(n); m64 = false; useSP = false;
-    for (int i = 0; i < n; i++) decode(word(ram + i * 4), ram + i * 4, in[i]);
-    if (!analyze()) return false;
+    fidx = fi; const LiveFn F = fnat(fi); ram = F.ram; n = F.size / 4; idx = 0; xjt.clear();
+    mod = fi >= b.nfn || (F.sum && code_sum(rom, b.rom + ram - b.ram, n * 4) != F.sum); changed += mod;
+    for (;;) {
+        in.resize(n); m64 = false; useSP = false; const uint32_t end = ram + n * 4;
+        for (int i = 0; i < n; i++) decode(word(ram + i * 4), ram + i * 4, in[i]);
+        // 표의 끝을 넘어가면 자료를 명령으로 읽을 수 있다. 말이 안 되는 자리는 실제로 닿았을 때 멈추게 한다
+        if (mod) for (int i = n - 1; i >= 0; i--) { auto jmp = [&](int k) { return in[k].k >= BR && in[k].k <= JALR; };
+            if (in[i].k == BAD || (in[i].k == BR && in[i].link) || (jmp(i) && i && jmp(i - 1))) { const uint32_t w = in[i].w; in[i] = In{}; in[i].k = BRK; in[i].w = w; } }
+        if (!analyze()) return false;
+        if (!mod || end >= b.ram + b.size) break;
+        // 기준과 다른 함수가 표의 끝을 넘어 이어지면 다음 함수 앞까지 늘린다
+        uint32_t to = end; for (auto& q : bl) { if (q.reach && q.e >= n && q.exit && q.s < n) { const In& z = in[n >= 2 ? n - 2 : 0]; if (!(z.k == JR || z.k == J) && find(end) < 0) to = std::max(to, end + 4); }
+            for (int i = q.s; i < q.e && i < n; i++) if (in[i].k == BR || in[i].k == J) { uint32_t t = in[i].target; if (t >= end && t < end + 0x4000 && in_bank(t) && find(t) < 0) to = std::max(to, t + 4); } }
+        if (to == end) break; n = (int)(next_known(to - 4) - ram) / 4; xjt.clear();
+    }
     for (auto& q : bl) for (int i = q.s; i < q.e && i < n; i++) { const In& x = in[i]; m64 |= x.m64; if ((x.k == LOADG || x.k == STOREG || x.k == UNAL) && x.rs == 29) useSP = true; }
     allocate();
     slow.clear(); stubs.clear(); errs.clear(); todo.clear(); inherit.clear(); inherit.resize(bl.size());
@@ -712,7 +760,7 @@ bool Gen::function(int fi, sljit_label*& lab) {
                 done = true; break;
             case JR: {
                 if (x.rs == 31) { leaving = true; bool k = !hasd || one(i + 1); leaving = false; if (!k) return false; leave(); done = true; break; }
-                const LiveJt* jt = nullptr; for (int z = 0; z < b.njt; z++) if (b.jt[z].jr == ram + i * 4) { jt = &b.jt[z]; break; }
+                const LiveJt* jt = jtab(i);
                 if (hasd && !one(i + 1)) return false; idx = i;
                 if (!jt) { call_reg(x.rs, true, 0); leave(); done = true; break; }
                 // 점프표: 읽은 주소가 실제 목적지다. 표의 범위 안인지 보고 그 자리로 뛴다
@@ -768,7 +816,12 @@ bool Gen::run(LiveCode& out) {
     i_idle = o.import("ob_idle_park"); i_yield = o.import("yield_self"); i_rb = o.import("ogre_input_repeat_begin"); i_re = o.import("ogre_input_repeat_end");
     c = sljit_create_compiler(nullptr); if (!c) { err = "메모리가 모자랍니다"; return false; }
     flabel.assign(b.nfn, nullptr); bool ok = true;
-    for (int i = 0; i < b.nfn && ok; i++) if (b.fn[i].size) ok = function(i, flabel[i]);
+    auto conv = [&](int i) { sljit_label* l = nullptr; bool r = function(i, l); flabel[i] = l; return r; };
+    for (int i = 0; i < b.nfn && ok; i++) if (b.fn[i].size) ok = conv(i);
+    // 기준과 다른 함수 자리에는 새 함수가 들어 있을 수 있다. 되돌아가는 명령 뒤를 새 함수의 시작으로 본다 (주소로 불리는 함수까지 찾으려고)
+    for (int i = 0; i < b.nfn && ok && changed; i++) { const LiveFn& f = b.fn[i]; if (!f.size || !f.sum || code_sum(rom, b.rom + f.ram - b.ram, f.size & ~3u) == f.sum) continue;
+        for (uint32_t a = f.ram; a < f.ram + (f.size & ~3u); a += 4) if (word(a) == 0x03E00008) { uint32_t z = a + 8; while (z < b.ram + b.size && !word(z)) z += 4; if (in_bank(z) && find(z) < 0) add_extra(z); } }
+    for (size_t i = 0; i < extra.size() && ok; i++) ok = extra.size() < 2000 ? conv(b.nfn + (int)i) : fail("모르는 함수가 너무 많음");
     if (ok) {
         if (!slow_jumps.empty()) {      // 보통 메모리가 아닌 주소 (레코드가 쓰는 규칙은 recomp_mem_addr와 같다)
             sljit_label* l = sljit_emit_label(c); sljit_set_context(c, 0, AVV, NSCR, 3, 0); sljit_emit_op_dst(c, SLJIT_FAST_ENTER, T0, 0);
@@ -785,6 +838,7 @@ bool Gen::run(LiveCode& out) {
     }
     if (ok) {
         out.fn = new void*[b.nfn](); for (int i = 0; i < b.nfn; i++) if (flabel[i]) out.fn[i] = (void*)sljit_get_label_addr(flabel[i]);
+        for (size_t i = 0; i < extra.size(); i++) out.extra.push_back({extra[i].ram, (void*)sljit_get_label_addr(flabel[b.nfn + i])}); out.changed = changed;
         for (auto& t : tabs) for (size_t i = 0; i < t.l.size(); i++) t.out[i] = (void*)sljit_get_label_addr(t.l[i] ? t.l[i] : t.base);
     }
     sljit_free_compiler(c); c = nullptr; return ok;
@@ -794,7 +848,7 @@ bool Gen::run(LiveCode& out) {
 bool live_compile_bank(const LiveBank& b, const uint8_t* rom, const LiveOptions& o, LiveFind f, LiveCode& out) { Gen g(b, rom, o, f, out.error); return g.run(out); }
 void* live_compile_words(const uint32_t* w, int n, uint32_t ram, const LiveOptions& o, std::string& err) {
     std::vector<uint8_t> r(n * 4); for (int i = 0; i < n; i++) for (int k = 0; k < 4; k++) r[i * 4 + k] = w[i] >> (24 - 8 * k);
-    LiveFn f{ram, (uint32_t)n * 4}; LiveBank b{"test", 0, ram, (uint32_t)n * 4, ram + n * 4, &f, 1, nullptr, 0}; LiveCode c;
+    LiveFn f{ram, (uint32_t)n * 4, 0}; LiveBank b{"test", 0, ram, (uint32_t)n * 4, ram + n * 4, &f, 1, nullptr, 0}; LiveCode c;
     if (!live_compile_bank(b, r.data(), o, nullptr, c)) { err = c.error; return nullptr; } return c.fn[0];
 }
 
@@ -842,12 +896,13 @@ static void* find_main(uint32_t a) { auto i = std::lower_bound(g_main.begin(), g
 const ObModule* live_build(const uint8_t* rom, size_t rom_size, LiveImport import, void (*progress)(int, int), std::string& err) {
     static ObModule m; static std::vector<ObFn> mf; static std::vector<ObBank> bk; static std::vector<std::vector<ObBankFn>> bf;
     LiveOptions o; o.import = import; o.check_sp = getenv("OB_CHECKSP") != nullptr; std::vector<LiveCode> code(live_bank_count); size_t total = 0;
-    for (size_t i = 0; i < live_bank_count; i++) if ((size_t)live_banks[i].rom + live_banks[i].size > rom_size) { err = "롬이 너무 작습니다"; return nullptr; }
+    for (size_t i = 0; i < live_bank_count; i++) if ((size_t)live_banks[i].rom + live_banks[i].size > rom_size || rom_size < ROM_BYTES) { err = "롬이 너무 작습니다"; return nullptr; }
     // 본체를 먼저 바꿔 두면 나머지 묶음에서 본체 함수를 곧바로 부를 수 있다
     int done = 0; const int all = (int)live_bank_count; std::atomic<int> next{2}, fin{0}; std::atomic<bool> bad{false}; std::mutex mx;
     auto one = [&](int i) { if (!live_compile_bank(live_banks[i], rom, o, find_main, code[i])) { std::lock_guard l{mx}; err = code[i].error; bad = true; } };
     one(1); if (bad) return nullptr; g_main.clear();
     for (int k = 0; k < live_banks[1].nfn; k++) if (code[1].fn[k] && !(live_banks[1].fn[k].size & 1)) g_main.push_back({live_banks[1].fn[k].ram, code[1].fn[k]});
+    for (auto& x : code[1].extra) g_main.push_back(x); std::sort(g_main.begin(), g_main.end());
     one(0); done = 2; if (progress) progress(done, all);
     auto work = [&] { for (int i; !bad && (i = next++) < all;) { one(i); fin++; } };
     std::vector<std::thread> th; for (int k = 1; k < 3; k++) th.emplace_back([&, k] { on_core(k); work(); });
@@ -859,8 +914,10 @@ const ObModule* live_build(const uint8_t* rom, size_t rom_size, LiveImport impor
     memcpy(m.magic, "OB64KRM", 8); m.version = OB_MODULE_VERSION; m.rom_hash = OB_ROM_ID; m.entrypoint = code[0].fn[0];
     const LiveBank& M1 = live_banks[1]; m.main_rom = M1.rom; m.main_ram = M1.ram; m.main_size = M1.size;
     for (int k = 0; k < M1.nfn; k++) { if (M1.fn[k].size & 1) continue; void* f = M1.fn[k].size ? code[1].fn[k] : sys(M1.fn[k].ram); if (!f) { err = "시스템 함수가 없습니다"; return nullptr; } mf.push_back({f, M1.fn[k].ram - M1.ram, M1.fn[k].size}); }
+    for (auto& x : code[1].extra) mf.push_back({x.second, x.first - M1.ram, 4});
     m.main_funcs = mf.data(); m.main_count = mf.size();
-    for (size_t i = 2; i < live_bank_count; i++) { const LiveBank& b = live_banks[i]; auto& v = bf.emplace_back(); for (int k = 0; k < b.nfn; k++) if (b.fn[k].size && !(b.fn[k].size & 1)) v.push_back({(int32_t)b.fn[k].ram, code[i].fn[k], b.fn[k].size}); }
+    for (size_t i = 2; i < live_bank_count; i++) { const LiveBank& b = live_banks[i]; auto& v = bf.emplace_back(); for (int k = 0; k < b.nfn; k++) if (b.fn[k].size && !(b.fn[k].size & 1)) v.push_back({(int32_t)b.fn[k].ram, code[i].fn[k], b.fn[k].size}); for (auto& x : code[i].extra) v.push_back({(int32_t)x.first, x.second, 4}); }
+    { int ch = 0, ex = 0; for (auto& c : code) { ch += c.changed; ex += (int)c.extra.size(); } if (ch) printf("[live] 기준과 다른 함수 %d개, 스스로 찾은 함수 %d개\n", ch, ex); }
     for (size_t i = 2; i < live_bank_count; i++) { const LiveBank& b = live_banks[i]; bk.push_back({b.name, b.rom, (int32_t)b.ram, b.size, (int32_t)b.ram_end, bf[i - 2].data(), bf[i - 2].size()}); }
     m.banks = bk.data(); m.bank_count = bk.size();
     if (!live_build_rsp(rom, m.audio_ucode, m.njpeg_ucode, err)) return nullptr;

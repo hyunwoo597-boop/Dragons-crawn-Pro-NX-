@@ -8,6 +8,7 @@
 #include "plat.hpp"
 #define XXH_INLINE_ALL
 #include "xxHash/xxhash.h"
+#include "live.hpp"
 #include "rom_ranges.inc"
 static bool read_all(const std::string& p, std::vector<uint8_t>& d, std::string& why) {
     FILE* f = fopen(p.c_str(), "rb"); if (!f) { why = "파일을 열 수 없습니다"; return false; }
@@ -28,13 +29,13 @@ const std::vector<uint8_t>& ob_rom_ref() { return g_rom; }
 bool ob_have_rom() { return !g_rom.empty(); }
 bool ob_take_rom(std::vector<uint8_t>& d) { if (g_rom.empty()) return false; d = std::move(g_rom); g_rom.clear(); return true; }
 static int check(const std::vector<uint8_t>& d, bool any, int& total, std::string& diff) {     // any = 일본판 원본도 받는다 (기기에서 변환할 때)
-    int bad = 0; total = 0; std::vector<uint8_t> t;
+    if (any) return live_check(d.data(), d.size(), total, diff);
+    int bad = 0; total = 0;
     auto one = [&](const RomRange& r) {
         total++; bool ok = r.end <= d.size();
-        if (ok && any) { t.assign(d.begin() + r.start, d.begin() + r.end); for (uint32_t p : rom_patched) if (p >= r.start && p < r.end) t[p - r.start] = 0; ok = XXH3_64bits(t.data(), t.size()) == r.hash; }
-        else if (ok) ok = XXH3_64bits(d.data() + r.start, r.end - r.start) == r.hash;
+        if (ok) ok = XXH3_64bits(d.data() + r.start, r.end - r.start) == r.hash;
         if (!ok) { bad++; diff += std::string(" ") + r.name; } };
-    if (any) for (auto& r : rom_ranges_any) one(r); else for (auto& r : rom_ranges) one(r);
+    for (auto& r : rom_ranges) one(r);
     return bad;
 }
 bool ob_pick_rom(const std::string& dir, uint64_t& hash_out, bool any_ver) {
@@ -49,7 +50,8 @@ bool ob_pick_rom(const std::string& dir, uint64_t& hash_out, bool any_ver) {
             else {
                 uint64_t h = XXH3_64bits(d.data(), d.size()); std::string diff; int total = 0; bad = check(d, any_ver, total, diff);
                 printf("[롬] %s 크기=%zu 순서=%d ID=%.4s 버전=%d CRC=%02X%02X%02X%02X 지문=%016llX 다른 코드=%d/%d%s\n", name.c_str(), d.size(), order, (const char*)&d[0x3B], d[0x3F], d[0x10], d[0x11], d[0x12], d[0x13], (unsigned long long)h, bad, total, diff.c_str());
-                if (!bad) {
+                // 기기에서 바꿀 때는 코드가 조금 다른 판(카트리지판, 새 패치)도 받는다. 열에 하나 넘게 다르면 다른 게임이거나 다른 판이다
+                if (!bad || (any_ver && !memcmp(&d[0x3B], "NOBJ", 4) && bad * 10 <= total)) {
                     g_rom = std::move(d); std::filesystem::remove(dir + "/ob64-kr.cache", ec); std::filesystem::remove(dir + "/ob64-kr.cache.txt", ec);   // 예전 판이 만든 사본 정리
                     hash_out = h; return true;
                 }
