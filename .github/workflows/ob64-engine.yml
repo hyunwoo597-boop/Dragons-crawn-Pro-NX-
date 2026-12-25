@@ -7,6 +7,7 @@ permissions:
 jobs:
   converter-test:      # 변환기를 x86-64와 ARM64에서 무작위 코드로 시험한다 (게임 데이터 없음)
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}

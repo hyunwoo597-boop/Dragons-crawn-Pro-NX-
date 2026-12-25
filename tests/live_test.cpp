@@ -35,7 +35,7 @@ struct Interp {
             case 0: D = S32(t << sa); break; case 2: D = S32(U32(t) >> sa); break; case 3: D = S32(SIGNED(t) >> sa); break; case 4: D = S32(t << (s & 31)); break; case 6: D = S32(U32(t) >> (s & 31)); break; case 7: D = S32(SIGNED(t) >> (s & 31)); break;
             case 16: D = ctx->hi; break; case 18: D = ctx->lo; break; case 17: ctx->hi = s; wd = false; break; case 19: ctx->lo = s; wd = false; break;
             case 24: { int64_t r = S64(S32(s)) * S64(S32(t)); ctx->lo = S32(r); ctx->hi = S32(r >> 32); wd = false; break; } case 25: { uint64_t r = U64(U32(s)) * U64(U32(t)); ctx->lo = S32(r); ctx->hi = S32(r >> 32); wd = false; break; }
-            case 26: ctx->lo = S32(S64(S32(s)) / S64(S32(t))); ctx->hi = S32(S64(S32(s)) % S64(S32(t))); wd = false; break; case 27: ctx->lo = S32(U64(U32(s)) / U64(U32(t))); ctx->hi = S32(U64(U32(s)) % U64(U32(t))); wd = false; break;
+            case 26: if (!S32(t)) { steps = 1 << 20; wd = false; break; } ctx->lo = S32(S64(S32(s)) / S64(S32(t))); ctx->hi = S32(S64(S32(s)) % S64(S32(t))); wd = false; break; case 27: if (!S32(t)) { steps = 1 << 20; wd = false; break; } ctx->lo = S32(U64(U32(s)) / U64(U32(t))); ctx->hi = S32(U64(U32(s)) % U64(U32(t))); wd = false; break;
             case 33: D = ADD32(s, t); break; case 35: D = SUB32(s, t); break; case 36: D = s & t; break; case 37: D = s | t; break; case 38: D = s ^ t; break; case 39: D = ~(s | t); break; case 42: D = SIGNED(s) < SIGNED(t); break; case 43: D = s < t; break;
             case 45: D = s + t; break; case 47: D = s - t; break; case 20: D = t << (s & 63); break; case 22: D = t >> (s & 63); break; case 23: D = SIGNED(t) >> (s & 63); break; case 56: D = t << sa; break; case 58: D = t >> sa; break; case 59: D = SIGNED(t) >> sa; break; case 60: D = t << (sa + 32); break; case 62: D = t >> (sa + 32); break; case 63: D = SIGNED(t) >> (sa + 32); break;
             default: wd = false; live_rare(rdram, ctx, w); } break;
@@ -122,7 +122,9 @@ int main(int argc, char** argv) {
     int n = argc > 1 ? atoi(argv[1]) : 3000, only = argc > 2 ? atoi(argv[2]) : -1; const size_t SZ = 64 << 20; setvbuf(stdout, nullptr, _IONBF, 0); for (int s : {SIGSEGV, SIGBUS, SIGILL, SIGTRAP, SIGFPE, SIGALRM}) signal(s, onsig); A = (uint8_t*)calloc(SZ + (2 << 20), 1) + (1 << 20); Bm = (uint8_t*)calloc(SZ + (2 << 20), 1) + (1 << 20); A += -(uintptr_t)A & 4095; Bm += -(uintptr_t)Bm & 4095;
     if (only >= 0) n = only + 1; for (int k = 0; k < n; k++) {
         if (only >= 0 && k != only) continue; S = k * 1000003ull + 77; for (int i = 0; i < 5; i++) rnd(); G g; g.m64 = k % 4 == 3; g.block(6 + R(60), 0); g.c.push_back(0x03E00008); g.c.push_back(g.simple());
-        if (test(k, g) || only < 0) continue; quiet = true; bool ch = true; while (ch) { ch = false; for (size_t i = 0; i < g.c.size(); i++) if (g.c[i] && g.c[i] != 0x03E00008) { uint32_t w = g.c[i]; g.c[i] = 0; if (test(k, g)) g.c[i] = w; else ch = true; } }     // 틀리는 채로 줄이기
+        quiet = true; const uint64_t h0 = H; const int b0 = bad; bool ok = test(k, g); quiet = false;
+        if (!ok) { memset(A, 0, SZ); memset(Bm, 0, SZ); H = h0; bad = b0; ok = test(k, g); }      // 앞 시험이 엉뚱한 자리에 남긴 값 때문인지 깨끗한 메모리에서 다시 확인
+        if (ok || only < 0) continue; quiet = true; bool ch = true; while (ch) { ch = false; for (size_t i = 0; i < g.c.size(); i++) if (g.c[i] && g.c[i] != 0x03E00008) { uint32_t w = g.c[i]; g.c[i] = 0; if (test(k, g)) g.c[i] = w; else ch = true; } }     // 틀리는 채로 줄이기
         quiet = false; bad = 0; test(k, g); FILE* f = fopen("/tmp/live_min.bin", "wb"); for (uint32_t w : g.c) { uint32_t b = __builtin_bswap32(w); fwrite(&b, 4, 1, f); } fclose(f);
     }
     printf("시험 %d 다름 %d 건너뜀 %d 요약 %016llX\n", total, bad, skipped, (unsigned long long)H); return bad != 0;
