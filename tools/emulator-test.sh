@@ -36,3 +36,25 @@ tap 405 2205 8; tap 360 368 4; shot d-channels
 adb shell pidof $P >> shots/verify.txt
 adb logcat -d -b crash > shots/crash.txt
 adb logcat -d | grep -E "am_proc|Killing|Process.*died|Force|fourthtube.*(kill|died|Displayed|START)|lowmemory|AndroidRuntime" | tail -60 > shots/life.txt
+cat > cap.py <<'P'
+import json,urllib.request as U
+C={"client":{"hl":"ko","gl":"KR","clientName":"MWEB","clientVersion":"2.20261201.01.00","utcOffsetMinutes":540}}
+def post(b):
+    b["context"]=C; r=U.Request("https://m.youtube.com/youtubei/v1/browse?prettyPrint=false",json.dumps(b).encode(),{"Content-Type":"application/json"}); return json.load(U.urlopen(r))
+def tok(o):
+    if isinstance(o,dict):
+        if 'continuationItemRenderer' in o: return o['continuationItemRenderer']['continuationEndpoint']['continuationCommand']['token']
+        o=list(o.values())
+    if isinstance(o,list):
+        for v in o:
+            t=tok(v)
+            if t: return t
+for n,i in(('nasa','UCLA_DiR1FfKNvjuUpBHmylQ'),('jawed','UC4QobU6STFB0P71PMvOGN5A')):
+    for k,p in(('shorts','EgZzaG9ydHPyBgUKA5oBAA=='),('streams','EgdzdHJlYW1z8gYECgJ6AA==')):
+        try:
+            d=post({"browseId":i,"params":p}); json.dump(d,open(f'shots/{n}-{k}.json','w'))
+            t=tok(d['contents'])
+            if t: json.dump(post({"continuation":t}),open(f'shots/{n}-{k}-2.json','w'))
+        except Exception as e: print(n,k,e)
+P
+python3 cap.py > shots/cap.txt 2>&1
