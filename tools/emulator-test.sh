@@ -23,3 +23,8 @@ tap 405 2205 6; tap 480 960 3; shot 8-subch
 adb logcat -d | grep -E "chromium|AndroidRuntime|fourthtube" | tail -200 > shots/log.txt
 adb shell pidof $P || { echo "앱이 죽었음"; exit 1; }
 ! grep -q "FATAL EXCEPTION" shots/log.txt
+# 정식 서명된 배포 APK 검증·설치·실행
+set -e
+"$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/apksigner" verify -v --print-certs release/FourthTube-Android-1.0.apk > shots/verify.txt 2>&1
+adb uninstall $P; adb install release/FourthTube-Android-1.0.apk >> shots/verify.txt
+adb shell am start -W -n $P/.MainActivity; sleep 8; shot 9-release; adb shell pidof $P >> shots/verify.txt
