@@ -6,6 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:">
 <title>오우거배틀 64 스위치 NSP 제작기</title>
 <style>
+html{color-scheme:dark}
 :root{--bg:#171a30;--card:#212643;--line:#3a4169;--text:#f1eee4;--sub:#b3b4c9;--gold:#dfb868;--gold-ink:#241a08;--ok:#8fd19e;--bad:#ff9d8f}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 system-ui,"Noto Sans KR",sans-serif;padding:20px 16px 48px;word-break:keep-all;overflow-wrap:anywhere}
@@ -85,7 +86,7 @@ ol{margin:10px 0 0;padding-left:22px}ol li{margin-bottom:8px}
 <ol>
 <li>저장된 NSP를 SD카드에 옮겨 DBI 같은 설치 프로그램으로 설치합니다. 커펌과 사인패치가 필요합니다.</li>
 <li>홈 메뉴에서 게임을 켜면 사용자를 고르고 시작합니다. 세이브는 그 사용자의 세이브 데이터에 저장됩니다.</li>
-<li>처음 켤 때는 게임 코드를 변환하느라 검은 화면이 몇 초 나올 수 있습니다. 켤 때마다 잠깐씩 걸립니다.</li>
+<li>켤 때마다 롬의 게임 코드를 스위치에 맞게 바꾸므로, 검은 화면이 몇 초 나온 뒤 시작합니다.</li>
 </ol>
 </section>
 
@@ -141,7 +142,7 @@ const codeWrong = r => DATA.ranges.filter(([a, b, h]) => { if (b > r.length) ret
 const isKo = r => [6, 0xd4, 0x66, 0xe4, 0xd0, 0xac, 0xd4, 0x78].every((v, i) => r[DATA.patched[i]] === v);
 function checkRom(r) { // 쓸 수 없으면 까닭을 던진다
   const id = String.fromCharCode(...r.subarray(0x3B, 0x3F)); if (id === 'NOBE') throw Error('북미판입니다. 일본판 Rev 1이 필요합니다'); if (id !== 'NOBJ') throw Error('오우거배틀 64 롬이 아닙니다 (' + id.replace(/[^ -~]/g, '?') + ')');
-  if (!r[0x3F]) throw Error('일본판이지만 Rev 0입니다. Rev 1이 필요합니다'); const n = codeWrong(r); if (n) throw Error(r.length < 41943040 ? '롬 크기가 다릅니다 (' + mb(r.length) + ', 40.0MB여야 함)' : '게임 코드가 원본과 다릅니다 (' + DATA.ranges.length + '곳 중 ' + n + '곳). 손대지 않은 일본판 Rev 1인지 확인해 주세요');
+  if (!r[0x3F]) throw Error('일본판이지만 Rev 0입니다. Rev 1이 필요합니다'); if (r.length !== 41943040) throw Error('롬 크기가 다릅니다 (' + mb(r.length) + ', 40.0MB여야 함)'); const n = codeWrong(r); if (n) throw Error('게임 코드가 원본과 다릅니다 (' + DATA.ranges.length + '곳 중 ' + n + '곳). 손대지 않은 일본판 Rev 1인지 확인해 주세요');
 }
 async function combine() { // 고른 롬과 패치로 넣을 롬을 만든다
   const R = items.rom, P = items.patch; R.data = null; P.li.hidden = !wantKo(); P.skip = !wantKo();
@@ -150,8 +151,8 @@ async function combine() { // 고른 롬과 패치로 넣을 롬을 만든다
   if (!wantKo()) { R.data = R.raw; return R.set('ok', R.file + ' · 일본판 Rev 1, 일본어 그대로'); }
   R.set('ok', R.file + ' · 일본판 Rev 1'); if (!P.raw) { if (P.li.className !== 'bad') P.set(''); return; }
   P.set('', '한글 패치를 적용하는 중…'); await rest(); const o = PATCH.apply(P.raw, P.w, R.raw);
-  if (!o || PATCH.wrong(o, P.w)) { P.raw = null; return P.set('bad', P.file + ' — 이 롬에 맞는 패치가 아닙니다. 롬이 손대지 않은 일본판 Rev 1인지도 확인해 주세요'); }
-  if (codeWrong(o)) { P.raw = null; return P.set('bad', P.file + ' — 이 도구가 아직 지원하지 않는 버전의 패치입니다'); }
+  if (!o || PATCH.wrong(o, P.w)) return P.set('bad', P.file + ' — 이 롬에 맞는 패치가 아닙니다. 롬이 손대지 않은 일본판 Rev 1인지도 확인해 주세요');
+  if (codeWrong(o)) return P.set('bad', P.file + ' — 이 도구가 아직 지원하지 않는 버전의 패치입니다');
   R.data = o; P.set('ok', P.file + ' · 적용됨');
 }
 async function take(name, d) { // 내용으로 종류를 알아낸다. 쓰지 않는 파일이면 이름을 돌려준다
@@ -173,7 +174,7 @@ function info() { // 입력한 게임 정보 검사
 }
 function refresh() {
   const P = items.patch, left = Object.values(items).filter(i => i === P ? !P.skip && !P.raw : i === items.rom ? !i.raw : !i.data).map(i => i.name), i = info(), bad = typeof i === 'string'; show('optErr', bad ? i : ''); $('make').disabled = busy || reading || left.length > 0 || bad || !items.rom.data;
-  if (!busy) $('state').textContent = left.length ? '남은 파일: ' + left.join(', ') : bad ? '게임 정보를 확인해 주세요.' : '준비됐습니다. 몇 초면 끝납니다.';
+  if (!busy) $('state').textContent = left.length ? '남은 파일: ' + left.join(', ') : bad ? '게임 정보를 확인해 주세요.' : reading ? '파일을 읽는 중입니다…' : !items.rom.data ? '위에 표시된 문제를 확인해 주세요.' : '준비됐습니다. 몇 초면 끝납니다.';
 }
 for (const id of ['title', 'author', 'version', 'tid']) $(id).oninput = () => { reset(); refresh(); };
 function reset() { $('done').hidden = true; $('make').className = 'main'; $('make').textContent = 'NSP 만들기'; if (url) { URL.revokeObjectURL(url); url = null; } }
@@ -187,7 +188,7 @@ $('make').onclick = async () => {
   try {
     await rest();
     const o = await NSP.build({ ...i, icon, main: bytes(DATA.main), npdm: bytes(DATA.npdm), files: [['rom.z64', items.rom.data]], keys: items.keys.data }, p => { $('bar').value = p; });
-    url = URL.createObjectURL(new Blob([o], { type: 'application/octet-stream' })); $('save').href = url; $('save').download = 'OB64_v' + i.version.replace(/[^0-9A-Za-z._-]/g, '_') + '_' + i.t + '.nsp'; $('done').hidden = false; $('make').className = 'plain'; $('make').textContent = '다시 만들기'; saveKeys(); busy = false; refresh(); $('state').textContent = '완성됐습니다 (' + mb(o.length) + '). 아래 버튼으로 저장하세요.';
+    url = URL.createObjectURL(new Blob([o], { type: 'application/octet-stream' })); $('save').href = url; $('save').download = (items.rom.ko || wantKo() ? 'OB64KR_v' : 'OB64JP_v') + i.version.replace(/[^0-9A-Za-z._-]/g, '_') + '_' + i.t + '.nsp'; $('done').hidden = false; $('make').className = 'plain'; $('make').textContent = '다시 만들기'; saveKeys(); busy = false; refresh(); $('state').textContent = '완성됐습니다 (' + mb(o.length) + '). 아래 버튼으로 저장하세요.';
   } catch (x) { busy = false; refresh(); show('err', '만들지 못했습니다: ' + (/alloc|memory|length/i.test(x.message) ? '메모리가 부족합니다. 다른 앱과 탭을 닫고 다시 해 주세요.' : x.message)); }
   $('bar').hidden = true;
 };
