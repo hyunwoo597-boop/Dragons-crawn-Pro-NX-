@@ -27,6 +27,7 @@ jobs:
   emulator:
     needs: build
     runs-on: ubuntu-latest
+    permissions: { contents: write }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -45,3 +46,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: shots, path: shots }
+      - name: 결과를 -out 브랜치로
+        if: always()
+        run: |
+          mkdir out; cp unsigned.apk test.apk out/; cp -r shots out/ || true; cd out
+          git init -q -b fourthtube-android-out; git add -A
+          git -c user.name=hyunwoo597-boop -c user.email=hyunwoo597@gmail.com commit -qm "빌드 결과"
+          git push -qf https://x-access-token:${{ github.token }}@github.com/${{ github.repository }} fourthtube-android-out
