@@ -7,7 +7,13 @@ adb install test.apk || exit 1
 adb logcat -c
 adb shell am start -W -n $P/.MainActivity; sleep 12; shot 1-home
 send 'nintendo'; sleep 10; shot 2-search
-send 'https://youtu.be/jNQXAC9IVRw'; sleep 20; shot 3-play
+send 'https://youtu.be/M7lc1UVf-VE'; sleep 20; shot 3a-play
+send 'https://youtu.be/aqz-KE-bpKQ'; sleep 15; shot 3b-play
+send 'https://youtu.be/jNQXAC9IVRw'; sleep 15; shot 3-play
+C='"context":{"client":{"hl":"ko","gl":"KR","clientName":"MWEB","clientVersion":"2.20261201.01.00"}}'
+curl -s -H 'Content-Type: application/json' -d "{\"videoId\":\"jNQXAC9IVRw\",$C}" 'https://m.youtube.com/youtubei/v1/next?prettyPrint=false' > shots/next.json
+curl -s -H 'Content-Type: application/json' -d "{\"browseId\":\"UC4QobU6STFB0P71PMvOGN5A\",\"params\":\"EgZ2aWRlb3PyBgQKAjoA\",$C}" 'https://m.youtube.com/youtubei/v1/browse?prettyPrint=false' > shots/chan.json
+curl -s 'https://www.youtube.com/feeds/videos.xml?channel_id=UC4QobU6STFB0P71PMvOGN5A' > shots/rss.xml
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation 1; sleep 5; shot 4-land
 adb shell settings put system user_rotation 0; sleep 4
