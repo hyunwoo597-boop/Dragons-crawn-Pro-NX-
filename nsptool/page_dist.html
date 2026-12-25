@@ -105,12 +105,12 @@ ol{margin:10px 0 0;padding-left:22px}ol li{margin-bottom:8px}
 </script>
 <script>
 'use strict';
-const DATA = { main: '@MAIN@', npdm: '@NPDM@', icon: '@ICON@', ranges: @RANGES@, patched: @PATCHED@ };   // ranges: 게임 코드 구역의 지문. patched: 한글 패치가 고치는 코드 자리
+const DATA = { main: '@MAIN@', npdm: '@NPDM@', icon: '@ICON@', fn: '@FN@', blk: '@BLK@', patched: @PATCHED@ };   // fn: 게임 함수의 자리와 지문. blk: 원본 롬 16KB 구역의 지문(0 = 모름). patched: 한글 패치가 고치는 코드 자리
 const $ = id => document.getElementById(id), bytes = b => { const s = atob(b), o = new Uint8Array(s.length); for (let i = 0; i < o.length; i++) o[i] = s.charCodeAt(i); return o; };
 let icon = bytes(DATA.icon), busy = false, url = null;
 $('logo').src = $('icon').src = 'data:image/jpeg;base64,' + DATA.icon;
 const items = {
-  rom: { name: '일본판 원본 롬 (Rev 1)', help: 'Ogre Battle 64 일본판 · .z64 .n64 .v64 파일' },
+  rom: { name: '일본판 원본 롬', help: '카트리지판·버추얼 콘솔판 모두 됩니다 · .z64 .n64 .v64 .zip' },
   patch: { name: '한글 패치', help: '위 링크에서 받은 .xdelta 파일' },
   keys: { name: 'prod.keys', help: 'Lockpick_RCM으로 내 스위치에서 뽑은 키. 보통 SD카드의 switch 폴더에 있습니다' }
 };
@@ -137,30 +137,47 @@ async function unzip(d) { // zip 안의 파일들을 꺼낸다
   return o;
 }
 const wantKo = () => $('koYes').checked;
-// 게임 코드가 이 엔진과 맞는지. 한글 패치가 고치는 자리는 0으로 보고 재므로 일본판과 한글판이 같은 값이 된다
-const codeWrong = r => DATA.ranges.filter(([a, b, h]) => { if (b > r.length) return true; const t = r.slice(a, b); for (const p of DATA.patched) if (p >= a && p < b) t[p - a] = 0; return NSP.hex(NSP.sha256(t)).slice(0, 16) !== h; }).length;
+// 롬이 기준 롬과 얼마나 다른지. 지문만 비교한다. 조금 다른 판(카트리지판과 버추얼 콘솔판처럼)은 엔진이 맞춰서 돌린다
+const FN = new DataView(bytes(DATA.fn).buffer), BLK = new DataView(bytes(DATA.blk).buffer), SIZE = 41943040;
+const mix = (r, a, e) => { let h = 2166136261; for (; a < e; a++) h = Math.imul(h ^ r[a], 16777619); h = (h ^ h >>> 16) & 0xffff; return h || 1; };
+function codeWrong(r) { // 다른 함수 수. 한글 패치가 고치는 자리는 0으로 보고 재므로 일본판과 한글판이 같은 값이 된다
+  const keep = DATA.patched.map(p => r[p]); for (const p of DATA.patched) r[p] = 0; let n = 0;
+  for (let i = 0; i < FN.byteLength; i += 8) { const a = FN.getUint32(i, true); if (mix(r, a, a + FN.getUint16(i + 4, true) * 4) !== FN.getUint16(i + 6, true)) n++; }
+  DATA.patched.forEach((p, i) => r[p] = keep[i]); return n;
+}
+function dataWrong(r, from = 0) { let n = 0; for (let i = from; i < BLK.byteLength / 2; i++) { const w = BLK.getUint16(i * 2, true); if (w && mix(r, i * 16384, i * 16384 + 16384) !== w) n++; } return n; } // 다른 구역 수
+const FNS = FN.byteLength / 8, BLKS = (() => { let n = 0; for (let i = 0; i < BLK.byteLength; i += 2) n += BLK.getUint16(i, true) > 0; return n; })(), many = (n, all) => n * 10 > all; // 열에 하나 넘게 다르면 다른 게임판
+const crc = (() => { const T = new Uint32Array(256); for (let i = 0; i < 256; i++) { let c = i; for (let k = 0; k < 8; k++) c = c & 1 ? c >>> 1 ^ 0xEDB88320 : c >>> 1; T[i] = c; } return r => { let c = -1; for (let i = 0; i < r.length; i++) c = c >>> 8 ^ T[(c ^ r[i]) & 255]; return ~c >>> 0; }; })();
+const KNOWN = { 0x845b8711: '일본판 카트리지판', 0x991f569c: '일본판 버추얼 콘솔판', 0x27ea3320: '일본판, 불량 덤프로 알려진 롬이라 게임이 멈출 수 있음' };
 const isKo = r => [6, 0xd4, 0x66, 0xe4, 0xd0, 0xac, 0xd4, 0x78].every((v, i) => r[DATA.patched[i]] === v);
-function checkRom(r) { // 쓸 수 없으면 까닭을 던진다
-  const id = String.fromCharCode(...r.subarray(0x3B, 0x3F)); if (id === 'NOBE') throw Error('북미판입니다. 일본판 Rev 1이 필요합니다'); if (id !== 'NOBJ') throw Error('오우거배틀 64 롬이 아닙니다 (' + id.replace(/[^ -~]/g, '?') + ')');
-  if (!r[0x3F]) throw Error('일본판이지만 Rev 0입니다. Rev 1이 필요합니다'); if (r.length !== 41943040) throw Error('롬 크기가 다릅니다 (' + mb(r.length) + ', 40.0MB여야 함)'); const n = codeWrong(r); if (n) throw Error('게임 코드가 원본과 다릅니다 (' + DATA.ranges.length + '곳 중 ' + n + '곳). 손대지 않은 일본판 Rev 1인지 확인해 주세요');
+const fit = r => { // 뒤쪽 빈 곳을 잘라 내거나 덧붙인 롬은 원래 크기로 맞춘다
+  if (r.length > SIZE) { const c = r[SIZE]; if (c && c !== 255) return r; for (let i = SIZE; i < r.length; i++) if (r[i] !== c) return r; return r.slice(0, SIZE); }
+  if (r.length < SIZE && r.length > SIZE - 0x100000) { const o = new Uint8Array(SIZE).fill(255); o.set(r); return dataWrong(o, r.length >> 14) ? r : o; } return r; };
+function checkRom(r) { // 쓸 수 없으면 까닭을 던지고, 쓸 수 있으면 어떤 롬인지 돌려준다
+  const id = String.fromCharCode(...r.subarray(0x3B, 0x3F)), v = r[0x3F]; if (/^NOB[^J]$/.test(id)) throw Error('영어판(북미·유럽) 롬입니다. 한글 패치는 일본판에 맞춰 만들어졌고 영어판은 글과 프로그램의 자리가 모두 달라 쓸 수 없습니다. 일본판 롬을 골라 주세요');
+  if (id !== 'NOBJ') throw Error('오우거배틀 64 롬이 아닙니다 (' + id.replace(/[^ -~]/g, '?') + ')'); if (r.length !== SIZE) throw Error('롬 크기가 다릅니다 (' + mb(r.length) + ', 40.0MB여야 함). 덜 받아진 파일인지 확인해 주세요');
+  const n = codeWrong(r), ko = isKo(r), m = ko ? 0 : dataWrong(r); if (many(n, FNS) || many(m, BLKS)) throw Error('일본판이지만 내용이 많이 다릅니다 (Rev ' + v + ', 프로그램 ' + FNS + '곳 중 ' + n + '곳' + (ko ? '' : ', 자료 ' + BLKS + '곳 중 ' + m + '곳') + '). 손상됐거나 크게 고친 롬입니다');
+  if (ko) return '한글 패치가 이미 적용된 롬' + (n ? ' (프로그램 ' + n + '곳 다름)' : ''); return KNOWN[crc(r)] || (n + m ? '일본판 Rev ' + v + ' (기준 롬과 프로그램 ' + n + '곳, 자료 ' + m + '곳 다름)' : '일본판 Rev ' + v);
 }
 async function combine() { // 고른 롬과 패치로 넣을 롬을 만든다
   const R = items.rom, P = items.patch; R.data = null; P.li.hidden = !wantKo(); P.skip = !wantKo();
   if (!R.raw) { if (P.raw) P.set('ok', P.file + ' · 롬을 고르면 적용합니다'); else if (P.li.className !== 'bad') P.set(''); return; }
-  if (R.ko) { R.data = R.raw; R.set('ok', R.file + ' · 한글 패치가 이미 적용된 롬'); P.skip = true; P.set(P.raw || wantKo() ? 'ok' : '', '이미 적용된 롬이라 필요 없습니다'); return; }
-  if (!wantKo()) { R.data = R.raw; return R.set('ok', R.file + ' · 일본판 Rev 1, 일본어 그대로'); }
-  R.set('ok', R.file + ' · 일본판 Rev 1'); if (!P.raw) { if (P.li.className !== 'bad') P.set(''); return; }
+  if (R.ko) { R.data = R.raw; R.set('ok', R.file + ' · ' + R.kind); P.skip = true; P.set(P.raw || wantKo() ? 'ok' : '', '이미 적용된 롬이라 필요 없습니다'); return; }
+  if (!wantKo()) { R.data = R.raw; return R.set('ok', R.file + ' · ' + R.kind + ' · 일본어 그대로'); }
+  R.set('ok', R.file + ' · ' + R.kind); if (!P.raw) { if (P.li.className !== 'bad') P.set(''); return; }
   P.set('', '한글 패치를 적용하는 중…'); await rest(); const o = PATCH.apply(P.raw, P.w, R.raw);
-  if (!o || PATCH.wrong(o, P.w)) return P.set('bad', P.file + ' — 이 롬에 맞는 패치가 아닙니다. 롬이 손대지 않은 일본판 Rev 1인지도 확인해 주세요');
-  if (codeWrong(o)) return P.set('bad', P.file + ' — 이 도구가 아직 지원하지 않는 버전의 패치입니다');
-  R.data = o; P.set('ok', P.file + ' · 적용됨');
+  // 원본이 패치의 기준 롬과 조금 다르면 검사값도 달라진다. 원본은 위에서 확인했으니 패치가 고치는 자리가 제대로 들어갔는지로 본다
+  const off = o ? PATCH.wrong(o, P.w) : 0; if (!o || o.length !== SIZE || off && !isKo(o)) return P.set('bad', P.file + ' — 이 롬에 맞는 패치가 아닙니다');
+  if (many(codeWrong(o), FNS)) return P.set('bad', P.file + ' — 이 도구가 아직 지원하지 않는 버전의 패치입니다');
+  R.data = o; P.set('ok', P.file + ' · 적용됨' + (off ? ' (원본이 패치 기준 롬과 조금 달라, 다른 부분은 고른 롬의 것을 그대로 씀)' : ''));
 }
 async function take(name, d) { // 내용으로 종류를 알아낸다. 쓰지 않는 파일이면 이름을 돌려준다
   if (d[0] === 0x50 && d[1] === 0x4b && d[2] === 3 && d[3] === 4) { let used = false, all = await unzip(d); for (const [n, b] of all) if (!await take(n, b)) used = true; return used ? '' : name; }
   if (d[0] === 0xd6 && d[1] === 0xc3 && d[2] === 0xc4) { const P = items.patch; P.file = name; if (!wantKo()) { $('koYes').checked = true; setMode(); } try { P.w = PATCH.windows(d); P.raw = d; } catch (x) { P.raw = null; P.set('bad', name + ' — ' + x.message); } return ''; }
   if (d.length < 0x400000) { const t = new TextDecoder().decode(d); if (/header_key|key_area_key|master_key/.test(t)) { const k = NSP.parseKeys(t); if (!k.header || !k.area) { items.keys.data = null; items.keys.set('bad', (k.header ? 'key_area_key_application_00' : 'header_key') + ' 키가 들어 있지 않습니다. Lockpick_RCM으로 다시 뽑아 주세요'); return ''; } items.keys.data = k; $('keepRow').hidden = !canKeep; items.keys.set('ok', name + ' · 필요한 키 2개 확인'); return ''; } return name; }
-  const r = NSP.normalizeRom(d), R = items.rom; if (!r) return name;
-  R.set('', '롬을 확인하는 중…'); await rest(); R.file = name; try { checkRom(r); R.raw = r; R.ko = isKo(r); } catch (x) { R.raw = R.data = null; R.set('bad', name + ' — ' + x.message); } return '';
+  if ((d[0] === 0x37 && d[1] === 0x7a && d[2] === 0xbc) || (d[0] === 0x52 && d[1] === 0x61 && d[2] === 0x72 && d[3] === 0x21)) throw Error('7z·rar은 압축을 풀어서 골라 주세요');
+  let r = NSP.normalizeRom(d); const R = items.rom; if (!r) return name;
+  R.set('', '롬을 확인하는 중…'); await rest(); R.file = name; try { r = fit(r); R.kind = checkRom(r); R.raw = r; R.ko = isKo(r); } catch (x) { R.raw = R.data = null; R.set('bad', name + ' — ' + x.message); } return '';
 }
 async function work(fn) { reading = true; for (const id of ['pick', 'koYes', 'koNo']) $(id).disabled = true; refresh(); try { await fn(); await combine(); } catch (x) { show('pickErr', /alloc|memory|length/i.test(x.message) ? '메모리가 부족합니다. 다른 앱과 탭을 닫고 다시 해 주세요.' : x.message); } reading = false; for (const id of ['pick', 'koYes', 'koNo']) $(id).disabled = false; refresh(); }
 $('file').onchange = e => { if (busy || reading) return; const fs = [...e.target.files]; show('pickErr'); work(async () => { const unknown = []; for (const f of fs) { try { const u = await take(f.name, new Uint8Array(await f.arrayBuffer())); if (u) unknown.push(u); } catch (x) { unknown.push(f.name + ' (' + x.message + ')'); } } if (unknown.length) show('pickErr', '쓰지 않는 파일: ' + unknown.join(', ')); }); };
