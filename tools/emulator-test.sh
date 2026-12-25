@@ -10,16 +10,16 @@ send 'nintendo'; sleep 10; shot 2-search
 send 'https://youtu.be/M7lc1UVf-VE'; sleep 20; shot 3a-play
 send 'https://youtu.be/aqz-KE-bpKQ'; sleep 15; shot 3b-play
 send 'https://youtu.be/jNQXAC9IVRw'; sleep 15; shot 3-play
-C='"context":{"client":{"hl":"ko","gl":"KR","clientName":"MWEB","clientVersion":"2.20261201.01.00"}}'
-curl -s -H 'Content-Type: application/json' -d "{\"videoId\":\"jNQXAC9IVRw\",$C}" 'https://m.youtube.com/youtubei/v1/next?prettyPrint=false' > shots/next.json
-curl -s -H 'Content-Type: application/json' -d "{\"browseId\":\"UC4QobU6STFB0P71PMvOGN5A\",\"params\":\"EgZ2aWRlb3PyBgQKAjoA\",$C}" 'https://m.youtube.com/youtubei/v1/browse?prettyPrint=false' > shots/chan.json
-curl -s 'https://www.youtube.com/feeds/videos.xml?channel_id=UC4QobU6STFB0P71PMvOGN5A' > shots/rss.xml
+tap() { adb shell input tap $1 $2; sleep ${3:-4}; }
+tap 960 1435 2; tap 378 1602 6; shot 3c-comments
+tap 405 2205 9; shot 3d-subs
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation 1; sleep 5; shot 4-land
 adb shell settings put system user_rotation 0; sleep 4
 adb shell input keyevent KEYCODE_HOME; sleep 5; shot 5-pip
 adb shell am start -n $P/.MainActivity; sleep 5; shot 6-return
 adb shell input keyevent KEYCODE_BACK; sleep 3; shot 7-back
+tap 405 2205 6; tap 480 960 3; shot 8-subch
 adb logcat -d | grep -E "chromium|AndroidRuntime|fourthtube" | tail -200 > shots/log.txt
 adb shell pidof $P || { echo "앱이 죽었음"; exit 1; }
 ! grep -q "FATAL EXCEPTION" shots/log.txt

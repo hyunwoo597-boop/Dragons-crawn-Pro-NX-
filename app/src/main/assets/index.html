@@ -164,6 +164,7 @@ function parse(root) {
 }
 function watchInfo(d) {
   const owner = find(d, 'slimOwnerRenderer') || find(d, 'videoOwnerRenderer') || {};
+  const cb = find(d, 'channelBarHeaderViewModel') || {}, sub = find(d, 'subscribeButtonViewModel') || {}; // 2026년 하반기 구조
   const info = find(d, 'slimVideoInformationRenderer') || {}, vm = find(d, 'videoMetadataViewModel') || {};
   const desc = find(d, 'expandableVideoDescriptionBodyRenderer') || {};
   const body = desc.attributedDescriptionBodyText || desc.descriptionBodyText || get(find(d, 'slimVideoDescriptionRenderer'), 'description');
@@ -175,9 +176,9 @@ function watchInfo(d) {
     const c = find(s.content, 'continuationItemRenderer');
     comments = comments || get(find(c, 'continuationCommand'), 'token') || get(find(s.content, 'reloadContinuationData'), 'continuation') || '';
   });
-  return { title: text(head.title) || text(info.title) || text(vm.title), author: text(owner.channelName) || text(owner.title) || text(head.channel),
-    cid: channelOf(owner.navigationEndpoint) || channelOf(owner), icon: pic(get(owner, 'thumbnail.thumbnails')),
-    subs: text(owner.expandedSubtitle) || text(owner.subscriberCountText),
+  return { title: text(head.title) || text(info.title) || text(vm.title), author: text(owner.channelName) || text(owner.title) || text(cb.title) || text(head.channel),
+    cid: channelOf(owner.navigationEndpoint) || channelOf(owner) || sub.channelId || '', icon: pic(get(owner, 'thumbnail.thumbnails')) || pic(find(cb.avatar, 'sources')),
+    subs: text(owner.expandedSubtitle) || text(owner.subscriberCountText) || (text(cb.subtitle) && '구독자 ' + text(cb.subtitle) + '명'),
     info: [text(head.views), text(head.publishDate)].filter(Boolean).join(' · ') || text(info.collapsedSubtitle), desc: text(body), comments };
 }
 function parseComments(d) {
@@ -315,7 +316,7 @@ const views = {
     if (!subs.length) { listEl.append(message('구독한 채널이 없습니다. 영상이나 채널 화면에서 구독을 누르면 이 기기에 저장됩니다.')); return; }
     if (s.tab) { subs.forEach(c => listEl.append(row({ type: 'channel', id: c.id, title: c.title, icon: c.icon }))); return; }
     return feed(s, live, 'new' + subs.map(c => c.id).join(), async () => {
-      const got = await Promise.all(subs.map(c => request('https://www.youtube.com/feeds/videos.xml?channel_id=' + encodeURIComponent(c.id)).then(rss).catch(() => null)));
+      const got = await Promise.all(subs.map(c => request('https://www.youtube.com/feeds/videos.xml?channel_id=' + encodeURIComponent(c.id)).then(rss).then(a => { if (!a.length) throw 0; return a; }).catch(() => latest(c)).catch(() => null)));
       if (got.every(g => !g)) throw new Error('새 영상 목록 응답 없음');
       return { items: [].concat(...got.filter(Boolean)).sort((a, b) => b.t - a.t).slice(0, 100), next: '' };
     });
@@ -333,6 +334,15 @@ const views = {
       el('div', 'desc', 'FourthTube Android 1.0\n3DS 홈브루 FourthTube를 바탕으로 만든 비공식 앱 (GPL-3.0)'));
   }
 };
+/* RSS가 막히면 채널 페이지에서 최근 영상을 가져온다. */
+async function latest(c) {
+  const d = await api('browse', { browseId: c.id, params: 'EgZ2aWRlb3PyBgQKAjoA' });
+  const unit = { '초': 1 / 60, '분': 1, '시간': 60, '일': 1440, '주': 10080, '개월': 43200, '년': 525600 };
+  return parse(d).items.filter(v => v.type === 'video').slice(0, 10).map(v => {
+    const m = /(\d+)\s*(초|분|시간|일|주|개월|년)\s*전/.exec(v.info);
+    return Object.assign(v, { author: v.author || c.title, cid: c.id, t: m ? Date.now() - m[1] * unit[m[2]] * 60000 : 0 });
+  });
+}
 function rss(x) {
   const d = new DOMParser().parseFromString(x, 'text/xml');
   return Array.from(d.getElementsByTagName('entry')).map(e => {
