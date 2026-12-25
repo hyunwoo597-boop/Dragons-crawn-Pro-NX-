@@ -10,6 +10,10 @@ adb shell am start -W -n $P/.MainActivity; sleep 12; shot 1-home
 adb logcat -d | grep -E "chromium|AndroidRuntime|fourthtube" | tail -200 > shots/log.txt
 adb shell pidof $P || { echo "앱이 죽었음"; exit 1; }
 ! grep -q "FATAL EXCEPTION" shots/log.txt
+# 정식 서명 APK: 검증 후 1.0 위에 덮어 설치
+"$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/apksigner" verify -v release/FourthTube-Android-1.1.apk > shots/verify.txt 2>&1 || exit 1
+adb uninstall $P; adb install release/old-1.0.apk && adb install -r release/FourthTube-Android-1.1.apk >> shots/verify.txt || exit 1
+adb shell dumpsys package $P | grep versionName >> shots/verify.txt
 # 구독 파일 가져오기: ZIP을 만들어 파일 선택창에서 직접 고른다
 touch_text() { # 화면에서 글자를 찾아 누름
   adb shell uiautomator dump /sdcard/u.xml >/dev/null; adb exec-out cat /sdcard/u.xml > u.xml
@@ -28,6 +32,7 @@ adb push takeout-test.zip /sdcard/Download/; adb shell am broadcast -a android.i
 adb shell am start -n $P/.MainActivity; sleep 3
 tap 945 2205 2; shot a0-settings
 tap 400 681 6; shot a-picker
-touch_text takeout-test 8; shot b-imported; cp u.xml shots/
+sleep 8; touch_text takeout-test 8; shot b-imported; cp u.xml shots/
 tap 405 2205 15; shot c-newvideos
 tap 500 368 4; shot d-channels
+adb shell pidof $P >> shots/verify.txt
