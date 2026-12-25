@@ -1,0 +1,18 @@
+12-25 07:18:52.792  1451  3277 I Checkin : [CheckinOperation] Starting Checkin: Default Task Reason : 1 Force : false UserId : 0 Start time : 61429
+12-25 07:18:57.680  1726  2687 I MicroDetectionWorker: Initializing MicroDataManager InitializeType-2, isForced-true, isActivePhoneEnrollment-false isActiveGoogleHomeEnrollment-false
+12-25 07:19:02.110   521   572 I ActivityManager: Killing 4338:com.google.android.settings.intelligence/u0a118 (adj 0): change com.google.android.settings.intelligence
+12-25 07:19:10.331  5363  5363 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-25 07:19:10.345  5363  5363 I AndroidRuntime: Using default boot image
+12-25 07:19:10.345  5363  5363 I AndroidRuntime: Leaving lock profiling enabled
+12-25 07:19:10.534  5363  5363 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-25 07:19:11.677  5363  5363 D AndroidRuntime: Shutting down VM
+12-25 07:19:13.424   132   132 I lowmemorykiller: lmkd data connection established
+12-25 07:19:13.508   132   132 I lowmemorykiller: Using psi monitors for memory pressure detection
+12-25 07:19:13.508   132   132 I lowmemorykiller: Properties reinitilized
+12-25 07:19:13.509  5473  5473 I lowmemorykiller: lmkd updated properties successfully
+12-25 07:19:13.509   132   132 I lowmemorykiller: lmkd data connection dropped
+12-25 07:19:13.509   132   132 I lowmemorykiller: closing lmkd data connection
+12-25 07:19:17.235   521  2219 I ActivityManager: Process com.google.android.gms (pid 1451) has died: fg  BFGS
+12-25 07:19:17.259   521  2378 I ActivityManager: Process com.google.android.gms.persistent (pid 1395) has died: fg  BFGS
+12-25 07:19:17.675   521  2378 I ActivityManager: Process com.google.android.gms.ui (pid 4509) has died: fg  SVC 
+12-25 07:19:27.682  5651  5913 I Checkin : [CheckinOperation] Starting Checkin: Default Task Reason : 1 Force : false UserId : 0 Start time : 96320
