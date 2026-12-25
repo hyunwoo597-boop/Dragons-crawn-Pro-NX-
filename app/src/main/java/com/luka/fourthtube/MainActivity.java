@@ -21,16 +21,23 @@ import android.widget.FrameLayout;
 
 import org.json.JSONObject;
 
+import java.io.BufferedInputStream;
+import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 /** 화면은 assets/index.html, 이 클래스는 네트워크·전체화면·PIP·공유 연결만 맡는다. */
 public class MainActivity extends Activity {
@@ -38,7 +45,7 @@ public class MainActivity extends Activity {
     private static final String HOST = "com.luka.fourthtube";
     private static final String HOME = "https://" + HOST + "/index.html";
 
-    private final ExecutorService pool = Executors.newFixedThreadPool(4);
+    private final ExecutorService pool = Executors.newFixedThreadPool(10);
     private FrameLayout root;
     private WebView web;
     private View fullView;
@@ -104,6 +111,43 @@ public class MainActivity extends Activity {
         if (fullView != null) { exitFull(); return; }
         if (!pageReady) { super.onBackPressed(); return; }
         web.evaluateJavascript("App.back()", r -> { if (!"true".equals(r)) moveTaskToBack(true); });
+    }
+
+    // ---- 구독 파일 가져오기 (Google 테이크아웃 ZIP 또는 CSV) ----
+    private static final int PICK_SUBS = 1;
+    private static final Pattern SUB_LINE = Pattern.compile("^\\uFEFF?\"?UC[\\w-]{22}\"?,.*");
+
+    @Override
+    protected void onActivityResult(int req, int result, Intent data) {
+        super.onActivityResult(req, result, data);
+        if (req != PICK_SUBS || result != RESULT_OK || data == null || data.getData() == null) return;
+        Uri u = data.getData();
+        js("App.importing()");
+        pool.execute(() -> {
+            StringBuilder found = new StringBuilder();
+            boolean ok = true;
+            try (InputStream raw = getContentResolver().openInputStream(u)) {
+                BufferedInputStream in = new BufferedInputStream(raw);
+                in.mark(4);
+                boolean zip = in.read() == 'P' && in.read() == 'K';
+                in.reset();
+                if (zip) {
+                    ZipInputStream z = new ZipInputStream(in);
+                    for (ZipEntry e; (e = z.getNextEntry()) != null; )
+                        if (e.getName().toLowerCase(Locale.ROOT).endsWith(".csv")) collectSubs(z, found);
+                } else collectSubs(in, found);
+            } catch (Exception e) {
+                ok = found.length() > 0;
+            }
+            js("App.importSubs(" + ok + "," + JSONObject.quote(found.toString()) + ")");
+        });
+    }
+
+    /** 채널 ID로 시작하는 줄만 모은다. ZIP 안의 다른 CSV(댓글 등)는 걸러진다. */
+    private static void collectSubs(InputStream in, StringBuilder out) throws IOException {
+        BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
+        for (String l; (l = r.readLine()) != null && out.length() < 2_000_000; )
+            if (l.length() < 2000 && SUB_LINE.matcher(l).matches()) out.append(l).append('\n');
     }
 
     // ---- 전체화면 ----
@@ -227,6 +271,17 @@ public class MainActivity extends Activity {
                     out = String.valueOf(e.getMessage());
                 }
                 js("App.reply(" + JSONObject.quote(id) + "," + ok + "," + JSONObject.quote(out) + ")");
+            });
+        }
+
+        @JavascriptInterface
+        public void pickSubs() {
+            runOnUiThread(() -> {
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("*/*");
+                try { startActivityForResult(i, PICK_SUBS); }
+                catch (RuntimeException e) { js("App.importSubs(false,'')"); }
             });
         }
 
