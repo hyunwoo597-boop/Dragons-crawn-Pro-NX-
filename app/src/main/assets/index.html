@@ -329,7 +329,7 @@ const views = {
     let armed = false; const clear = el('button', 'set'); clear.append(el('span', '', '시청 기록 지우기'));
     clear.onclick = () => { if (!armed) { armed = true; clear.firstChild.textContent = '한 번 더 누르면 모두 지워집니다'; return; } store.set('history', []); stack.forEach(x => { x.data = null; }); clear.firstChild.textContent = '지웠습니다'; armed = false; };
     listEl.append(sw('다음 영상 자동 재생', 'autoplay'), sw('밝은 화면', 'light', () => document.documentElement.classList.toggle('light', opt.light)), imp, clear,
-      el('div', 'desc', 'FourthTube Android 1.1\n3DS 홈브루 FourthTube를 바탕으로 만든 비공식 앱 (GPL-3.0)'));
+      el('div', 'desc', '제작자 : 서울탁주 기간제 사원\n2월에 짤릴예정'));
   }
 };
 /* 구독 채널의 새 영상. 채널이 많아도 검색 등이 밀리지 않게 6개씩 받고, 결과는 10분간 다시 쓴다. */
