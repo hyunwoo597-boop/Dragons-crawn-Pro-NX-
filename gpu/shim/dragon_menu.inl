@@ -190,6 +190,63 @@ void DrawSectionFooter(ImDrawList* dl, ImVec2 center, float scale) {
     label(237,ko ? "하위 탭" : ja ? "子タブ" : "Subtabs",78,kMenuIvory);
 }
 
+// Registered friends: A writes a note (only to a friend who is online), X removes. Laid out by measured width and made
+// smaller together when a language needs more than the frame holds.
+void DrawFriendFooter(ImDrawList* dl, ImVec2 center, float scale, bool note) {
+    constexpr float kRoom = 556.f, kFont = 23.f, kRadius = 14.f, kKeyGap = 7.f, kHalfGap = 9.f, kPair = 62.f;
+    struct Part { char key; const char* text; }; // '<': the left and right arrows, 'L': the L / R pair
+    const Part all[] = {{'A',NxUiText("쪽지 보내기","Send note","メッセージ")},
+                        {'X',NxUiText("친구 삭제","Remove","削除")},
+                        {'B',NxUiText("닫기","Close","閉じる")},
+                        {'L',NxUiText("상위 탭","Main tabs","親タブ")},
+                        {'<',NxUiText("하위 탭","Subtabs","子タブ")}};
+    const Part* parts = note ? all : all+1;
+    const int count = note ? 5 : 4;
+    auto* font = ImGui::GetFont();
+    const auto key_width = [&](char key) { return key=='L' ? kPair : key=='<' ? 32.f : kRadius*2.f; };
+    const auto text_width = [&](const char* text, float px) { return font->CalcTextSizeA(px,FLT_MAX,0.f,text).x; };
+    float total = 2.f*kHalfGap*float(count-1);
+    for (int i=0;i<count;++i) total += key_width(parts[i].key)+kKeyGap+text_width(parts[i].text,kFont*scale)/scale;
+    const float k = scale*std::min(1.f,kRoom/total);
+    float x = center.x-total*k*.5f;
+    const ImU32 ink = IM_COL32(35,24,19,255);
+    const auto letter = [&](float cx, const char* text, float px) {
+        const ImVec2 dim = font->CalcTextSizeA(px*k,FLT_MAX,0.f,text);
+        dl->AddText(font,px*k,{cx-dim.x*.5f,center.y-dim.y*.5f},ink,text);
+    };
+    for (int i=0;i<count;++i) {
+        if (i) {
+            x += kHalfGap*k;
+            dl->AddLine({x,center.y-12*k},{x,center.y+12*k},IM_COL32(187,143,87,200),std::max(1.f,k));
+            x += kHalfGap*k;
+        }
+        const char key = parts[i].key;
+        if (key=='L') {
+            for (int side=0;side<2;++side) {
+                const float cx = x+(side ? kPair-13.f : 13.f)*k;
+                dl->AddRectFilled({cx-13*k,center.y-11*k},{cx+13*k,center.y+11*k},kMenuGold,4*k);
+                letter(cx,side ? "R" : "L",19);
+            }
+            dl->AddLine({x+(kPair*.5f-3)*k,center.y+9*k},{x+(kPair*.5f+3)*k,center.y-9*k},kMenuIvory,2*k);
+        } else if (key=='<') {
+            dl->AddTriangleFilled({x,center.y},{x+13*k,center.y-10*k},{x+13*k,center.y+10*k},kMenuGold);
+            dl->AddTriangleFilled({x+19*k,center.y-10*k},{x+32*k,center.y},{x+19*k,center.y+10*k},kMenuGold);
+        } else {
+            const ImVec2 at(x+kRadius*k,center.y);
+            if (key=='A') DrawAButton(dl,at,kRadius*k,kMenuGold);
+            else {
+                dl->AddCircleFilled(at,kRadius*k,kMenuGold,24);
+                const char text[2]={key,0};
+                letter(at.x,text,20);
+            }
+        }
+        x += (key_width(key)+kKeyGap)*k;
+        const ImVec2 dim = font->CalcTextSizeA(kFont*k,FLT_MAX,0.f,parts[i].text);
+        dl->AddText(font,kFont*k,{x,center.y-dim.y*.5f},kMenuIvory,parts[i].text);
+        x += dim.x;
+    }
+}
+
 void DrawLocalizedMainFooter(ImDrawList* dl, ImVec2 center, float scale) {
     auto* font=ImGui::GetFont();
     const auto at=[&](float x,float y=0.f){return ImVec2(center.x+x*scale,center.y+y*scale);};

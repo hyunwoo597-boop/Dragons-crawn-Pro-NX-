@@ -270,7 +270,7 @@ constexpr ManualItem kManual[] = {
     {"[순위표] 순위표 등록", "A", "내 기록 전체를 등록합니다. 순위표 화면에서 +는 이름 변경, Y 두 번은 삭제입니다.",
      "내 기록 전체를 스위치 온라인 순위표에 올립니다. 보스 시간, 20보스 연속전, 캐릭터, 전투 기록, 트로피가 모두 올라갑니다.\n\nA를 누르면 처음 한 번만 이름을 묻고, 그 뒤로는 순위표를 열 때 새 기록이 자동으로 올라갑니다.\n\n순위표 화면에서 + 버튼은 이름 바꾸기, Y를 두 번 누르면 서버의 내 기록을 지우고 등록을 멈춥니다. PC 순위와는 따로입니다.", "순위표 탭 › 순위표 등록 (맨 아래)"},
     {"[친구] 친구 추가", "A", "상대 친구 코드(XXXX-XXXX)를 입력해 요청을 보냅니다. X로 친구를 삭제합니다.",
-     "친구를 추가하고 관리합니다.\n\n나의 친구 코드: 상대에게 알려 줄 내 코드입니다.\n친구 추가: 상대의 친구 코드(XXXX-XXXX)를 입력해 친구 요청을 보냅니다.\n친구 목록: 친구의 접속 상태가 나옵니다. X를 누르면 그 친구를 삭제합니다.\n\n쪽지 칸에는 최근 주고받은 쪽지가 나옵니다.", "친구 탭 › 나의 친구 코드 · 친구 추가 · 친구 목록"},
+     "친구를 추가하고 관리합니다.\n\n나의 친구 코드: 상대에게 알려 줄 내 코드입니다.\n친구 추가: 상대의 친구 코드(XXXX-XXXX)를 입력해 친구 요청을 보냅니다.\n친구 목록: 친구의 접속 상태와 기종이 나옵니다. A를 누르면 접속 중인 스위치판 친구에게 쪽지를 보내고, X를 누르면 그 친구를 삭제합니다.\n\n받은 쪽지는 채팅창에 나옵니다.", "친구 탭 › 나의 친구 코드 · 친구 추가 · 친구 목록"},
     {"[공개 로비] 이용자 목록", "A", "로비의 이용자에게 A로 친구 요청을 보냅니다.",
      "공개 로비에는 지금 온라인에 있는 다른 플레이어가 나옵니다. PC·안드로이드 사용자도 나옵니다.\n\n이름을 고르고 A를 누르면 친구 요청을 보냅니다. 이름 옆에는 상대 버전이 나옵니다.\n\n'로비 새로고침'으로 목록을 다시 읽습니다. 공개 로비는 방 찾기가 아니라 친구를 맺는 곳입니다. 친구가 된 뒤 함께 플레이하세요.", "공개 로비 탭 › 로비 새로고침 · 이용자 목록"},
     {"[문제 해결] 글자가 깨짐", "", "시스템 > 메모리 최적화를 누르고, 그래도 안 되면 재시작하세요.",
@@ -524,10 +524,23 @@ std::vector<DcpOptions::OnlineRow> SwitchOnlineRows(const RuntimeOnlinePage& pag
             row.account = p.account;
             row.removable = p.account[0] != '\0';
             row.friend_section = FriendSection::Registered;
-            if (p.online && row.removable) {
-                row.action = OnlineAction::SendNote;
-                row.help += std::string(row.help.empty() ? "" : "\n") + dcp::Tr("Press A to send a note. Only friends on the Switch version can read it.");
+            if (p.online && row.removable) row.action = OnlineAction::SendNote;
+#ifdef __SWITCH__
+            // The help panel says what the friend plays on, nothing else: the buttons are in the footer. An offline friend's
+            // system is not in the lobby's list; one seen online earlier in this run is remembered.
+            {
+                static std::map<std::string, std::string> seen;
+                for (const std::string_view old : {"NSW", "Switch"}) {
+                    if (row.help == old || row.help.rfind(std::string(old) + DcpOptions::kDetailSeparator, 0) == 0) {
+                        row.help = "Nintendo Switch" + row.help.substr(old.size());
+                        break;
+                    }
+                }
+                if (!row.help.empty()) seen[row.account] = row.help;
+                else if (const auto known = seen.find(row.account); known != seen.end()) row.help = known->second;
+                else row.help = NxUiText("기종 정보 없음", "System unknown", "機種情報なし");
             }
+#endif
             rows.push_back(std::move(row));
         }
     }
@@ -1025,7 +1038,9 @@ std::string Help(const RowRef& row, const CheatRows& cheats) {
     case Kind::Info: return {};
     case Kind::Online: {
         std::string help = TranslateOnlineHelp(online_rows[row.index].help);
+#ifndef __SWITCH__
         if (online_rows[row.index].removable) help += (help.empty() ? "" : "\n") + std::string(dcp::Tr("Press X to remove this friend."));
+#endif
         return help;
     }
     case Kind::Restart:
@@ -1578,6 +1593,15 @@ void Change(const RowRef& row, int direction, const CheatRows& cheats) {
         case DcpOptions::OnlineAction::LobbyDecline: runtime_online_lobby_decline(online_rows[row.index].account.c_str()); break;
         case DcpOptions::OnlineAction::SendNote: {
             const DcpOptions::OnlineRow& friend_row = online_rows[row.index];
+#ifdef __SWITCH__
+            // The PC version has no notes: say so instead of taking a note nobody reads.
+            if (friend_row.help.rfind("Windows", 0) == 0 || friend_row.help.rfind("Linux", 0) == 0 ||
+                friend_row.help.rfind("Steam Deck", 0) == 0) {
+                state.status = NxUiText("PC판 친구는 쪽지를 받을 수 없어요.", "Friends on the PC version cannot read notes.",
+                                        "PC版のフレンドはメッセージを受け取れません。");
+                break;
+            }
+#endif
             char typed[256] = {};
             if (nx_platform_keyboard("", WithName("Note to %s", friend_row.label).c_str(), 40, typed, sizeof(typed)) == 1 &&
                 typed[0]) {
@@ -3642,7 +3666,12 @@ void DrawIllustratedMenu(ImTextureData* texture,const CheatRows& cheats,const Dc
         // Replace baked Korean footer text when needed, leaving the frame intact.
         bg->AddImage(texture->GetTexRef(),point(487,790),point(1049,833),
                      {494.f/1536.f,790.f/864.f},{500.f/1536.f,833.f/864.f});
-        if (nested) DrawSectionFooter(bg,point(768,812),scale);
+        const RowRef* chosen = rows.empty() ? nullptr : &rows[size_t(std::clamp(state.row,0,int(rows.size())-1))];
+        const DcpOptions::OnlineRow* friend_row = page==Page::Friends && chosen && chosen->kind==Kind::Online &&
+            chosen->index<online_rows.size() && online_rows[chosen->index].removable ? &online_rows[chosen->index] : nullptr;
+        if (friend_row)
+            DrawFriendFooter(bg,point(768,812),scale,friend_row->action==DcpOptions::OnlineAction::SendNote);
+        else if (nested) DrawSectionFooter(bg,point(768,812),scale);
         else DrawLocalizedMainFooter(bg,point(768,812),scale);
     }
     const int visible = page==Page::Rankings ? 7 : 5;
@@ -3697,14 +3726,6 @@ void DrawIllustratedMenu(ImTextureData* texture,const CheatRows& cheats,const Dc
             else if (page == Page::Online && online_social.enabled &&
                      online_social.link == RUNTIME_ONLINE_LINK_UNREACHABLE)
                 notice = dcp::Tr("Cannot reach the online service right now.");
-            else if (page == Page::Friends && state.friend_section==FriendSection::Registered) {
-                RuntimeChatLine notes[kNoteLines];
-                const int count = runtime_note_lines(notes, kNoteLines);
-                if (count > 0) {
-                    note_line_width = 780*scale;
-                    notice = NoteLine(notes[count-1-int(ImGui::GetTime()/6.0)%count]);
-                }
-            }
             const float fs = 23*scale;
             const float span = 785*scale;
             const auto wrap = [&](const std::string& text) {
