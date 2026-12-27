@@ -71,6 +71,11 @@ void OnAbort(int) {
 
 } // namespace
 
+// A start that ended on purpose (loader.c), with its reason: one line in the same file.
+extern "C" void nx_crash_note(const char* text) {
+    WriteCrashFile(text);
+}
+
 extern "C" void nx_crash_logging_install(void) {
     MemoryInfo info;
     u32 page = 0;

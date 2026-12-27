@@ -78,6 +78,12 @@ std::string SfoString(const std::string& sfo, const char* key);
 // The supported build a boot image folder (UTF-8 path) was built from, or nullptr when it is not one.
 const GameBuild* BuildOfImageDir(const char* image_dir);
 
+// The build whose code an executable image holds, whatever its file's SHA-256: every render size site of a
+// build with a table at its own offset, else the render size signatures. Null when the code is none of the title's builds.
+const GameBuild* BuildOfImageCode(const std::string& title_id, std::span<const uint8_t> image, std::span<const GameBuild> builds);
+// The same for a prepared boot.bin.
+const GameBuild* BuildOfBootImage(const std::filesystem::path& boot, const std::string& title_id, std::span<const GameBuild> builds);
+
 // Every parameter of param.sfo with a printable value (integers in hex, other binary values by length).
 struct SfoField {
     std::string key;

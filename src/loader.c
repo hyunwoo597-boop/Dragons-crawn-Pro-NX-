@@ -130,15 +130,46 @@ static uint64_t module_count;
 static int entered_game;
 static int gpu_enabled;
 
+#ifdef __SWITCH__
+/* PS4NX: which game file was started, for the message of a start that failed. */
+static char nx_game_note[200] = "?";
+/* PS4NX: a start that cannot go on says why, on the screen and in crash.log, instead of only closing. */
+static void nx_say_stopped(const char *reason) {
+    static int said;
+    if (__atomic_exchange_n(&said, 1, __ATOMIC_ACQ_REL)) return;
+    extern void nx_crash_note(const char *text);
+    extern const char ps4nx_build_tag[];
+    static char note[900], details[1500];
+    snprintf(note, sizeof note, "STOPPED: %s | %s | %s\n", reason, nx_game_note, ps4nx_build_tag);
+    nx_crash_note(note);
+    const char *lang = getenv("DCP_UI_LANG");
+    const int at = lang && !strcmp(lang, "en") ? 1 : lang && !strcmp(lang, "ja") ? 2 : 0;
+    static const char *const title[3] = {"게임을 시작하지 못했어요. 자세히 보기를 누르면 이유가 나와요.",
+                                         "The game could not start. Open the details for the reason.",
+                                         "ゲームを開始できませんでした。詳細で理由を確認できます。"};
+    static const char *const ask[3] = {"이 화면을 사진으로 찍어 제작자에게 보내 주세요.", "Please send a photo of this screen to the maker of the port.",
+                                       "この画面の写真を制作者に送ってください。"};
+    snprintf(details, sizeof details, "%s\n\n%s\n%s\n\n%s\nsdmc:/switch/ps4nx/crash.log", reason, nx_game_note, ps4nx_build_tag, ask[at]);
+    nx_platform_error_dialog(title[at], details);
+}
+#endif
 static void fail(const char *message) {
     fprintf(stderr, "ERROR: %s\n", message);
 #ifdef __SWITCH__
     nx_platform_trace("FAIL: %s\n", message);
+    nx_say_stopped(message);
 #endif
     exit(1);
 }
 /* For failures after the GPU threads started: exit() would run destructors under them. */
-static void fail_running(const char *message) { fprintf(stderr, "ERROR: %s\n", message); runtime_log_flush(); _exit(1); }
+static void fail_running(const char *message) {
+    fprintf(stderr, "ERROR: %s\n", message);
+    runtime_log_flush();
+#ifdef __SWITCH__
+    nx_say_stopped(message);
+#endif
+    _exit(1);
+}
 static uint64_t read64(FILE *f) {
     unsigned char b[8];
     if (fread(b, 1, 8, f) != 8) fail("truncated boot file");
@@ -191,6 +222,13 @@ static ABI __attribute__((noreturn)) void unresolved(uint32_t id, uintptr_t argu
     puts(entered_game ? "Original guest entry instructions executed; game initialization is incomplete." :
                         "Native libc initialization is incomplete; game entry has not run.");
     runtime_log_flush();
+#ifdef __SWITCH__
+    {
+        char reason[240];
+        snprintf(reason, sizeof reason, "missing PS4 function %s (%s)", names[id], runtime_import_name(names[id]));
+        nx_say_stopped(reason);
+    }
+#endif
     _exit(20); /* no destructors: GPU, audio and guest threads are still running */
 }
 #if !defined(_WIN32) && !defined(__SWITCH__)
@@ -1020,6 +1058,15 @@ int main(int argc, char **argv) {
     printf("DCP: game build %s\n",known_build ? game_build.label : "not a supported build");
     char build_key[64]="";
     if (known_build) snprintf(build_key,sizeof(build_key),"%s-%s",game_build.title_id,game_build.version);
+#ifdef __SWITCH__
+    {
+        char sfo[4300], id[16]="?", version[16]="?";
+        snprintf(sfo,sizeof(sfo),"%s/sce_sys/param.sfo",app0);
+        sfo_value(sfo,"TITLE_ID",id,sizeof(id),NULL);
+        sfo_value(sfo,"APP_VER",version,sizeof(version),NULL);
+        snprintf(nx_game_note,sizeof(nx_game_note),"%s %s (%s)",id,version,known_build ? game_build.label : "unknown build");
+    }
+#endif
     const char *pinned_build=getenv("DCP_GAME_BUILD");
     if (pinned_build && *pinned_build) {
         if (strcmp(pinned_build,build_key)) {
@@ -1053,6 +1100,15 @@ int main(int argc, char **argv) {
            render_resolution == &dcp_resolutions[0] ? "1080p" : "720p");
 #endif
     aspect_ratio=&dcp_aspect_ratios[dcp_aspect_ratio(settings_file,paths.image_dir)];
+#ifdef __SWITCH__
+    if (!known_build) {
+        /* PS4NX: the smaller render size is a patch of known code. Handheld asked for it here for every game file, and
+         * a file the port does not know ended the start without a word: such a game runs at its own 1080p. */
+        render_resolution = &dcp_resolutions[0];
+        aspect_ratio = &dcp_aspect_ratios[0];
+        puts("DCP: unknown game file: its own 1080p, the port's game patches off");
+    }
+#endif
     render_target=dcp_render_target(render_resolution,aspect_ratio);
     const int true_ultrawide_requested=dcp_true_ultrawide(settings_file);
     runtime_dcp_set_neo_mode(render_target.pro_memory);
