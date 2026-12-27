@@ -70,6 +70,70 @@ struct Liverpool {
     /// dcp: register blocks written since the last draw handed to the draw recording thread
     /// (Rasterizer::PostDraw sends them along).
     RegDirty pipe_dirty;
+    /// PS4NX (OpenGL): lets a draw see that nothing but its vertices changed since the draw before it. `draw_state`
+    /// moves when a register takes a new value or a packet does anything else than set registers or draw; the user
+    /// data of the vertex and pixel stage (pointers and small constants) are counted apart.
+    struct StateGenerations {
+        u64 draw_state{1};
+        u64 vs_user_data{1};
+        u64 ps_user_data{1};
+        u32 last_packet{}; ///< opcode of the last packet that moved draw_state (diagnostics)
+    };
+    StateGenerations generations;
+    /// Registers with a new value since SettleRegisters, and what they held then. The game sets a default state and
+    /// then the real one before many draws: what counts is whether they differ at the draw.
+    struct ChangedRegister {
+        u32 word;
+        u32 before;
+    };
+    std::array<ChangedRegister, 96> changed_registers;
+    u32 num_changed_registers{};
+    std::vector<u32> register_epochs = std::vector<u32>(Regs::NumRegs); ///< settled_epoch: already in the list
+    u32 settled_epoch{1};
+    void SettleRegisters() {
+        num_changed_registers = 0;
+        ++settled_epoch;
+    }
+    /// The first register that differs from its settled value, or -1.
+    s32 FirstDifferentRegister() const {
+        for (u32 i = 0; i < num_changed_registers; ++i) {
+            if (regs.reg_array[changed_registers[i].word] != changed_registers[i].before) {
+                return s32(changed_registers[i].word);
+            }
+        }
+        return -1;
+    }
+    void NoteChangedRegister(u32 word, u32 before);
+    /// Guest memory the constant engine gave a new content since SettleMemory. It writes descriptor tables and
+    /// constants between draws, nearly always to fresh addresses, but the same address can come around again.
+    struct WrittenRange {
+        VAddr begin;
+        VAddr end;
+    };
+    std::array<WrittenRange, 16> written_ranges;
+    u32 num_written_ranges{};
+    bool written_overflow{};
+    void NoteMemoryWrite(VAddr address, u64 size);
+    void SettleMemory() {
+        num_written_ranges = 0;
+        written_overflow = false;
+    }
+    bool AnyMemoryWritten() const {
+        return num_written_ranges != 0 || written_overflow;
+    }
+    bool MemoryWritten(VAddr address, u64 size) const {
+        for (u32 i = 0; i < num_written_ranges; ++i) {
+            if (address < written_ranges[i].end && written_ranges[i].begin < address + size) {
+                return true;
+            }
+        }
+        return written_overflow;
+    }
+    void NoteStatePacket(u32 opcode) {
+        ++generations.draw_state;
+        generations.last_packet = opcode;
+    }
+    void ApplyTrackedRegisterPacket(const PM4Header* header);
     /// dcp: fence writes handed to the draw recording thread and not yet done there: a
     /// WaitRegMem on one of them is met in stream order without waiting for that thread.
     struct PendingFence {
@@ -99,12 +163,25 @@ public:
     void SubmitGfx(std::span<const u32> dcb, std::span<const u32> ccb);
     void SubmitAsc(u32 gnm_vqid, std::span<const u32> acb);
 
-    void SubmitDone() noexcept {
+    /// Returns the number of this frame's end (1, 2, ...), for WaitFramesDone.
+    u64 SubmitDone() noexcept {
         std::scoped_lock lk{submit_mutex};
         mapped_queues[GfxQueueId].ccb_buffer_offset = 0;
         mapped_queues[GfxQueueId].dcb_buffer_offset = 0;
         submit_done = true;
+        const u64 index = ++dones_requested;
+        done_marks[index % done_marks.size()] = gfx_submitted;
         submit_cv.notify_one();
+        return index;
+    }
+
+    /// Odin Sphere: waits until everything submitted before frame end `index` (one of the last few) is processed,
+    /// whatever was submitted since. Its labels are written then and its command buffers no longer read.
+    void WaitFramesDone(u64 index) {
+        std::unique_lock lk{submit_mutex};
+        while (gfx_retired < done_marks[index % done_marks.size()]) {
+            done_cv.wait_for(lk, std::chrono::milliseconds(5));
+        }
     }
 
     void WaitGpuIdle() noexcept {
@@ -271,6 +348,12 @@ private:
     std::atomic<bool> submit_done{};
     std::mutex submit_mutex;
     std::condition_variable_any submit_cv;
+    u64 dones_requested{};
+    u64 dones_processed{};
+    u64 gfx_submitted{};                ///< graphics submissions so far, and those finished
+    u64 gfx_retired{};
+    std::array<u64, 8> done_marks{};    ///< gfx_submitted at the last frame ends
+    std::condition_variable_any done_cv;
     std::queue<Common::UniqueFunction<void>> command_queue{};
     std::thread::id gpu_id;
 #if defined(__linux__) || defined(_WIN32)

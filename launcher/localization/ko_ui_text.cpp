@@ -530,6 +530,10 @@ Handheld stays at 720p. 1080p is used in the dock.	휴대 모드는 720p로 고�
 720p (handheld)	720p (휴대 모드)
 Performance diagnostic	성능 진단
 Shows where each frame's time goes, under the frame counter.	한 프레임의 시간이 어디로 가는지 프레임 카운터 아래에 보여줘요.
+Fast drawing (test)	빠른 그리기 (시험)
+Draws many small pictures in one go. Turn it off if pictures are missing or wrong.	작은 그림들을 묶어서 한 번에 그려요. 그림이 빠지거나 깨지면 끄세요.
+Build ahead (test)	다음 장면 미리 준비 (시험)
+Prepares the next frame while this one is drawn. Turn it off if controls feel late or pictures flicker.	그리는 동안 다음 장면을 준비해요. 조작이 늦거나 화면이 깜빡이면 끄세요.
 Without it, each big texture is made the first time it appears and the picture stops for about 2 seconds, also in dungeon fights. Preparing once is enough, and the game stays playable meanwhile. (Settings > System > Prepare big textures)	준비하지 않으면 큰 그림이 처음 나올 때마다 그 자리에서 만들어서, 던전 전투 중에도 화면이 2초쯤 멈출 수 있어요.\n한 번만 준비하면 되고, 준비하는 동안에도 게임을 할 수 있어요.\n(설정 → 시스템 → 큰 텍스처 미리 준비)
 A: Prepare now	A: 지금 준비하기
 B: Later	B: 나중에

@@ -7,6 +7,10 @@ extern "C" {
 #endif
 
 void nx_platform_init(void);
+/* Immutable after startup. The cheaper draw path (nx.ini DRAW_FAST=0 turns it off): repeated and merged draws. */
+extern int nx_odin_fast;
+/* The next frame is built while the GPU thread still works on this one (gnmdriver.cpp; FRAME_AHEAD=0). */
+extern int nx_odin_overlap;
 void nx_platform_exit(void);
 /* PS4NX: writable root (sdmc:/switch/ps4nx/<TITLE> for an installed NSP), game folder (romfs:/game). */
 const char *nx_platform_root(void);

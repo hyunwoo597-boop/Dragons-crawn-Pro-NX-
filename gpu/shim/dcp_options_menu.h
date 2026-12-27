@@ -431,7 +431,7 @@ constexpr bool NxSettingOffered(Page page, std::string_view key) {
     case Page::Gameplay: return key == "VOICE" || key == "CHAT";
     case Page::Online: return key == "LOBBY_PICK";
     // PS4NX: V-Sync stays off, not offered. The performance diagnostic is here while the slowdowns are being chased.
-    case Page::Switch: return key == "NX_BOOST" || key == "NX_PROFILE";
+    case Page::Switch: return key == "NX_BOOST" || key == "NX_PROFILE" || key == "DRAW_FAST" || key == "FRAME_AHEAD";
     case Page::Graphics: return key == "TEX_HALF";
     default: return false;
     }
@@ -447,7 +447,7 @@ inline constexpr Choice kNxTexHalfChoices[] = {{"1", "Optimized"}, {"0", "Origin
 // PS4NX: which lobby to sign in to. The game's own crossplay option cannot be read on every game-data version, so the
 // server is chosen here instead of guessed.
 inline constexpr Choice kNxLobbyPickChoices[] = {{"official", "Official (with PC)"}, {"switch", "Switch only"}};
-inline constexpr std::array<NxSetting, 20> kNxSettings{{
+inline constexpr std::array<NxSetting, 22> kNxSettings{{
     {"LOBBY_PICK", "Online server",
      "Official: the PC port's server, with the PC and Android players. Switch only: our own server, where reported players can be blocked. Each server keeps its own friends and rooms.",
      Apply::Live, kNxLobbyPickChoices},
@@ -461,6 +461,10 @@ inline constexpr std::array<NxSetting, 20> kNxSettings{{
      Apply::Live, kNxBoostChoices},
     {"NX_PROFILE", "Performance diagnostic", "Shows where each frame's time goes, under the frame counter.",
      Apply::Live, kOffOn},
+    {"DRAW_FAST", "Fast drawing (test)", "Draws many small pictures in one go. Turn it off if pictures are missing or wrong.",
+     Apply::Restart, kNxTouchAbsChoices},
+    {"FRAME_AHEAD", "Build ahead (test)", "Prepares the next frame while this one is drawn. Turn it off if controls feel late or pictures flicker.",
+     Apply::Restart, kNxTouchAbsChoices},
     {"PAD_MAP", "Face buttons", "Remaps Switch face buttons to PS4 Cross/Circle/Square/Triangle.",
      Apply::Live, kNxPadMapChoices},
     {"VOICE", "Voice chat", "Talk with the other Switch players of an online room through a USB-C or headset-jack microphone. PC players do not hear it.",

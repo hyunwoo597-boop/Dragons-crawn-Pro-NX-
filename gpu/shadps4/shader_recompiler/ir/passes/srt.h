@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <array>
 #include <vector>
 #include <boost/container/set.hpp>
 #include <boost/container/small_vector.hpp>
@@ -17,6 +18,17 @@ namespace Shader {
 
 using PFN_SrtWalker = void PS4_SYSV_ABI (*)(const u32* /*user_data*/, u32* /*flat_dst*/);
 PFN_SrtWalker RegisterWalkerCode(const u8* ptr, size_t size);
+
+/// Guest memory the last run of a stage's pointer walk read. `complete` stays false when that is not known.
+struct SrtReads {
+    struct Range {
+        u64 begin;
+        u64 end;
+    };
+    std::array<Range, 12> ranges;
+    u32 count{};
+    bool complete{};
+};
 
 struct PersistentSrtInfo {
     // Special case when fetch shader uses step rates.
@@ -68,7 +80,7 @@ struct PersistentSrtInfo {
 };
 
 #ifndef ARCH_X86_64
-void RunSrtProgram(const PersistentSrtInfo& srt, const u32* user_data, u32* flat_dst);
+void RunSrtProgram(const PersistentSrtInfo& srt, const u32* user_data, u32* flat_dst, SrtReads* reads = nullptr);
 #endif
 
 } // namespace Shader

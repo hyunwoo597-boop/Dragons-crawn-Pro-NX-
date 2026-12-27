@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifdef __SWITCH__
+#include "video_core/renderer_opengl/odin_resolution.h"
+#include "video_core/renderer_opengl/odin_perf.h"
 #include "../../../../launcher/game_texture.h"
 #include "../../../../src/texhalf_codec.h"
 #endif
@@ -11,6 +13,7 @@
 #include <cstdio>
 #include <cstring>
 #include <xxhash.h>
+#include "dcp_settings.h"
 
 #include "core/libraries/videoout/buffer.h"
 #include "core/memory.h"
@@ -83,6 +86,8 @@ u64 SampledHash(const u8* data, u64 size) {
     const u64 span = size - Window;
     std::memcpy(gathered, data, Window);
     std::memcpy(gathered + Window, data + span, Window);
+    if (OdinPerf::Active() && OdinPerf::Gather(gathered,data,size))
+        return XXH3_64bits_withSeed(gathered, sizeof(gathered), size);
     for (u64 i = 1; i < Windows; ++i) {
         // Even spacing plus a fixed jitter, so the windows do not all land on the same column of a tiled image.
         const u64 jitter = ((i * 0x9E3779B97F4A7C15ull) >> 40) % (span / Windows + 1);
@@ -143,7 +148,12 @@ static bool HalvesTexture(const VideoCore::ImageInfo& info, const TextureFormat*
         return v && v[0] == '0' ? 0 : 1;
     }();
     if (!enabled || target != GL_TEXTURE_2D || !format || !format->compressed) return false;
-    if (format->internal_format != 0x8E8C && format->internal_format != 0x8E8D) return false; // BPTC (BC7) unorm/srgb
+    // BPTC (BC7) unorm/srgb; PS4NX: S3TC DXT5 (BC3) unorm/srgb too for other titles than Dragon's Crown (Odin Sphere's
+    // 4096 atlases are BC3).
+    const bool bc7 = format->internal_format == 0x8E8C || format->internal_format == 0x8E8D;
+    const bool bc3 = (format->internal_format == 0x83F3 || format->internal_format == 0x8C4F) &&
+                     !(OdinPerf::DcpTitle());
+    if (!bc7 && !bc3) return false;
     if (std::max(info.resources.levels, 1u) != 1 || info.num_bits != 128) return false;
     if (info.size.width < 4096 && info.size.height < 4096) return false;
     return info.size.width % 8 == 0 && info.size.height % 8 == 0;
@@ -171,14 +181,16 @@ using dcp::texhalf::HalveBc7Rows;
 using dcp::texhalf::HalfCacheKey;
 
 /// Every output row, split over three threads.
-static void HalveBc7(const u8* data, size_t stride, u32 out_columns, u32 out_rows, u8* out) {
+extern "C" void nx_platform_cpu_report(void);
+
+static void HalveBc7(const u8* data, size_t stride, u32 out_columns, u32 out_rows, u8* out, bool bc3 = false) {
     const size_t out_row_bytes = size_t(out_columns) * 16;
     const u32 third = (out_rows + 2) / 3;
     auto work = [&](u32 k) {
         const u32 first = k * third;
         if (first >= out_rows) return;
         HalveBc7Rows(data + size_t(2 * first) * stride, stride, out + size_t(first) * out_row_bytes, out_columns, 0,
-                     std::min(third, out_rows - first));
+                     std::min(third, out_rows - first), bc3);
     };
     std::thread a(work, 1u), b(work, 2u);
     work(0u);
@@ -218,20 +230,24 @@ static void WriteHalfCache(const std::string& path, const std::vector<u8>& data)
 
 /// Settings > Graphics > Prepare big textures: one BC7 surface from the game files, its blocks in linear order.
 /// 0: not one the game halves, 1: already prepared, 2: prepared now, -1: could not be saved.
-extern "C" int dcp_texhalf_prepare(const u8* blocks, u32 width, u32 height) {
+/// PS4NX: dcp_texhalf_prepare_format with bc3 = 1 for a BC3 surface (Odin Sphere).
+extern "C" int dcp_texhalf_prepare_format(const u8* blocks, u32 width, u32 height, int bc3) {
     if ((width < 4096 && height < 4096) || width % 8 || height % 8) return 0;
     const u32 block_columns = width / 4, block_rows = height / 4;
     const size_t row_bytes = size_t(block_columns) * 16;
-    const u64 key = HalfCacheKey(blocks, row_bytes, row_bytes, block_rows, width, height);
+    const u64 key = HalfCacheKey(blocks, row_bytes, row_bytes, block_rows, width, height, bc3 != 0);
     const std::string path = HalfCachePath(key);
     struct stat st{};
     if ((!path.empty() && ::stat(path.c_str(), &st) == 0 && size_t(st.st_size) == row_bytes * block_rows / 4) ||
         (::stat(EmbeddedHalfCachePath(key).c_str(), &st) == 0 && size_t(st.st_size) == row_bytes * block_rows / 4)) return 1;
     if (path.empty()) return -1;
     std::vector<u8> halved(row_bytes / 2 * (block_rows / 2));
-    HalveBc7(blocks, row_bytes, block_columns / 2, block_rows / 2, halved.data());
+    HalveBc7(blocks, row_bytes, block_columns / 2, block_rows / 2, halved.data(), bc3 != 0);
     WriteHalfCache(path, halved);
     return ::stat(path.c_str(), &st) == 0 ? 2 : -1;
+}
+extern "C" int dcp_texhalf_prepare(const u8* blocks, u32 width, u32 height) {
+    return dcp_texhalf_prepare_format(blocks, width, height, 0);
 }
 #endif
 
@@ -259,8 +275,8 @@ bool TextureCache::Allocate(Image& image) {
     auto alloc_levels = [&] {
         state.BindForEdit(image.target, image.handle);
         for (u32 level = 0; level < levels; ++level) {
-            const GLsizei width = GLsizei(std::max(info.size.width >> (level + shrink), 1u));
-            const GLsizei height = GLsizei(std::max(info.size.height >> (level + shrink), 1u));
+            const GLsizei width = image.odin720 ? 1280 : GLsizei(std::max(info.size.width >> (level + shrink), 1u));
+            const GLsizei height = image.odin720 ? 720 : GLsizei(std::max(info.size.height >> (level + shrink), 1u));
             const GLsizei depth = image.target == GL_TEXTURE_3D
                                       ? GLsizei(std::max(info.size.depth >> level, 1u))
                                       : GLsizei(layers);
@@ -355,7 +371,7 @@ bool TextureCache::Allocate(Image& image) {
 #endif
 }
 
-Image* TextureCache::Create(const VideoCore::ImageInfo& info, GLenum target) {
+Image* TextureCache::Create(const VideoCore::ImageInfo& info, GLenum target, bool is_target) {
     const auto* format = FindTextureFormat(info.pixel_format, gles);
     // ANGLE's Direct3D backends refuse a block compressed base level that is not whole blocks.
     const bool unusable = gles && format &&
@@ -374,6 +390,16 @@ Image* TextureCache::Create(const VideoCore::ImageInfo& info, GLenum target) {
     image->info = info;
     image->target = target;
     image->format = format;
+    image->odin720 = OdinResolution::enabled && is_target && target == GL_TEXTURE_2D &&
+        OdinResolution::FullSize(info.size.width, info.size.height) && !format->compressed &&
+        info.resources.levels <= 1 && info.resources.layers <= 1;
+#ifdef __SWITCH__
+    if (image->odin720) {
+        static unsigned reports = 0;
+        if (reports++ < 12) nx_platform_trace("Odin: %s target %ux%u -> 1280x720\n",
+            info.props.is_depth ? "depth" : "color", info.size.width, info.size.height);
+    }
+#endif
     image->is_srgb = IsSrgbFormat(info.pixel_format);
     Allocate(*image);
     image->last_used_frame = frame;
@@ -410,6 +436,11 @@ Image* TextureCache::Find(const VideoCore::ImageInfo& info, GLenum target, bool 
         Image* exact = nullptr;
         for (auto& candidate : it->second) {
             const auto& known = candidate->info;
+            // A texture view may have been sampled before its first use as a target.
+            if (OdinResolution::enabled && is_target && !candidate->odin720 &&
+                OdinResolution::FullSize(info.size.width, info.size.height) &&
+                info.resources.levels <= 1 && info.resources.layers <= 1 && !candidate->format->compressed)
+                continue;
             if (known.size.width != info.size.width || candidate->target != target ||
                 (is_target && known.props.is_depth != info.props.is_depth)) {
                 continue;
@@ -450,7 +481,7 @@ Image* TextureCache::Find(const VideoCore::ImageInfo& info, GLenum target, bool 
             return exact;
         }
     }
-    return Create(info, target);
+    return Create(info, target, is_target);
 }
 
 void TextureCache::NoteHostWrite(VAddr address, u64 size) {
@@ -543,6 +574,12 @@ void TextureCache::Refresh(Image& image) {
     }
 #endif
     const auto& info = image.info;
+    // Depth storage is created above and never uploaded from guest memory.
+    // Skip the mapping lookup and write-watch setup for these attachments.
+    if (OdinPerf::Active() && info.props.is_depth) {
+        image.checked_frame = frame;
+        return;
+    }
     VAddr source = info.guest_address;
     u64 length = info.guest_size;
     bool recheck = false;
@@ -861,14 +898,15 @@ void TextureCache::UploadLevel(Image& image, u32 level, const u8* data, u32 pitc
             const size_t stride = size_t(pitch) * element_bytes;
             const size_t out_row_bytes = size_t(out_columns) * 16;
             std::vector<u8> halved(out_row_bytes * out_rows);
-            const u64 cache_key = HalfCacheKey(data, stride, row_bytes, block_rows, info.size.width, info.size.height);
+            const bool bc3 = format->internal_format == 0x83F3 || format->internal_format == 0x8C4F;
+            const u64 cache_key = HalfCacheKey(data, stride, row_bytes, block_rows, info.size.width, info.size.height, bc3);
             const std::string cached = HalfCachePath(cache_key);
             const u64 read_t0 = NxTick();
             const bool hit = ReadHalfCache(cached, cache_key, halved);
             g_nx_prof.half_read.fetch_add(NxTick() - read_t0, std::memory_order_relaxed);
             g_nx_prof.half_reads.fetch_add(1, std::memory_order_relaxed);
             if (!hit) {
-                HalveBc7(data, stride, out_columns, out_rows, halved.data());
+                HalveBc7(data, stride, out_columns, out_rows, halved.data(), bc3);
                 WriteHalfCache(cached, halved);
             }
             const u32 band = std::max<u32>(u32(UploadBand / std::max<size_t>(out_row_bytes, 1)), 4u);
@@ -887,8 +925,8 @@ void TextureCache::UploadLevel(Image& image, u32 level, const u8* data, u32 pitc
             static u32 logged = 0;
             if (logged < 8) {
                 ++logged;
-                nx_platform_trace("Texture: %ux%u BC7 at %#llx kept at half resolution (%u KiB on the GPU instead of %u)\n",
-                                  info.size.width, info.size.height, (unsigned long long)info.guest_address,
+                nx_platform_trace("Texture: %ux%u %s at %#llx kept at half resolution (%u KiB on the GPU instead of %u)\n",
+                                  info.size.width, info.size.height, bc3 ? "BC3" : "BC7", (unsigned long long)info.guest_address,
                                   unsigned(out_row_bytes * out_rows >> 10), unsigned(row_bytes * block_rows >> 10));
             }
             return;
@@ -948,6 +986,28 @@ void TextureCache::UploadLevel(Image& image, u32 level, const u8* data, u32 pitc
                           format->format, format->type, data);
         break;
     case GL_TEXTURE_2D: {
+        if (image.odin720) {
+            if (pitch < 1920 || rows < 1080 || !element_bytes) break;
+            // Keep guest tiling, pitch and hashes intact. Reduce only the final linear upload.
+            gl::PixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+            gl::PixelStorei(GL_UNPACK_IMAGE_HEIGHT, 0);
+            // Reuse the upload scratch. Uncompressed input lives in guest, scratch or converted.
+            const bool fast = OdinPerf::Active();
+            const u32 batch = fast ? std::min(144u, 768u/element_bytes) : 24u;
+            tight.resize(size_t(1280) * batch * element_bytes);
+            for (u32 y = 0; y < 720; y += batch) {
+                const u32 lines = std::min(batch,720u-y);
+                for (u32 j = 0; j < lines; ++j) {
+                    const u8* src = data + size_t(OdinResolution::SourcePixel(y+j)) * pitch * element_bytes;
+                    u8* dst = tight.data() + size_t(j)*1280*element_bytes;
+                    if (fast) OdinPerf::Reduce(dst,src,element_bytes);
+                    else for (u32 x=0; x<1280; ++x)
+                        std::memcpy(dst+x*element_bytes,src+OdinResolution::SourcePixel(x)*element_bytes,element_bytes);
+                }
+                gl::TexSubImage2D(GL_TEXTURE_2D, 0, 0, GLint(y), 1280, GLsizei(lines), format->format, format->type, tight.data());
+            }
+            break;
+        }
         const size_t row_bytes = size_t(pitch) * element_bytes;
         const u32 band_rows = std::max<u32>(u32(UploadBand / std::max<size_t>(row_bytes, 1)), 1u);
         for (u32 row = 0; row < u32(height); row += band_rows) {
@@ -1300,6 +1360,12 @@ static void LogPerformance(u64 frame) {
                       double(p.draw_count) / n, p.shd / n, p.tgt / n, p.stg / n, p.vtx / n, p.cmt / n, p.st / n, p.gl_draw / n,
                       p.refresh / n, (unsigned long long)p.half_reads, p.half_read);
     last_vblank_wait = vblank;
+    nx_platform_trace("PerfDraw: draws=%.0f kept=%.0f (textures too %.0f) merged %.0f into %.0f | constants=%.0f kept=%.0f, textures "
+                      "looked up=%.0f kept=%.0f | gpu still busy %.1fms after a frame, over 4ms in %llu of %llu\n",
+                      double(p.draw_count) / n, double(p.repeats) / n, double(p.repeats_ps) / n, double(p.batched) / n,
+                      double(p.batches) / n, double(p.buffers) / n, double(p.buffers_kept) / n, double(p.textures) / n,
+                      double(p.textures_kept) / n, p.gpu_frames ? p.gpu_after / double(p.gpu_frames) : 0.0,
+                      (unsigned long long)p.gpu_late, (unsigned long long)p.gpu_frames);
     nx_platform_cpu_report();
     nx_platform_trace("PerfHw: %s\n", nx_platform_hardware_text());
     window_start = now;
@@ -1312,6 +1378,27 @@ void TextureCache::NextFrame() {
     ++frame;
 #ifdef __SWITCH__
     LogPerformance(frame);
+    if (OdinPerf::Odin()) {
+        // Frame submission intervals, including stalls. No sorting on the render thread.
+        static u64 prior = 0, worst = 0;
+        static unsigned intervals = 0, over33 = 0, over50 = 0, over100 = 0;
+        const u64 now = NxTick();
+        if (prior && now >= prior) {
+            const u64 gap = now - prior;
+            ++intervals;
+            over33 += gap > 640000;
+            over50 += gap > 960000;
+            over100 += gap > 1920000;
+            worst = std::max(worst, gap);
+        }
+        prior = now;
+        if (frame % 600 == 0) {
+            nx_platform_trace("OdinPacing: frame=%llu n=%u over33.33=%u over50=%u over100=%u worst=%.2fms\n",
+                (unsigned long long)frame,intervals,over33,over50,over100,double(worst)/19200.0);
+            intervals = over33 = over50 = over100 = 0;
+            worst = 0;
+        }
+    }
     int requested = 1;
     if (manual_graphics_recovery.compare_exchange_strong(requested, 2, std::memory_order_acq_rel)) {
         uint64_t free_before = 0, largest_before = 0, used_before = 0;
@@ -1403,6 +1490,7 @@ void TextureCache::NextFrame() {
     // residency infrequently so the last log shows whether cache growth or arena
     // fragmentation preceded a HOME-screen exit, even without a GL OOM message.
     if (frame % 600 == 0) {
+        const u64 report_start = NxTick();
         size_t count = 0, targets = 0, missing = 0;
         uint64_t guest_bytes = 0, target_bytes = 0;
         for (const auto& [address, list] : images) {
@@ -1433,6 +1521,78 @@ void TextureCache::NextFrame() {
                           (unsigned long long)((arena_used + arena_free) >> 20),
                           (unsigned long long)(arena_big >> 20),
                           arena_allocations, arena_spans);
+        if (OdinPerf::Odin()) {
+        // PS4NX: where the GPU thread's time went over these 600 frames, in ms a frame (CNTPCT at 19.2 MHz):
+        // draw = draws handled (CPU work of the GPU thread), present = frame shown (waits on the GPU, swap
+        // included), cs = compute shaders run on the CPU. Together near the frame time: the GPU thread sets the pace;
+        // well below it: the game's own threads (the CPU) do.
+        static u64 last[4]{}, last_wall{};
+        const u64 now[4] = {g_nx_prof.draw.load(), g_nx_prof.present.load(), g_nx_prof.cs.load(), g_nx_prof.cs_count.load()};
+        const u64 wall = NxTick();
+        const auto ms = [&](int i) { return double(now[i] - last[i]) / 19200.0 / 600.0; };
+        const double frame_ms = last_wall ? double(wall - last_wall) / 19200.0 / 600.0 : 0.0;
+        nx_platform_trace("Prof: frame=%llu fps=%.1f frame=%.2fms draw=%.2fms present=%.2fms cs=%.2fms cs_dispatches=%llu (per frame)\n",
+                          (unsigned long long)frame, frame_ms > 0 ? 1000.0 / frame_ms : 0.0, frame_ms, ms(0), ms(1), ms(2),
+                          (unsigned long long)((now[3] - last[3]) / 600));
+        for (int i = 0; i < 4; ++i) last[i] = now[i];
+        last_wall = wall;
+        if (OdinPerf::Odin()) {
+            // Where draw time goes: shader lookup, render targets, textures/staging, vertices, uniforms, state, GL call.
+            static u64 dl[8]{};
+            static u64 prev_draws = 0;
+            const u64 dn[8] = {g_nx_prof.draw_count.load(), g_nx_prof.shd.load(), g_nx_prof.tgt.load(), g_nx_prof.stg.load(),
+                               g_nx_prof.vtx.load(), g_nx_prof.cmt.load(), g_nx_prof.st.load(), g_nx_prof.gl_draw.load()};
+            const auto dms = [&](int i) { return double(dn[i] - dl[i]) / 19200.0 / 600.0; };
+            nx_platform_trace("ProfDraw: draws=%llu shader=%.2f targets=%.2f bind=%.2f vertex=%.2f uniform=%.2f state=%.2f gl=%.2f (ms per frame)\n",
+                              (unsigned long long)((dn[0] - dl[0]) / 600), dms(1), dms(2), dms(3), dms(4), dms(5), dms(6), dms(7));
+            for (int i = 0; i < 8; ++i) dl[i] = dn[i];
+            static u64 rl[2]{};
+            const u64 rn[2] = {g_nx_prof.repeats.load(), g_nx_prof.repeats_ps.load()};
+            nx_platform_trace("ProfRepeat: draws=%llu kept_state=%llu kept_textures=%llu (per frame)\n",
+                              (unsigned long long)((dn[0] - prev_draws) / 600),
+                              (unsigned long long)((rn[0] - rl[0]) / 600), (unsigned long long)((rn[1] - rl[1]) / 600));
+            prev_draws = dn[0];
+            for (int i = 0; i < 2; ++i) rl[i] = rn[i];
+            static u64 bl[7]{};
+            const u64 bn[7] = {g_nx_prof.stg.load(), g_nx_prof.stg_vs.load(), g_nx_prof.buffers.load(),
+                               g_nx_prof.buffers_kept.load(), g_nx_prof.buffer_bytes.load(), g_nx_prof.textures.load(),
+                               g_nx_prof.textures_kept.load()};
+            const auto per_frame = [&](int i) { return (unsigned long long)((bn[i] - bl[i]) / 600); };
+            const double vs_ms = double(bn[1] - bl[1]) / 19200.0 / 600.0;
+            nx_platform_trace("ProfBind: vs=%.2f ps=%.2f ms, constant buffers=%llu kept=%llu read=%llu KB, textures "
+                              "looked up=%llu kept=%llu (per frame)\n",
+                              vs_ms, double(bn[0] - bl[0]) / 19200.0 / 600.0 - vs_ms, per_frame(2), per_frame(3),
+                              per_frame(4) / 1024, per_frame(5), per_frame(6));
+            for (int i = 0; i < 7; ++i) bl[i] = bn[i];
+            static u64 ml[3]{};
+            const u64 mn[3] = {g_nx_prof.batched.load(), g_nx_prof.batches.load(), g_nx_prof.batch_time.load()};
+            nx_platform_trace("ProfMerge: %llu small draws became %llu (%.2f ms per frame to issue)\n",
+                              (unsigned long long)((mn[0] - ml[0]) / 600), (unsigned long long)((mn[1] - ml[1]) / 600),
+                              double(mn[2] - ml[2]) / 19200.0 / 600.0);
+            for (int i = 0; i < 3; ++i) ml[i] = mn[i];
+            static u64 gl_[3]{};
+            const u64 gn[3] = {g_nx_prof.gpu_after.load(), g_nx_prof.gpu_frames.load(), g_nx_prof.gpu_late.load()};
+            const u64 sent = gn[1] - gl_[1];
+            nx_platform_trace("ProfGpu: still drawing %.1f ms after a frame was sent, over 4 ms in %llu of %llu frames\n",
+                              sent ? double(gn[0] - gl_[0]) / 19200.0 / double(sent) : 0.0,
+                              (unsigned long long)(gn[2] - gl_[2]), (unsigned long long)sent);
+            for (int i = 0; i < 3; ++i) gl_[i] = gn[i];
+            nx_platform_trace("Shaders: built=%u (%.0f ms, worst %.0f ms) from SD cache=%u\n", OdinPerf::programs_built,
+                              OdinPerf::program_build_ms, OdinPerf::program_worst_ms, OdinPerf::programs_loaded);
+            OdinPerf::programs_built = OdinPerf::programs_loaded = 0;
+            OdinPerf::program_build_ms = OdinPerf::program_worst_ms = 0;
+        }
+        // Which threads used the CPU over these frames (busiest ten, % of one core): the game's own threads that
+        // set the pace show near 100%.
+        if (OdinPerf::Active()) {
+            const unsigned q = OdinPerf::shader_queries, h = OdinPerf::shader_hits;
+            nx_platform_trace("OdinCache: frame=%llu queries=%u hits=%u slow=%u\n",
+                              (unsigned long long)frame, q, h, q-h);
+            OdinPerf::shader_queries = OdinPerf::shader_hits = 0;
+        }
+        nx_platform_cpu_report();
+        nx_platform_trace("Report: %.2f ms on the render thread\n", double(NxTick() - report_start) / 19200.0);
+        }
     }
 #endif
 }

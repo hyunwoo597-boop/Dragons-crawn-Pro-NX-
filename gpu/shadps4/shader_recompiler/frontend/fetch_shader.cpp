@@ -92,6 +92,12 @@ const u32* GetFetchShaderCode(const Info& info, u32 sgpr_base) {
     return code;
 }
 
+static thread_local u64 fetch_parses = 0;
+
+u64 FetchParseGeneration() {
+    return fetch_parses;
+}
+
 const FetchShaderData* ParseFetchShaderPtr(const Shader::Info& info) {
     if (compiler_snapshot && compiler_snapshot->info == &info) {
         return compiler_snapshot->fetch ? &*compiler_snapshot->fetch : nullptr;
@@ -181,6 +187,7 @@ const FetchShaderData* ParseFetchShaderPtr(const Shader::Info& info) {
         }
     }
 
+    ++fetch_parses;
     last_code = nullptr;
     last_entry = nullptr;
     if (cache.size() >= 4096) {

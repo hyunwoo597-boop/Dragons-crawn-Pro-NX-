@@ -45,6 +45,7 @@ struct Image {
     GLuint handle{};
     GLenum target{};
     const TextureFormat* format{};
+    bool odin720{};
     bool is_srgb{};
     bool gpu_written{};
     bool watched{};
@@ -97,6 +98,17 @@ public:
         on_destroy = std::move(callback);
     }
 
+    /// While equal, the images found for a draw are still the ones to bind, checked for this frame.
+    struct BindEpoch {
+        u64 resolved;
+        u64 host_writes;
+        u64 frame;
+        bool operator==(const BindEpoch&) const = default;
+    };
+    [[nodiscard]] BindEpoch Epoch() const {
+        return {resolve_generation, host_write_generation.load(std::memory_order_acquire), frame};
+    }
+
     void RegisterMeta(VAddr address);
     bool ClearMeta(VAddr address);
     bool IsMeta(VAddr address) const;
@@ -115,7 +127,7 @@ private:
     Image* Resolved(u64 key);
     void Remember(u64 key, Image* image);
     Image* Find(const VideoCore::ImageInfo& info, GLenum target, bool is_target);
-    Image* Create(const VideoCore::ImageInfo& info, GLenum target);
+    Image* Create(const VideoCore::ImageInfo& info, GLenum target, bool is_target);
     bool Allocate(Image& image);
     void Refresh(Image& image);
     void MarkTarget(Image& image);

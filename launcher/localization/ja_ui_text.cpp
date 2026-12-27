@@ -374,6 +374,10 @@ Performance enables faster ARM64/dynarec hooks. Safe disables them.	パフォー
 V-Sync	垂直同期
 Paces OpenGL swap to display VSync. Off avoids frame-pacing sawtooth stalls.	画面の更新に合わせて描画します。オフにするとフレームの引っかかりが減る場合があります。
 CPU / GPU boost	CPU / GPU ブースト
+Fast drawing (test)	高速描画 (テスト)
+Draws many small pictures in one go. Turn it off if pictures are missing or wrong.	小さな絵をまとめて一度に描きます。絵が欠けたり崩れたらオフにしてください。
+Build ahead (test)	次の画面を先に準備 (テスト)
+Prepares the next frame while this one is drawn. Turn it off if controls feel late or pictures flicker.	描いている間に次の画面を準備します。操作が遅い、画面がちらつく場合はオフにしてください。
 Overclocks CPU (1785 MHz), GPU and EMC for smoother framerate.	CPU(1785 MHz)、GPU、メモリをオーバークロックして、より滑らかに動かします。
 Face buttons	ボタン配置
 Remaps Switch face buttons to PS4 Cross/Circle/Square/Triangle.	SwitchのボタンをPS4の×/○/□/△にどう割り当てるかを決めます。
