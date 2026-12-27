@@ -58,6 +58,10 @@ int nx_platform_cpu_report_str(char *buf, size_t size);
 void nx_platform_quit(void);
 /* A system error dialog (short text, then the details on the full screen view). For a start the game refuses. */
 void nx_platform_error_dialog(const char *message, const char *details);
+/* For the log's performance lines: the time of day with the seconds since the start, and clocks, temperature, how idle the
+ * GPU thread's core was since the last call, dock or handheld, and the threads started since then. GPU thread only. */
+const char *nx_platform_clock_text(void);
+const char *nx_platform_hardware_text(void);
 /* Closes the game and starts it again (installed NSP or NRO). */
 void nx_platform_restart(void);
 

@@ -272,6 +272,7 @@ int nx_platform_save_ini(const char *key, const char *value) {
  * NX_SCHED: split (default) = main on core 0, other guest threads cores 0-1, GPU thread core 2; off = libnx default; spread = priority 59 on cores 0-2; mapped = PS4 256..767 -> 44..59
  * on cores 0-2. Always logs where the thread runs. */
 static void nx_cpu_register(const char *name);
+static unsigned g_guest_threads;
 
 void nx_platform_thread_setup(const char *name, int ps4_prio) {
 #ifdef __SWITCH__
@@ -288,7 +289,14 @@ void nx_platform_thread_setup(const char *name, int ps4_prio) {
          * twelve render list threads shared the GPU thread's core and waited behind it. */
         const int is_main = name && !strcmp(name, "main");
         rc_mask = is_main ? svcSetThreadCoreMask(CUR_THREAD_HANDLE, 0, 0x1) : svcSetThreadCoreMask(CUR_THREAD_HANDLE, 1, 0x3);
-        rc_prio = svcSetThreadPriority(CUR_THREAD_HANDLE, 59);
+        /* The other guest threads spill onto core 0 at priority 59, which Horizon rotates every 10 ms: the main thread
+         * waited a full slice behind them (on Odin Sphere, 81% of its time neither running nor blocked). Main gets
+         * priority 58: it runs whenever it is ready, the others take core 0 when it blocks. MAIN_PRIO=0 in nx.ini
+         * gives it 59 again. */
+        const char *main_prio = getenv("DCP_MAIN_PRIO");
+        const int raise = is_main && !(main_prio && main_prio[0] == '0');
+        rc_prio = svcSetThreadPriority(CUR_THREAD_HANDLE, raise ? 58 : 59);
+        if (raise) mode = "main58";
         svcSleepThread(-1);
     } else if (mode && (!strcmp(mode, "spread") || !strcmp(mode, "mapped"))) {
         int index = __atomic_fetch_add(&next_index, 1, __ATOMIC_RELAXED);
@@ -303,7 +311,11 @@ void nx_platform_thread_setup(const char *name, int ps4_prio) {
     }
     s32 prio1 = -1;
     svcGetThreadPriority(&prio1, CUR_THREAD_HANDLE);
-    nx_platform_trace("Sched: '%s' ps4=%d core %d->%d prio %d->%d mode=%s rc=0x%x/0x%x\n", name ? name : "?",
+    /* A thread per loaded file: the first few are enough, the rest are counted (PerfHw: threads=). */
+    const int unnamed = name && !strcmp(name, "guest");
+    const unsigned nth = unnamed ? __atomic_fetch_add(&g_guest_threads, 1, __ATOMIC_RELAXED) : 0;
+    if (!unnamed || nth < 8 || rc_mask || rc_prio)
+        nx_platform_trace("Sched: '%s' ps4=%d core %d->%d prio %d->%d mode=%s rc=0x%x/0x%x\n", name ? name : "?",
                       ps4_prio, core0, (int)svcGetCurrentProcessorNumber(), (int)prio0, (int)prio1,
                       mode ? mode : "off", (unsigned)rc_mask, (unsigned)rc_prio);
     extern void nx_hle_thread_begin(const char *name);
@@ -466,13 +478,22 @@ int nx_platform_handheld(void) {
 #ifdef __SWITCH__
 static pthread_mutex_t g_trace_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_trace_cv = PTHREAD_COND_INITIALIZER;
-static char g_trace_buf[16384];
+static char g_trace_buf[32768];
 static size_t g_trace_len = 0;
+/* The same lines without the timestamp, for stdout (the run log). stdout is line buffered: printing on the calling
+ * thread was one SD write a line, and the ~15 report lines every 600 frames froze the GPU thread over 100 ms. */
+static char g_out_buf[32768];
+static size_t g_out_len = 0;
 static int g_trace_async = 0;
 static int g_trace_stop = 0;
 static pthread_t g_trace_thread;
 
 static void flush_bringup_locked(const char *extra, size_t extra_len) {
+    if (g_out_len) {
+        fwrite(g_out_buf, 1, g_out_len, stdout);
+        fflush(stdout);
+        g_out_len = 0;
+    }
     if (g_trace_len == 0 && extra_len == 0) return;
     char bl_path[300];
     FILE *f = fopen(nx_path(bl_path, sizeof bl_path, "logs/bringup.log"), "a");
@@ -487,7 +508,7 @@ static void flush_bringup_locked(const char *extra, size_t extra_len) {
 static void *nx_trace_worker(void *arg) {
     (void)arg;
     svcSetThreadPriority(CUR_THREAD_HANDLE, 61);
-    char local[16384];
+    static char local[sizeof g_trace_buf], out[sizeof g_out_buf]; /* one worker; too large for its stack */
     for (;;) {
         pthread_mutex_lock(&g_trace_lock);
         while (!g_trace_stop && g_trace_len == 0) {
@@ -498,8 +519,22 @@ static void *nx_trace_worker(void *arg) {
             memcpy(local, g_trace_buf, n);
             g_trace_len = 0;
         }
+        const size_t m = g_out_len;
+        if (m) {
+            memcpy(out, g_out_buf, m);
+            g_out_len = 0;
+        }
         const int stop = g_trace_stop;
         pthread_mutex_unlock(&g_trace_lock);
+        if (m) {
+            /* write(), not fwrite(): holding stdout's lock through a slow SD write would stall every printf. */
+            size_t done = 0;
+            while (done < m) {
+                const ssize_t w = write(STDOUT_FILENO, out + done, m - done);
+                if (w <= 0) break;
+                done += (size_t)w;
+            }
+        }
         if (n) {
             char bl_path[300];
             FILE *f = fopen(nx_path(bl_path, sizeof bl_path, "logs/bringup.log"), "a");
@@ -553,14 +588,24 @@ void nx_platform_trace(const char *format, ...) {
                                    (unsigned long long)(armTicksToNs(armGetSystemTick()) / 1000000ULL),
                                    line);
     pthread_mutex_lock(&g_trace_lock);
-    printf("%s", line);
-    if (!g_trace_async) fflush(stdout);
+    const size_t line_len = strlen(line);
     if (entry_len > 0) {
         const size_t n = (size_t)entry_len < sizeof(entry) ? (size_t)entry_len : sizeof(entry) - 1;
-        if (g_trace_async && !g_trace_stop && g_trace_len + n <= sizeof(g_trace_buf)) {
+        const int queued = g_trace_async && !g_trace_stop && g_trace_len + n <= sizeof(g_trace_buf) &&
+                           g_out_len + line_len <= sizeof(g_out_buf);
+        if (!queued) {
+            if (g_out_len) fwrite(g_out_buf, 1, g_out_len, stdout); /* earlier lines first */
+            g_out_len = 0;
+            printf("%s", line);
+            fflush(stdout);
+        }
+        if (queued) {
+            memcpy(g_out_buf + g_out_len, line, line_len);
+            g_out_len += line_len;
             memcpy(g_trace_buf + g_trace_len, entry, n);
             g_trace_len += n;
-            pthread_cond_signal(&g_trace_cv);
+            // A nonempty queue already has a pending wakeup or an active writer.
+            if (g_trace_len == n) pthread_cond_signal(&g_trace_cv);
         } else {
             flush_bringup_locked(entry, n);
         }
@@ -613,6 +658,64 @@ static void nx_apply_clocks(int boost, int log_trace) {
 #else
     (void)boost; (void)log_trace;
 #endif
+}
+
+const char *nx_platform_clock_text(void) {
+    static char text[48];
+#ifdef __SWITCH__
+    static u64 start;
+    const u64 now = armGetSystemTick();
+    if (!start) start = now;
+    const time_t t = time(NULL);
+    struct tm tm_now;
+    char clock[16] = "?";
+    if (localtime_r(&t, &tm_now)) strftime(clock, sizeof clock, "%H:%M:%S", &tm_now);
+    snprintf(text, sizeof text, "%s +%llus", clock, (unsigned long long)(armTicksToNs(now - start) / 1000000000ULL));
+#endif
+    return text;
+}
+
+const char *nx_platform_hardware_text(void) {
+    static char text[256];
+#ifdef __SWITCH__
+    u32 hz[3] = {0};
+    static const PcvModuleId modules[3] = {PcvModuleId_CpuBus, PcvModuleId_GPU, PcvModuleId_EMC};
+    if (R_SUCCEEDED(clkrstInitialize())) {
+        for (int i = 0; i < 3; ++i) {
+            ClkrstSession s = {0};
+            if (R_FAILED(clkrstOpenSession(&s, modules[i], 3))) continue;
+            clkrstGetClockRate(&s, &hz[i]);
+            clkrstCloseSession(&s);
+        }
+        clkrstExit();
+    }
+    float celsius = 0.0f;
+    if (R_SUCCEEDED(tsInitialize())) {
+        TsSession s = {0};
+        if (R_SUCCEEDED(tsOpenSession(&s, TsDeviceCode_LocationExternal))) {
+            if (R_FAILED(tsSessionGetTemperature(&s, &celsius))) celsius = 0.0f;
+            tsSessionClose(&s);
+        }
+        tsExit();
+    }
+    /* What the calling thread's core (the GPU thread's) had left over; Horizon tells a process no other core's. */
+    static u64 last_idle, last_now;
+    static unsigned last_threads;
+    const u64 now = armGetSystemTick();
+    double idle = -1;
+    u64 ticks = 0;
+    if (R_SUCCEEDED(svcGetInfo(&ticks, InfoType_IdleTickCount, INVALID_HANDLE, (u64)-1))) {
+        if (last_now && now > last_now && ticks >= last_idle) idle = 100.0 * (double)(ticks - last_idle) / (double)(now - last_now);
+        last_idle = ticks;
+    }
+    last_now = now;
+    const unsigned threads = __atomic_load_n(&g_guest_threads, __ATOMIC_RELAXED);
+    snprintf(text, sizeof text, "%s cpu=%uMHz gpu=%uMHz emc=%uMHz soc=%.0fC gpucore_idle=%.0f%% threads=%u",
+             nx_platform_handheld() ? "handheld" : "docked", hz[0] / 1000000, hz[1] / 1000000, hz[2] / 1000000, celsius,
+             idle, threads - last_threads);
+    last_threads = threads;
+#endif
+    return text;
 }
 
 void nx_platform_set_boost(int boost) {

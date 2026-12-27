@@ -48,6 +48,9 @@ struct NxProfTicks {
     std::atomic<u64> cs{};       // DispatchDirect: compute emulated on the CPU
     std::atomic<u64> cs_count{}; // dispatches
     std::atomic<u64> present{};  // PrepareFrame + Show, swap included
+    std::atomic<u64> draw_count{};
+    std::atomic<u64> half_read{};  // big textures' half-resolution copies read from the SD card, on the GPU thread
+    std::atomic<u64> half_reads{};
 };
 inline NxProfTicks g_nx_prof;
 inline u64 NxTick() {
@@ -62,35 +65,44 @@ struct NxProfScope {
         bucket.fetch_add(NxTick() - t0, std::memory_order_relaxed);
     }
 };
-// PS4NX: what each stage cost since the last call, in milliseconds, and the buckets start again at zero. Nothing
-// read these before, so the counters above were paid for and thrown away.
+// PS4NX: what each stage cost since the reader's last call, in milliseconds. Each reader (the diagnostic panel, the log)
+// keeps its own last values, so one does not take the other's time.
 struct NxProfMs {
-    float draw, gl_draw, shd, tgt, stg, vtx, cmt, st, cs, swap, present, refresh;
-    u64 cs_count;
+    float draw, gl_draw, shd, tgt, stg, vtx, cmt, st, cs, swap, present, refresh, half_read;
+    u64 cs_count, draw_count, half_reads;
 };
-inline NxProfMs NxProfTakeMs() {
-    u64 freq;
-    __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(freq));
-    const float to_ms = freq ? 1000.0f / float(freq) : 0.0f;
-    const auto take = [&](std::atomic<u64>& bucket) {
-        return float(bucket.exchange(0, std::memory_order_relaxed)) * to_ms;
-    };
-    NxProfMs out{};
-    out.draw = take(g_nx_prof.draw);
-    out.gl_draw = take(g_nx_prof.gl_draw);
-    out.shd = take(g_nx_prof.shd);
-    out.tgt = take(g_nx_prof.tgt);
-    out.stg = take(g_nx_prof.stg);
-    out.vtx = take(g_nx_prof.vtx);
-    out.cmt = take(g_nx_prof.cmt);
-    out.st = take(g_nx_prof.st);
-    out.cs = take(g_nx_prof.cs);
-    out.swap = take(g_nx_prof.swap);
-    out.present = take(g_nx_prof.present);
-    out.refresh = take(g_nx_prof.refresh);
-    out.cs_count = g_nx_prof.cs_count.exchange(0, std::memory_order_relaxed);
-    return out;
-}
+struct NxProfReader {
+    u64 last[16]{};
+    NxProfMs Take() {
+        u64 freq;
+        __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(freq));
+        const float to_ms = freq ? 1000.0f / float(freq) : 0.0f;
+        const auto delta = [&](int i, const std::atomic<u64>& bucket) {
+            const u64 now = bucket.load(std::memory_order_relaxed), d = now - last[i];
+            last[i] = now;
+            return d;
+        };
+        const auto take = [&](int i, const std::atomic<u64>& bucket) { return float(delta(i, bucket)) * to_ms; };
+        NxProfMs out{};
+        out.draw = take(0, g_nx_prof.draw);
+        out.gl_draw = take(1, g_nx_prof.gl_draw);
+        out.shd = take(2, g_nx_prof.shd);
+        out.tgt = take(3, g_nx_prof.tgt);
+        out.stg = take(4, g_nx_prof.stg);
+        out.vtx = take(5, g_nx_prof.vtx);
+        out.cmt = take(6, g_nx_prof.cmt);
+        out.st = take(7, g_nx_prof.st);
+        out.cs = take(8, g_nx_prof.cs);
+        out.swap = take(9, g_nx_prof.swap);
+        out.present = take(10, g_nx_prof.present);
+        out.refresh = take(11, g_nx_prof.refresh);
+        out.half_read = take(12, g_nx_prof.half_read);
+        out.cs_count = delta(13, g_nx_prof.cs_count);
+        out.draw_count = delta(14, g_nx_prof.draw_count);
+        out.half_reads = delta(15, g_nx_prof.half_reads);
+        return out;
+    }
+};
 #endif
 
 class Rasterizer final : public VideoCore::RasterizerBackend {
