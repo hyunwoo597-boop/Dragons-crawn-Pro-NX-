@@ -356,7 +356,8 @@ static void *host_start(void *p) {
     pthread_cond_broadcast(&finished_cond);
     pthread_mutex_unlock(&lock);
 #ifdef __SWITCH__
-    if (!strcmp(t->name, "guest")) {
+    static unsigned unnamed_exits;
+    if (!strcmp(t->name, "guest") && __atomic_fetch_add(&unnamed_exits, 1, __ATOMIC_RELAXED) < 8) {
         extern void nx_platform_trace(const char *format, ...);
         nx_platform_trace("Thread '%s' exited: entry=%p result=%p\n", t->name, (void *)t->entry, t->result);
     }
@@ -404,6 +405,13 @@ static int32_t create(GuestThread **out,ThreadAttr **attr_slot,GuestEntry entry,
     if (t->detached) pthread_detach(t->host);
 #endif
     pthread_mutex_lock(&lock); ++created; pthread_mutex_unlock(&lock);
+#ifdef __SWITCH__
+    /* PS4NX: the game starts a thread for every file it loads; each line is a write to the SD card on the thread that
+     * loads. The first ones tell the story, the performance lines count the rest. */
+    static unsigned unnamed;
+    const int quiet = !strcmp(t->name, "guest") && __atomic_fetch_add(&unnamed, 1, __ATOMIC_RELAXED) >= 8;
+    if (quiet) return 0;
+#endif
     printf("Runtime: guest thread '%s' created (stack=%llu, prio=%d)\n",t->name,(unsigned long long)stack,t->attr.prio);
 #ifdef __SWITCH__
     if (!strcmp(t->name, "guest")) {

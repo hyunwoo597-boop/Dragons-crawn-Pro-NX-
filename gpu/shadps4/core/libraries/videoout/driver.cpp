@@ -17,6 +17,9 @@
 #include <sys/resource.h>
 #endif
 #include "common/assert.h"
+#ifdef __SWITCH__
+#include "nx/nx_platform.h"
+#endif
 #include "dcp_frame_pacing.h"
 #include "dcp_latency_trace.h"
 #include "dcp_present.h"
@@ -788,6 +791,19 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
         return {};
     };
 
+#ifdef __SWITCH__
+    // PS4NX (first measured on Odin Sphere): a frame that misses a vblank waited for the next one, so 18 ms of work
+    // showed as 33 ms (60 fps fell straight to 30). Flips are taken as soon as they arrive instead, never closer than
+    // one vblank period apart, so the game never runs above 60. Not with a frame rate above 60 (the repeat cadence
+    // paces those). FLIP_NOW=0 in nx.ini turns it off.
+    const bool flip_now = [&] {
+        const char* v = std::getenv("DCP_FLIP_NOW");
+        const bool on = !limiter.Enabled() && !(v && v[0] == '0');
+        nx_platform_trace("VideoOut: flips %s\n", on ? "taken as soon as ready" : "on vblank");
+        return on;
+    }();
+    auto last_flip = std::chrono::steady_clock::now();
+#endif
     while (!token.stop_requested()) {
         timer.Start();
         DcpStartupWatch::Mark(DcpStartupWatch::Vblank);
@@ -807,7 +823,13 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
 
         // Check if it's time to take a request.
         auto& vblank_status = main_port.vblank_status;
-        if (vblank_status.count % (main_port.flip_rate + 1) == 0 && !FlipWaitsForPresenter()) {
+        bool flip_holds = false;
+#ifdef __SWITCH__
+        // A flip taken mid-tick blocks the tick's own flip until a full period has passed.
+        flip_holds = flip_now && !limiter.Enabled() &&
+                     std::chrono::steady_clock::now() - last_flip < vblank_period - std::chrono::milliseconds(2);
+#endif
+        if (!flip_holds && vblank_status.count % (main_port.flip_rate + 1) == 0 && !FlipWaitsForPresenter()) {
             const auto request = receive_request();
             if (!request) {
                 // The save list, the cheat menu and the text entry stay live while the game draws nothing.
@@ -828,6 +850,9 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
                 limiter.Release(tick_start);
                 Flip(request);
                 FRAME_END;
+#ifdef __SWITCH__
+                last_flip = std::chrono::steady_clock::now();
+#endif
             }
         }
 
@@ -869,6 +894,30 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
             RepeatLastFrame();
         }
 
+#ifdef __SWITCH__
+        // Rest of the tick: a frame finished now is shown now, once a full period has passed since the last flip.
+        while (flip_now && !limiter.Enabled() && main_port.flip_rate == 0 && !token.stop_requested()) {
+            const auto now = std::chrono::steady_clock::now();
+            if (now + std::chrono::microseconds(700) >= tick_deadline) {
+                break;
+            }
+            if (now - last_flip >= vblank_period) {
+                if (const auto request = receive_request()) {
+                    Flip(request);
+                    FRAME_END;
+                    // From the due time when it was only just missed: the polling below would otherwise hold a game
+                    // that always has a frame waiting at 58 fps.
+                    const auto due = last_flip + vblank_period;
+                    last_flip = std::chrono::steady_clock::now();
+                    if (last_flip - due < std::chrono::microseconds(1500)) {
+                        last_flip = due;
+                    }
+                    continue;
+                }
+            }
+            std::this_thread::sleep_for(std::chrono::microseconds(500));
+        }
+#endif
         timer.End();
     }
 }

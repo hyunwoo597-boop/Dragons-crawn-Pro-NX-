@@ -618,7 +618,8 @@ void NxProfilePanel() {
     }
     static NxProfMs avg{};
     static int frames = 0;
-    const NxProfMs now = NxProfTakeMs();
+    static NxProfReader reader;
+    const NxProfMs now = reader.Take();
     const auto mix = [](float& kept, float fresh) { kept = kept == 0.0f ? fresh : kept * 0.9f + fresh * 0.1f; };
     mix(avg.draw, now.draw);
     mix(avg.gl_draw, now.gl_draw);

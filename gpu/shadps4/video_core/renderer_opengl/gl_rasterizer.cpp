@@ -1302,7 +1302,10 @@ void Rasterizer::Draw(bool is_indexed, u32 index_offset, const Vulkan::PreparedD
 #ifdef __SWITCH__
     struct DrawScope {
         u64 t0 = NxTick();
-        ~DrawScope() { g_nx_prof.draw.fetch_add(NxTick() - t0, std::memory_order_relaxed); }
+        ~DrawScope() {
+            g_nx_prof.draw.fetch_add(NxTick() - t0, std::memory_order_relaxed);
+            g_nx_prof.draw_count.fetch_add(1, std::memory_order_relaxed);
+        }
     } draw_scope;
 #endif
     ++draws;

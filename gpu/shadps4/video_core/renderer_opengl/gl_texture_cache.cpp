@@ -28,7 +28,8 @@
 extern "C" void nx_platform_trace(const char* format, ...);
 extern "C" const char* nx_platform_root(void);
 #include <sys/stat.h>
-extern "C" void nx_platform_heap_info(uint64_t* total, uint64_t* free_bytes);
+#include "dcp_toggles.h"
+#include "nx/nx_platform.h"
 extern "C" void nx_large_arena_stats(uint64_t* used, uint64_t* free_bytes,
                                      uint64_t* largest_free, int* allocations, int* free_spans);
 #endif
@@ -862,7 +863,10 @@ void TextureCache::UploadLevel(Image& image, u32 level, const u8* data, u32 pitc
             std::vector<u8> halved(out_row_bytes * out_rows);
             const u64 cache_key = HalfCacheKey(data, stride, row_bytes, block_rows, info.size.width, info.size.height);
             const std::string cached = HalfCachePath(cache_key);
+            const u64 read_t0 = NxTick();
             const bool hit = ReadHalfCache(cached, cache_key, halved);
+            g_nx_prof.half_read.fetch_add(NxTick() - read_t0, std::memory_order_relaxed);
+            g_nx_prof.half_reads.fetch_add(1, std::memory_order_relaxed);
             if (!hit) {
                 HalveBc7(data, stride, out_columns, out_rows, halved.data());
                 WriteHalfCache(cached, halved);
@@ -1250,9 +1254,64 @@ extern "C" int dcp_graphics_recovery_status() {
 }
 #endif
 
+#ifdef __SWITCH__
+// PS4NX: with log recording on, a line every ten seconds: the time of day, the frame rate and where the time went, so a
+// log of a long session shows when it slowed down and what was slow. Called once a game frame, on the GPU thread.
+static void LogPerformance(u64 frame) {
+    if (!nx_platform_logging_enabled()) return;
+    static NxProfReader reader;
+    static u64 window_start = 0, prior = 0, worst = 0;
+    static unsigned frames = 0, over18 = 0, over25 = 0, over34 = 0, over50 = 0, over100 = 0;
+    static u64 last_vblank_wait = 0;
+    static const u64 freq = [] {
+        u64 v;
+        __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(v));
+        return v ? v : 19200000ull;
+    }();
+    const u64 now = NxTick();
+    if (!window_start) {
+        window_start = prior = now;
+        reader.Take();
+        return;
+    }
+    const u64 gap = now - prior;
+    prior = now;
+    ++frames;
+    over18 += gap > freq * 18 / 1000;
+    over25 += gap > freq * 25 / 1000;
+    over34 += gap > freq * 34 / 1000;
+    over50 += gap > freq * 50 / 1000;
+    over100 += gap > freq / 10;
+    worst = std::max(worst, gap);
+    if (now - window_start < freq * 10) return;
+    const double seconds = double(now - window_start) / double(freq);
+    const NxProfMs p = reader.Take();
+    const double n = double(frames);
+    const u64 vblank = DcpStats::vblank_wait_ns.load(std::memory_order_relaxed);
+    nx_platform_trace("Perf: %s fps=%.1f worst=%.0fms late18=%u late25=%u late34=%u late50=%u late100=%u of %u frames "
+                      "in %.1fs (frame %llu)\n",
+                      nx_platform_clock_text(), n / seconds, double(worst) * 1000.0 / double(freq), over18, over25, over34, over50,
+                      over100, frames, seconds, (unsigned long long)frame);
+    // Per frame, in ms. draw + cs + present near the frame time: the GPU thread sets the pace; swap: the GPU itself is
+    // waited on; both small: the game's own threads do (see CPU:). idle: what the game waited for the next frame.
+    nx_platform_trace("PerfMs: draw=%.2f present=%.2f swap=%.2f cs=%.2f vblankwait=%.2f draws=%.0f | shader=%.2f target=%.2f "
+                      "bind=%.2f vertex=%.2f stream=%.2f state=%.2f gl=%.2f texcheck=%.2f | sdread=%llu (%.0fms)\n",
+                      p.draw / n, p.present / n, p.swap / n, p.cs / n, double(vblank - last_vblank_wait) / 1e6 / n,
+                      double(p.draw_count) / n, p.shd / n, p.tgt / n, p.stg / n, p.vtx / n, p.cmt / n, p.st / n, p.gl_draw / n,
+                      p.refresh / n, (unsigned long long)p.half_reads, p.half_read);
+    last_vblank_wait = vblank;
+    nx_platform_cpu_report();
+    nx_platform_trace("PerfHw: %s\n", nx_platform_hardware_text());
+    window_start = now;
+    frames = over18 = over25 = over34 = over50 = over100 = 0;
+    worst = 0;
+}
+#endif
+
 void TextureCache::NextFrame() {
     ++frame;
 #ifdef __SWITCH__
+    LogPerformance(frame);
     int requested = 1;
     if (manual_graphics_recovery.compare_exchange_strong(requested, 2, std::memory_order_acq_rel)) {
         uint64_t free_before = 0, largest_before = 0, used_before = 0;
@@ -1358,10 +1417,11 @@ void TextureCache::NextFrame() {
                 if (!image->handle) ++missing;
             }
         }
-        uint64_t heap_total = 0, heap_free = 0;
+        static uint64_t heap_total = 0, heap_free = 0;
         uint64_t arena_used = 0, arena_free = 0, arena_big = 0;
         int arena_allocations = 0, arena_spans = 0;
-        nx_platform_heap_info(&heap_total, &heap_free);
+        // Walks the whole heap under its lock: every sixth report only, the value in between is the last one.
+        if (frame % 3600 == 0 || heap_total == 0) nx_platform_heap_info(&heap_total, &heap_free);
         nx_large_arena_stats(&arena_used, &arena_free, &arena_big,
                              &arena_allocations, &arena_spans);
         nx_platform_trace("TextureCache: frame=%llu images=%zu guest=%lluMiB targets=%zu/%lluMiB missing=%zu heap_free=%lluMiB arena=%llu/%lluMiB big=%lluMiB spans=%d/%d\n",
