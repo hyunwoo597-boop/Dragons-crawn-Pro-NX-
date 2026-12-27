@@ -182,6 +182,18 @@ static const char *runtime_dir(const char *title_id) {
 }
 static char g_runtime_version[48];
 
+/* Dragon's Crown Pro: is eboot.bin one of the files the runtime knows (launcher/game_profile.cpp)? Another one is a
+ * package made again (for an older firmware ...); the runtime then tells the build by its code. */
+static int known_eboot(const char *image_json) {
+    static const char *const sha[] = {
+        "f9bff150c4c28507096e7e143a07492063ed89bf05ac6cb995a55a0946e3508a", "434b3bb43f407990f7b861ed57b8007ba459d63af25b1511ce7489be94c908c0",
+        "e838e5c551f4ea2d13a13246dcd5474a888c56aa8abf5110f1219c0ceb0ae05f", "e512685aef4fa1e50eafec8c9699b611992356cbae84e9b0147febceb49843fe",
+        "dccfd331b02d462f6586330664b230a887928ed1b3909f8625b49623630d1a64", "d37cbc39d84524dd38b818a18bba26ec556bb13e075c493fc927163fec8d039b",
+        "927a3d0f73284b52e87e6f22dc4ecbea6350450182a94c1dc20d76907b086ac5", "25c58f473337bc1da768d86e4cd12fe8a15e4af48e0826ac9a857fd9e3c09845"};
+    for (size_t i = 0; i < sizeof sha / sizeof sha[0]; ++i) if (strstr(image_json, sha[i])) return 1;
+    return 0;
+}
+
 static char g_prompts_note[256];
 
 static void progress(void *u, int phase, uint64_t done, uint64_t total) {
@@ -278,6 +290,7 @@ static void *analyze_thread(void *arg) {
            g_an.rep.imports, g_an.rep.native_bindings, g_an.rep.unresolved, g_an.runtime_ok, g_an.runtime_missing,
            (unsigned long long)g_an.nsp_estimate);
     dump_game_files(&g_game);
+    if (is_dcp_title(g_game.title_id)) px_log("analyze: eboot.bin %s", known_eboot(g_an.image_json) ? "확인된 원본" : "목록에 없음 (다시 포장된 PKG)");
     {
         char vp[64]; snprintf(vp, sizeof vp, "%s/version.txt", runtime_dir(g_game.title_id));
         char *v = (char *)slurp(vp, NULL);
@@ -629,6 +642,11 @@ static void draw_detail(void) {
     if (g_runtime_version[0]) {
         px_errf(line, sizeof line, "설치되는 런타임: %s", g_runtime_version);
         ui_text(72, 428, 20, C_TEXT, line, 0);
+        if (is_dcp_title(g_game.title_id)) {
+            const int known = known_eboot(g_an.image_json);
+            ui_text(500, 428, 20, known ? C_OK : C_WARN,
+                    known ? T("게임 파일: 확인된 원본") : T("게임 파일: 다시 포장된 PKG (실행될 때 한 번 더 확인해요)"), UI_W - 580);
+        }
     }
     if (g_prompts_avail)
         ui_text(48, 470, 24, C_TEXT, g_use_switch_prompts ? T("게임 안 버튼 표시: 스위치 (\uE0E3로 PS4로 바꾸기)") : T("게임 안 버튼 표시: PS4 (\uE0E3로 스위치로 바꾸기)"), 0);

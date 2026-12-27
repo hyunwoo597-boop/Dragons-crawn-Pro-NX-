@@ -12,6 +12,7 @@
 
 #include "crypto.h"
 #include "dcp_launcher.h"
+#include "dcp_resolution.h"
 #include "utf8.h"
 
 namespace dcp {
@@ -488,12 +489,82 @@ GameCheck CheckGameFiles(const GamePaths& paths, std::span<const GameBuild> buil
     return Result(GameFileState::kValid, {}, sha, &build);
 }
 
+const GameBuild* BuildOfImageCode(const std::string& title_id, std::span<const uint8_t> image, std::span<const GameBuild> builds) {
+    // No two builds have their sites at the same offsets.
+    for (const GameBuild& build : builds) {
+        if (title_id != build.title_id || build.resolution_sites.empty()) {
+            continue;
+        }
+        const bool same_code = std::all_of(build.resolution_sites.begin(), build.resolution_sites.end(), [&](const DcpResolutionSite& site) {
+            if (uint64_t(site.offset) + site.opcode_length + 4 > image.size()) {
+                return false;
+            }
+            const uint8_t* at = image.data() + site.offset;
+            return std::memcmp(at, site.opcode, site.opcode_length) == 0 && Le32(at + site.opcode_length) == site.value;
+        });
+        if (same_code) {
+            return &build;
+        }
+    }
+    for (const GameBuild& build : builds) {
+        if (title_id != build.title_id || !build.resolution_by_signature) {
+            continue;
+        }
+        DcpResolutionSite sites[DCP_RENDER_SIZE_SIGNATURE_COUNT];
+        DcpResolutionSignatureResult results[DCP_RENDER_SIZE_SIGNATURE_COUNT];
+        if (dcp_find_resolution_sites(image.data(), image.size(), dcp_render_size_signatures, DCP_RENDER_SIZE_SIGNATURE_COUNT, sites,
+                                      results)) {
+            return &build;
+        }
+    }
+    return nullptr;
+}
+
+const GameBuild* BuildOfBootImage(const std::filesystem::path& boot, const std::string& title_id, std::span<const GameBuild> builds) {
+    if (std::none_of(builds.begin(), builds.end(), [&](const GameBuild& build) { return title_id == build.title_id; })) {
+        return nullptr;
+    }
+    std::error_code ec;
+    const std::uintmax_t size = std::filesystem::file_size(boot, ec);
+    std::ifstream in(boot, std::ios::binary);
+    uint8_t head[16];
+    if (ec || !in || !in.read(reinterpret_cast<char*>(head), sizeof(head)) || std::memcmp(head, "DCPBOOT1", 8) != 0) {
+        return nullptr;
+    }
+    const uint64_t image_size = uint64_t(Le32(head + 12)) << 32 | Le32(head + 8);
+    if (!image_size || image_size > 512u * 1024 * 1024 || image_size > size) {
+        return nullptr;
+    }
+    std::vector<uint8_t> image(static_cast<size_t>(image_size)); // the last thing in the file
+    in.seekg(static_cast<std::streamoff>(size - image_size));
+    if (!in.read(reinterpret_cast<char*>(image.data()), static_cast<std::streamsize>(image_size))) {
+        return nullptr;
+    }
+    return BuildOfImageCode(title_id, image, builds);
+}
+
 const GameBuild* BuildOfImageDir(const char* image_dir) {
     std::string report;
     if (!image_dir || !ReadSmallFile(PathFromUtf8(image_dir) / "image.json", report)) {
         return nullptr;
     }
-    return BuildOfImageReport(report, SupportedBuilds());
+    const GameBuild* build = BuildOfImageReport(report, SupportedBuilds());
+#ifdef __SWITCH__
+    // PS4NX: a package made again for another firmware has another eboot.bin around the same code (its SELF header, its
+    // SDK version): the code says which build it is. Asked several times at a start, looked up once.
+    if (!build) {
+        static const GameBuild* const repacked = [&] {
+            const std::string title = JsonString(report, "title_id");
+            const GameBuild* found = BuildOfBootImage(PathFromUtf8(image_dir) / "boot.bin", title, SupportedBuilds());
+            std::printf("DCP: eboot.bin %s of %s %s is not a known file; by its code: %s\n",
+                        JsonString(report, "eboot_sha256").substr(0, 12).c_str(), title.c_str(), JsonString(report, "app_ver").c_str(),
+                        found ? found->label : "unknown");
+            return found;
+        }();
+        build = repacked;
+    }
+#endif
+    return build;
 }
 
 } // namespace dcp
