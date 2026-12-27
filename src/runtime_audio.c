@@ -197,6 +197,43 @@ static int sdl_audio(void) {
     }
     return sdl_ready;
 }
+#ifdef __SWITCH__
+/* The start clip's sound (48 kHz stereo), in one buffer, before the game opens any port. */
+static AudioOutBuffer nx_clip;
+int nx_audio_clip_start(const int16_t *samples, size_t frames) {
+    pthread_mutex_lock(&table_lock);
+    const int ready = sdl_audio() && nx_ainited;
+    pthread_mutex_unlock(&table_lock);
+    if (!ready || !frames || nx_clip.buffer) return 0;
+    const size_t bytes = frames * 4, room = (bytes + 0xFFF) & ~(size_t)0xFFF;
+    uint8_t *data = memalign(0x1000, room);
+    if (!data) return 0;
+    memcpy(data, samples, bytes);
+    memset(data + bytes, 0, room - bytes);
+    memset(&nx_clip, 0, sizeof nx_clip);
+    nx_clip.buffer = data;
+    nx_clip.buffer_size = room;
+    nx_clip.data_size = room;
+    if (R_SUCCEEDED(audoutAppendAudioOutBuffer(&nx_clip))) return 1;
+    free(data);
+    nx_clip.buffer = NULL;
+    return 0;
+}
+void nx_audio_clip_end(void) {
+    if (!nx_clip.buffer) return;
+    for (int i = 0; i < 100; ++i) { /* the last few milliseconds; the game has not started yet */
+        bool queued = false;
+        if (R_FAILED(audoutContainsAudioOutBuffer(&nx_clip, &queued))) return; /* unknown: leave the memory alone */
+        if (!queued) {
+            nx_audout_drain();
+            free(nx_clip.buffer);
+            nx_clip.buffer = NULL;
+            return;
+        }
+        svcSleepThread(5000000);
+    }
+}
+#endif
 static int port_range(int type, int *first, int *last) {
     switch (type) {
     case 0: *first=0; *last=7; return 1;      /* main */

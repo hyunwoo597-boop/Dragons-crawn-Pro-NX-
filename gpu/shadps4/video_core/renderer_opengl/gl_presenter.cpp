@@ -48,7 +48,11 @@ extern "C" void nx_large_arena_stats(uint64_t* used_bytes, uint64_t* free_bytes,
 #define STBI_ONLY_JPEG
 #define STBI_NO_STDIO
 #include "../../../../installer/source/third_party/stb_image.h"
+#include "video_core/renderer_opengl/intro_clip.h"
 extern "C" {
+void nx_platform_use_core(int core);
+int nx_audio_clip_start(const int16_t* samples, size_t frames);
+void nx_audio_clip_end(void);
 const char* nx_platform_root(void);
 extern const unsigned char dcp_splash_4[], dcp_splash_5[], dcp_splash_6[];
 extern const unsigned int dcp_splash_size_4, dcp_splash_size_5, dcp_splash_size_6;
@@ -90,6 +94,82 @@ bool FileExists(const std::string& path) {
         std::fclose(f);
     }
     return f != nullptr;
+}
+
+/* The player's own clip, before the pictures: intro/intro.mjpg (and intro.wav) in the game's folder or in
+ * sdmc:/switch/ps4nx/. The port brings none. `draw` shows splash_texture and swaps. */
+template <typename Draw>
+void PlayIntro(GlState& state, Draw&& draw) {
+    const std::string root = nx_platform_root() ? nx_platform_root() : "sdmc:/switch/ps4nx";
+    std::vector<u8> file, sound;
+    std::string folder;
+    for (const std::string& dir : {root, std::string("sdmc:/switch/ps4nx")}) {
+        if (ReadWhole(dir + "/intro/intro.mjpg", file)) {
+            folder = dir + "/intro";
+            break;
+        }
+    }
+    if (folder.empty()) return;
+    const auto pictures = dcp::intro::SplitPictures(file);
+    int w = 0, h = 0, channels = 0;
+    if (pictures.empty() || !stbi_info_from_memory(file.data() + pictures[0].first, int(pictures[0].second), &w, &h, &channels) ||
+        w <= 0 || h <= 0 || w > 1920 || h > 1080) {
+        nx_platform_trace("Intro: %s/intro.mjpg could not be read (JPEG pictures up to 1920x1080)\n", folder.c_str());
+        return;
+    }
+    std::vector<int16_t> samples;
+    if (ReadWhole(folder + "/intro.wav", sound)) {
+        samples = dcp::intro::WavSamples(sound);
+        if (samples.empty()) nx_platform_trace("Intro: intro.wav is not 48 kHz stereo 16-bit, no sound\n");
+    }
+    gl::GenTextures(1, &splash_texture);
+    state.BindForEdit(GL_TEXTURE_2D, splash_texture);
+    gl::TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+    splash_width = w;
+    splash_height = h;
+    splash_until = std::chrono::steady_clock::time_point::max();
+    unsigned shown = 0;
+    {
+        // The game waits meanwhile: cores 0, 1 and 3 are free for the pictures.
+        dcp::intro::Decoder decoder(
+            pictures.size(), 3,
+            [&](size_t i) -> u8* {
+                int pw = 0, ph = 0, pc = 0;
+                u8* pixels = stbi_load_from_memory(file.data() + pictures[i].first, int(pictures[i].second), &pw, &ph, &pc, 4);
+                if (pixels && (pw != w || ph != h)) {
+                    stbi_image_free(pixels);
+                    pixels = nullptr;
+                }
+                return pixels;
+            },
+            [](u8* pixels) { stbi_image_free(pixels); }, [](int k) { nx_platform_use_core(k == 2 ? 3 : k); });
+        decoder.WaitAhead();
+        const double length = std::max(double(pictures.size()) / dcp::intro::kFramesPerSecond, double(samples.size() / 2) / 48000.0);
+        if (!samples.empty()) nx_audio_clip_start(samples.data(), samples.size() / 2);
+        const auto start = std::chrono::steady_clock::now();
+        while (true) {
+            const double at = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+            if (at >= length) break;
+            if (u8* pixels = decoder.Take(size_t(at * dcp::intro::kFramesPerSecond))) {
+                gl::PixelStorei(GL_UNPACK_ALIGNMENT, 4);
+                gl::PixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+                state.BindForEdit(GL_TEXTURE_2D, splash_texture);
+                gl::TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+                stbi_image_free(pixels);
+                draw();
+                ++shown;
+            } else {
+                SDL_Delay(2);
+            }
+        }
+    }
+    if (!samples.empty()) nx_audio_clip_end();
+    gl::DeleteTextures(1, &splash_texture);
+    splash_texture = 0;
+    state.Invalidate();
+    nx_platform_trace("Intro: %s, %u of %zu pictures shown (%dx%d)%s\n", folder.c_str(), shown, pictures.size(), w, h,
+                      samples.empty() ? "" : ", with sound");
 }
 
 struct SplashSource {
@@ -541,6 +621,13 @@ void Presenter::InitializeOnGpuThread() {
 void Presenter::ShowSplashOnce() {
 #ifdef DCP_SWITCH_OPENGL_ONLY
     GlState& state = rasterizer->State();
+    PlayIntro(state, [&] {
+        rasterizer->ResetState();
+        DrawSplash(state, show_program, vertex_array, linear_sampler, std::max(window.GetWidth(), 1),
+                   std::max(window.GetHeight(), 1));
+        state.Invalidate();
+        SDL_GL_SwapWindow(window.GetSDLWindow());
+    });
     LoadSplash(state);
     if (!splash_texture) {
         return;

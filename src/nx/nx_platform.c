@@ -571,6 +571,17 @@ void nx_platform_cpu_report(void) {
     }
 }
 
+/* A helper thread of ours: libnx starts every one on core 0 with its creator's priority. */
+void nx_platform_use_core(int core) {
+#ifdef __SWITCH__
+    svcSetThreadCoreMask(CUR_THREAD_HANDLE, core, 1u << core);
+    svcSetThreadPriority(CUR_THREAD_HANDLE, 59);
+    svcSleepThread(-1);
+#else
+    (void)core;
+#endif
+}
+
 void nx_platform_set_realtime_thread(void) {
 #ifdef __SWITCH__
     svcSetThreadPriority(CUR_THREAD_HANDLE, 40);
