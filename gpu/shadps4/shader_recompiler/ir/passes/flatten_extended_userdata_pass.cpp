@@ -1060,8 +1060,32 @@ static u32 EvalSrtExpr(const PersistentSrtInfo& srt, u32 begin, u32 end, const u
     return stk.empty() ? 0u : stk.back();
 }
 
-void RunSrtProgram(const PersistentSrtInfo& srt, const u32* user_data, u32* flat_dst) {
+void RunSrtProgram(const PersistentSrtInfo& srt, const u32* user_data, u32* flat_dst, SrtReads* reads) {
     using Kind = PersistentSrtInfo::SrtOp::Kind;
+    if (reads) {
+        reads->count = 0;
+        reads->complete = true;
+    }
+    // Everything but the user data registers themselves.
+    const auto note = [&](const u32* base, u32 offset, u32 dwords) {
+        if (!reads || base == user_data) {
+            return;
+        }
+        const u64 begin = reinterpret_cast<uintptr_t>(base + offset);
+        const u64 end = begin + dwords * sizeof(u32);
+        if (reads->count != 0) {
+            auto& last = reads->ranges[reads->count - 1];
+            if (begin >= last.begin && begin <= last.end) {
+                last.end = std::max(last.end, end);
+                return;
+            }
+        }
+        if (reads->count == reads->ranges.size()) {
+            reads->complete = false;
+            return;
+        }
+        reads->ranges[reads->count++] = {begin, end};
+    };
     boost::container::small_vector<const u32*, 16> ptr_stk;
     ptr_stk.push_back(user_data);
     for (const auto& op : srt.ops) {
@@ -1070,23 +1094,31 @@ void RunSrtProgram(const PersistentSrtInfo& srt, const u32* user_data, u32* flat
         switch (op.kind) {
         case Kind::PushImm: {
             u64 next = 0;
-            if (valid) std::memcpy(&next, cur + op.off_dw, sizeof(u64));
+            if (valid) {
+                std::memcpy(&next, cur + op.off_dw, sizeof(u64));
+                note(cur, op.off_dw, 2);
+            }
             ptr_stk.push_back(reinterpret_cast<const u32*>(static_cast<uintptr_t>(next & 0xFFFFFFFFFFFFULL)));
             break;
         }
         case Kind::PushExpr: {
             const u32 off = EvalSrtExpr(srt, op.expr_begin, op.expr_end, flat_dst);
             u64 next = 0;
-            if (valid) std::memcpy(&next, cur + off, sizeof(u64));
+            if (valid) {
+                std::memcpy(&next, cur + off, sizeof(u64));
+                note(cur, off, 2);
+            }
             ptr_stk.push_back(reinterpret_cast<const u32*>(static_cast<uintptr_t>(next & 0xFFFFFFFFFFFFULL)));
             break;
         }
         case Kind::CopyImm:
             flat_dst[op.dst_off_dw] = valid ? cur[op.off_dw] : 0u;
+            if (valid) note(cur, op.off_dw, 1);
             break;
         case Kind::CopyExpr: {
             const u32 off = EvalSrtExpr(srt, op.expr_begin, op.expr_end, flat_dst);
             flat_dst[op.dst_off_dw] = valid ? cur[off] : 0u;
+            if (valid) note(cur, off, 1);
             break;
         }
         case Kind::Pop:

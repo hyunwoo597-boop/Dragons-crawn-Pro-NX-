@@ -145,5 +145,6 @@ int runtime_savedata_protects(const char *host_path);
 void runtime_thread_attach_host(const char *name);
 /* Name of a guest thread handle, or NULL when it is not a live thread. */
 const char *runtime_thread_name(void *handle);
+int runtime_current_thread_is(const char *name);
 uint64_t runtime_memory_flexible_available(void);
 #endif

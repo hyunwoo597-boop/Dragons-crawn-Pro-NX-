@@ -6,6 +6,9 @@
 #include <SDL3/SDL_opengl.h>
 
 // Prototypes SDL_opengl.h declares for OpenGL 1.0 to 1.3: only their types are used.
+// glReadPixels is GL 1.0: no PFN typedef in glext.
+typedef void(APIENTRY* DcpPfnReadPixels)(GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void*);
+
 #define DCP_GL_CORE_FUNCTIONS(X)                                                                   \
     X(glActiveTexture, ActiveTexture)                                                              \
     X(glBindTexture, BindTexture)                                                                  \
@@ -135,6 +138,10 @@ using DcpDebugMessageControl = void(APIENTRY*)(GLenum, GLenum, GLenum, GLsizei, 
     X(PFNGLDRAWELEMENTSINSTANCEDPROC, DrawElementsInstanced)                                       \
     X(PFNGLTEXSTORAGE2DPROC, TexStorage2D)                                                         \
     X(PFNGLFRAMEBUFFERTEXTURELAYERPROC, FramebufferTextureLayer)                                   \
+    X(PFNGLGETPROGRAMBINARYPROC, GetProgramBinary)                                                 \
+    X(DcpPfnReadPixels, ReadPixels)                                                                 \
+    X(PFNGLPROGRAMBINARYPROC, ProgramBinary)                                                       \
+    X(PFNGLPROGRAMPARAMETERIPROC, ProgramParameteri)                                               \
     X(DcpGetTexLevelParameteriv, GetTexLevelParameteriv)                                           \
     X(DcpDebugMessageCallback, DebugMessageCallback)                                               \
     X(DcpDebugMessageControl, DebugMessageControl)

@@ -13,6 +13,7 @@
 #include <vector>
 #include "video_core/amdgpu/cb_db_extent.h"
 #include "video_core/amdgpu/regs.h"
+#include "video_core/renderer_opengl/gl_content_check.h"
 #include "video_core/renderer_opengl/gl_api.h"
 #include "video_core/renderer_opengl/gl_format.h"
 #include "video_core/renderer_opengl/gl_guest_watch.h"
@@ -45,6 +46,7 @@ struct Image {
     GLuint handle{};
     GLenum target{};
     const TextureFormat* format{};
+    bool odin720{};
     bool is_srgb{};
     bool gpu_written{};
     bool watched{};
@@ -55,6 +57,7 @@ struct Image {
     u64 sampled_hash{};    ///< Switch: sampled hash of a volatile texture, to see a change between full hashes
     u64 full_checked_frame{};
     u8 stable_checks{};     ///< Switch: full checks in a row that found it unchanged (spaces the next ones out)
+    ContentCheck check{};   ///< Switch: a part of the look a frame (Fast drawing)
     bool volatile_content{}; ///< Switch: changed where the sampled hash does not look: hashed whole from then on
     u32 downscale{}; ///< Switch: a big BC7 atlas kept at half resolution (1) to save GPU memory
     u64 checked_frame = ~0ull;
@@ -97,6 +100,17 @@ public:
         on_destroy = std::move(callback);
     }
 
+    /// While equal, the images found for a draw are still the ones to bind, checked for this frame.
+    struct BindEpoch {
+        u64 resolved;
+        u64 host_writes;
+        u64 frame;
+        bool operator==(const BindEpoch&) const = default;
+    };
+    [[nodiscard]] BindEpoch Epoch() const {
+        return {resolve_generation, host_write_generation.load(std::memory_order_acquire), frame};
+    }
+
     void RegisterMeta(VAddr address);
     bool ClearMeta(VAddr address);
     bool IsMeta(VAddr address) const;
@@ -115,7 +129,7 @@ private:
     Image* Resolved(u64 key);
     void Remember(u64 key, Image* image);
     Image* Find(const VideoCore::ImageInfo& info, GLenum target, bool is_target);
-    Image* Create(const VideoCore::ImageInfo& info, GLenum target);
+    Image* Create(const VideoCore::ImageInfo& info, GLenum target, bool is_target);
     bool Allocate(Image& image);
     void Refresh(Image& image);
     void MarkTarget(Image& image);
@@ -146,6 +160,8 @@ private:
     std::mutex host_write_mutex;
     std::array<HostWrite, HostWriteSlots> host_writes{};
     std::atomic<u64> host_write_generation{0};
+    u64 piece_check_frame{~0ull}; ///< Switch: the frame piece_check_bytes counts for
+    u64 piece_check_bytes{};
     u64 full_check_frame{~0ull}; ///< Switch: the frame whose one whole-content check is used
     std::atomic<u64> host_write_frame{0}; ///< the frame of the last NoteHostWrite (sceFont drew a glyph)
     u64 full_check_bytes{};

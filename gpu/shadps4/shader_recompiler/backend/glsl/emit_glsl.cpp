@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2024 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "video_core/renderer_opengl/odin_resolution.h"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -606,8 +607,11 @@ private:
         const auto coord_text = dimensions == 1 ? fmt::format("int({})", coords)
                                                 : fmt::format("ivec{}({})", dimensions, coords);
         // PS4NX: a texture kept at half resolution reads the texel at half the guest's coordinate.
-        const auto scaled = dimensions == 1 ? fmt::format("({}>>{}_sh)", coord_text, sampler)
+        auto scaled = dimensions == 1 ? fmt::format("({}>>{}_sh)", coord_text, sampler)
                                             : fmt::format("({}>>ivec{}({}_sh))", coord_text, dimensions, sampler);
+        if (dimensions == 2 && OdinResolution::enabled)
+            scaled = fmt::format("({}_sh==2?clamp(({}*2)/3,ivec2(0),ivec2(1279,719)):{})",
+                                 sampler, coord_text, scaled);
         Assign(inst, TexelToFloat(handle, fmt::format("texelFetch({},{},{})", sampler, scaled,
                                                       lod_text)));
     }
@@ -621,7 +625,9 @@ private:
         const auto sampler = SamplerName(handle, false, true);
         // PS4NX: report the guest's size for a texture kept at half resolution, or texel coordinates the shader
         // divides by it (the font atlas) land on the wrong glyphs.
-        const auto size = fmt::format("(textureSize({0},int({1}))<<{0}_sh)", sampler, Ref(inst.Arg(1)));
+        auto size = fmt::format("(textureSize({0},int({1}))<<{0}_sh)", sampler, Ref(inst.Arg(1)));
+        if (NumDimensions(type) == 2 && OdinResolution::enabled)
+            size = fmt::format("({}_sh==2?ivec2(1920,1080):{})", sampler, size);
         switch (NumDimensions(type)) {
         case 1:
             Assign(inst, fmt::format("uvec4(uint({}),0u,0u,0u)", size));
@@ -685,7 +691,10 @@ private:
             return;
         }
         if (attr == IR::Attribute::FragCoord) {
-            Assign(inst, fmt::format("gl_FragCoord[{}]", comp));
+            if (OdinResolution::enabled && comp < 2 && info.sw_stage == SwStage::Fragment)
+                Assign(inst, fmt::format("(gl_FragCoord[{}]*odin_coord)", comp));
+            else
+                Assign(inst, fmt::format("gl_FragCoord[{}]", comp));
             return;
         }
         Fail(fmt::format("reading attribute {}", IR::NameOf(attr)));
@@ -1512,6 +1521,8 @@ private:
             }
 #endif
         }
+        if (OdinResolution::enabled && info.sw_stage == SwStage::Fragment)
+            out += "uniform float odin_coord;\n";
         if (info.sw_stage == SwStage::Vertex) {
             if (uses_transform) {
                 out += "uniform vec4 vs_transform;\nuniform float vs_flip_y;\n";

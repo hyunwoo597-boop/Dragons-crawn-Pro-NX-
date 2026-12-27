@@ -27,16 +27,40 @@ struct StageModule {
     std::unique_ptr<Shader::Info> info;
     Shader::StageSpecialization spec;
     Shader::Backend::GLSL::Stage glsl;
+    /// The descriptor words that decide the permutation, as they were when StillMatches last held (repeated draws).
+    struct Matched {
+        const void* fetch{};
+        u64 fetch_generation{};
+        std::array<u32, 48> words{};
+        u32 count{};
+        bool valid{};
+    };
+    Matched matched{};
 };
 
 struct StageLocations {
     GLint user_data = -1;
     GLint buffers = -1;
+    u64 loaded_buffers = ~0ull; ///< entries of the buffer table the shader text reads
     std::vector<GLuint> sampler_units;
     std::vector<GLint> sampler_shifts; ///< <name>_sh of each fetch sampler, or -1
     std::vector<u8> sent_shifts;
     std::optional<std::array<u32, Shader::NUM_USER_DATA_REGS>> sent_user_data;
     std::optional<std::array<std::array<u32, 2>, Shader::NUM_BUFFERS>> sent_buffers;
+    /// Guest buffers behind sent_buffers and the descriptors behind the texture units, as the last bind of this stage
+    /// left them. Only good for a draw that repeats the state of the one before it.
+    struct BoundBuffer {
+        VAddr address{};
+        u64 size{};
+        std::vector<u8> content; ///< of a small one: the same constants at a new address need no new copy
+    };
+    struct BoundTexture {
+        AmdGpu::Image image;
+        AmdGpu::Sampler sampler;
+        bool known{};
+    };
+    std::vector<BoundBuffer> bound_buffers;
+    std::vector<BoundTexture> bound_textures;
 };
 
 struct GraphicsProgram {
@@ -46,10 +70,14 @@ struct GraphicsProgram {
     StageLocations vs;
     StageLocations fs;
     GLint transform = -1;
+    GLint odin_coord = -1;
+    std::optional<float> sent_odin_coord;
     GLint flip_y = -1;
     GLint base_vertex = -1;
     GLint base_instance = -1;
     GLint vertex_id_base = -1;
+    /// The vertex stage does not know which vertex, instance or draw it runs for.
+    bool mergeable{};
     GLint rect_draw = -1;
     GLint rect_inputs = -1;
     std::optional<std::array<float, 4>> sent_transform;
@@ -67,6 +95,10 @@ public:
 
     /// Null when the draw needs something this backend cannot do yet (logged once per cause).
     GraphicsProgram* GetGraphics(const AmdGpu::Regs& regs, bool rect_tables);
+    /// New user data for a stage of the program in use.
+    static void ResyncStage(StageModule& module, const AmdGpu::ShaderProgram& program);
+    /// False when that data needs another permutation of the stage.
+    static bool StillMatches(StageModule& module);
     /// Compute shaders are not run, but their resources identify known fill and clear passes.
     Shader::Info* GetCompute(const AmdGpu::ComputeProgram& program);
 
@@ -122,6 +154,9 @@ private:
                                          Shader::SwStage sw_stage) const;
     GraphicsProgram* Link(StageModule* vertex, StageModule* fragment,
                           Shader::Backend::GLSL::PrimitiveExpansion expansion);
+    GraphicsProgram* FinishLink(StageModule* vertex, StageModule* fragment,
+                                Shader::Backend::GLSL::PrimitiveExpansion expansion,
+                                GLuint program);
     void ReportOnce(u64 key, const std::string& what);
 
     GlState& state;

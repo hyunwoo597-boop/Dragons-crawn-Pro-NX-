@@ -6,6 +6,12 @@
 #include <cstdio>
 #include <cstring>
 #include <span>
+#include <string>
+#include <string_view>
+#include <chrono>
+#include <vector>
+#include <sys/stat.h>
+#include <xxhash.h>
 #include <fmt/format.h>
 #include <magic_enum/magic_enum.hpp>
 
@@ -14,6 +20,10 @@
 #include "shader_recompiler/frontend/fetch_shader.h"
 #include "shader_recompiler/ir/program.h"
 #include "video_core/renderer_opengl/gl_shader_cache.h"
+#include "video_core/renderer_opengl/odin_perf.h"
+#ifdef __SWITCH__
+extern "C" void nx_platform_trace(const char* format, ...);
+#endif
 #include "video_core/renderer_opengl/gl_state.h"
 #include "video_core/renderer_vulkan/liverpool_to_vk.h"
 
@@ -97,6 +107,33 @@ void BindSamplerUnits(GLuint program, const Shader::Backend::GLSL::Stage* stage,
             gl::Uniform1i(location, GLint(unit));
         }
     }
+}
+
+/// The buffer table entries named by the stage's "<prefix>load(<entry>," calls.
+u64 LoadedBuffers(const Shader::Backend::GLSL::Stage& stage, std::string_view prefix) {
+    u64 loaded = 0;
+    const std::string call = std::string(prefix) + "load(";
+    for (const std::string* text : {&stage.declarations, &stage.main}) {
+        for (size_t at = text->find(call); at != std::string::npos; at = text->find(call, at + 1)) {
+            const size_t digits = at + call.size();
+            u32 entry = 0;
+            size_t end = digits;
+            while (end < text->size() && (*text)[end] >= '0' && (*text)[end] <= '9' && entry < 64) {
+                entry = entry * 10 + u32((*text)[end++] - '0');
+            }
+            if (end == digits) {
+                if (text->compare(digits, 4, "int ") == 0) continue; // the function itself
+                return ~0ull;
+            }
+            if (entry >= 64) return ~0ull;
+            loaded |= 1ull << entry;
+        }
+    }
+    return loaded;
+}
+
+bool Mentions(const Shader::Backend::GLSL::Stage& stage, std::string_view word) {
+    return stage.declarations.find(word) != std::string::npos || stage.main.find(word) != std::string::npos;
 }
 
 void SyncStageUserData(Shader::Info& info, const Shader::ShaderParams& params) {
@@ -400,18 +437,114 @@ StageModule* ShaderCache::GetModule(HwStage hw_stage, SwStage sw_stage,
     return modules.back().get();
 }
 
+#ifdef __SWITCH__
+// Odin Sphere: linked programs kept on the SD card (cache/glprog/<hash of the GLSL>.bin), so a shader built once
+// loads in a fraction of a millisecond next time instead of stalling a frame while Mesa compiles it.
+namespace {
+constexpr u32 ProgramCacheMagic = 0x31504750; // "PGP1"
+std::string ProgramCachePath(u64 key) {
+    static const std::string dir = [] {
+        const char* root = nx_platform_root();
+        std::string d = std::string(root ? root : "sdmc:/switch/ps4nx") + "/cache/glprog";
+        mkdir((std::string(root ? root : "sdmc:/switch/ps4nx") + "/cache").c_str(), 0777);
+        mkdir(d.c_str(), 0777);
+        return d;
+    }();
+    return fmt::format("{}/{:016x}.bin", dir, key);
+}
+bool ProgramCacheUsable() {
+    static const bool usable = [] {
+        // Every title: a program built once loads from the SD card next time.
+        if (!gl::GetProgramBinary || !gl::ProgramBinary) return false;
+        GLint formats = 0;
+        gl::GetIntegerv(GL_NUM_PROGRAM_BINARY_FORMATS, &formats);
+        nx_platform_trace("OpenGL: program cache %s (%d binary formats)\n", formats > 0 ? "on" : "unavailable",
+                          formats);
+        return formats > 0;
+    }();
+    return usable;
+}
+bool LoadCachedProgram(GLuint program, u64 key) {
+    std::FILE* f = std::fopen(ProgramCachePath(key).c_str(), "rb");
+    if (!f) return false;
+    u32 head[3]{};
+    std::vector<u8> data;
+    bool ok = std::fread(head, sizeof head, 1, f) == 1 && head[0] == ProgramCacheMagic && head[2] > 0 &&
+              head[2] < (64u << 20);
+    if (ok) {
+        data.resize(head[2]);
+        ok = std::fread(data.data(), 1, data.size(), f) == data.size();
+    }
+    std::fclose(f);
+    if (!ok) return false;
+    gl::ProgramBinary(program, GLenum(head[1]), data.data(), GLsizei(data.size()));
+    GLint linked = GL_FALSE;
+    gl::GetProgramiv(program, GL_LINK_STATUS, &linked);
+    if (!linked) std::remove(ProgramCachePath(key).c_str()); // stale after a driver change
+    return linked == GL_TRUE;
+}
+void StoreCachedProgram(GLuint program, u64 key) {
+    GLint length = 0;
+    gl::GetProgramiv(program, GL_PROGRAM_BINARY_LENGTH, &length);
+    if (length <= 0) return;
+    std::vector<u8> data(static_cast<size_t>(length));
+    GLenum format = 0;
+    GLsizei written = 0;
+    gl::GetProgramBinary(program, length, &written, &format, data.data());
+    if (written <= 0) return;
+    const std::string path = ProgramCachePath(key);
+    const std::string tmp = path + ".tmp";
+    std::FILE* f = std::fopen(tmp.c_str(), "wb");
+    if (!f) return;
+    const u32 head[3] = {ProgramCacheMagic, u32(format), u32(written)};
+    const bool ok = std::fwrite(head, sizeof head, 1, f) == 1 &&
+                    std::fwrite(data.data(), 1, size_t(written), f) == size_t(written);
+    std::fclose(f);
+    if (ok) std::rename(tmp.c_str(), path.c_str());
+    else std::remove(tmp.c_str());
+}
+} // namespace
+#endif
+
 GraphicsProgram* ShaderCache::Link(StageModule* vertex, StageModule* fragment,
                                    PrimitiveExpansion expansion) {
     const auto sources = Shader::Backend::GLSL::LinkStages(
         vertex->glsl, fragment ? &fragment->glsl : nullptr, expansion);
     std::string error;
     const u64 report_key = vertex->info->pgm_hash ^ (fragment ? fragment->info->pgm_hash << 1 : 0);
+#ifdef __SWITCH__
+    const auto build_start = std::chrono::steady_clock::now();
+    const bool use_cache = ProgramCacheUsable();
+    u64 cache_key = 0;
+    if (use_cache) {
+        XXH3_state_t* st = XXH3_createState();
+        XXH3_64bits_reset(st);
+        XXH3_64bits_update(st, sources.vertex.data(), sources.vertex.size());
+        XXH3_64bits_update(st, "\0g", 2);
+        XXH3_64bits_update(st, sources.geometry.data(), sources.geometry.size());
+        XXH3_64bits_update(st, "\0f", 2);
+        XXH3_64bits_update(st, sources.fragment.data(), sources.fragment.size());
+        cache_key = XXH3_64bits_digest(st);
+        XXH3_freeState(st);
+        const GLuint cached = gl::CreateProgram();
+        if (LoadCachedProgram(cached, cache_key)) {
+            ++OdinPerf::programs_loaded;
+            return FinishLink(vertex, fragment, expansion, cached);
+        }
+        gl::DeleteProgram(cached);
+    }
+#endif
     const GLuint vs = CompileStage(GL_VERTEX_SHADER, sources.vertex, error);
     const GLuint gs = vs && !sources.geometry.empty()
                           ? CompileStage(GL_GEOMETRY_SHADER, sources.geometry, error)
                           : 0;
     const GLuint fs = vs ? CompileStage(GL_FRAGMENT_SHADER, sources.fragment, error) : 0;
     const GLuint program = gl::CreateProgram();
+#ifdef __SWITCH__
+    if (use_cache && gl::ProgramParameteri) {
+        gl::ProgramParameteri(program, GL_PROGRAM_BINARY_RETRIEVABLE_HINT, GL_TRUE);
+    }
+#endif
     if (vs && fs && (sources.geometry.empty() || gs)) {
         gl::AttachShader(program, vs);
         if (gs) {
@@ -440,7 +573,23 @@ GraphicsProgram* ShaderCache::Link(StageModule* vertex, StageModule* fragment,
                                            fragment ? fragment->info->pgm_hash : 0, error));
         return nullptr;
     }
+#ifdef __SWITCH__
+    if (use_cache) {
+        StoreCachedProgram(program, cache_key);
+    }
+    if (OdinPerf::Odin()) {
+        const double ms =
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - build_start).count();
+        ++OdinPerf::programs_built;
+        OdinPerf::program_build_ms += ms;
+        OdinPerf::program_worst_ms = std::max(OdinPerf::program_worst_ms, ms);
+    }
+#endif
+    return FinishLink(vertex, fragment, expansion, program);
+}
 
+GraphicsProgram* ShaderCache::FinishLink(StageModule* vertex, StageModule* fragment,
+                                         PrimitiveExpansion expansion, GLuint program) {
     auto linked_program = std::make_unique<GraphicsProgram>();
     auto& out = *linked_program;
     out.handle = program;
@@ -451,12 +600,19 @@ GraphicsProgram* ShaderCache::Link(StageModule* vertex, StageModule* fragment,
     out.fs.user_data = gl::GetUniformLocation(program, "fs_ud");
     out.fs.buffers = gl::GetUniformLocation(program, "fs_buffers");
     out.transform = gl::GetUniformLocation(program, "vs_transform");
+    out.odin_coord = gl::GetUniformLocation(program, "odin_coord");
     out.flip_y = gl::GetUniformLocation(program, "vs_flip_y");
     out.base_vertex = gl::GetUniformLocation(program, "vs_base_vertex");
     out.base_instance = gl::GetUniformLocation(program, "vs_base_instance");
     out.vertex_id_base = gl::GetUniformLocation(program, "vs_vertex_id_base");
     out.rect_draw = gl::GetUniformLocation(program, "vs_rect_draw");
     out.rect_inputs = gl::GetUniformLocation(program, "vs_rect_inputs");
+    out.vs.loaded_buffers = LoadedBuffers(vertex->glsl, "vs_");
+    out.fs.loaded_buffers = fragment ? LoadedBuffers(fragment->glsl, "fs_") : 0;
+    out.mergeable = expansion == PrimitiveExpansion::None && out.base_vertex < 0 && out.base_instance < 0 &&
+                    !Mentions(vertex->glsl, "dcp_vid") && !Mentions(vertex->glsl, "dcp_iid") &&
+                    !Mentions(vertex->glsl, "gl_VertexID") && !Mentions(vertex->glsl, "gl_InstanceID") &&
+                    (!fragment || !Mentions(fragment->glsl, "gl_PrimitiveID"));
     state.UseProgram(program);
     if (const GLint ring = gl::GetUniformLocation(program, "dcp_ring"); ring >= 0) {
         gl::Uniform1i(ring, 0);
@@ -490,7 +646,11 @@ GraphicsProgram* ShaderCache::GetGraphics(const AmdGpu::Regs& regs, bool rect_ta
 
     const u32* vs_code = vs_params.code.data();
     const u32* ps_code = ps_params.code.data();
-    const size_t fast_idx =
+    const bool odin = OdinPerf::Active();
+    if (odin) ++OdinPerf::shader_queries;
+    const size_t fast_idx = odin ?
+        (OdinPerf::ShaderKey(uintptr_t(vs_code), uintptr_t(ps_code), vs_params.hash,
+                             ps_params.hash, u64(expansion)) & (FastSlotCount-1)) :
         ((uintptr_t(vs_code) >> 4) ^
          ((ps_code ? uintptr_t(ps_code) >> 4 : 0) * 0x9E3779B97F4A7C15ULL) ^
          (u64(expansion) * 0xBF58476D1CE4E5B9ULL)) &
@@ -505,10 +665,12 @@ GraphicsProgram* ShaderCache::GetGraphics(const AmdGpu::Regs& regs, bool rect_ta
         if (vertex->spec.Matches(*vertex->info, vertex->spec.runtime_info, {}, false)) {
             auto* fragment = slot.program->fragment;
             if (!fragment) {
+                if (odin) ++OdinPerf::shader_hits;
                 return slot.program;
             }
             SyncStageUserData(*fragment->info, ps_params);
             if (fragment->spec.Matches(*fragment->info, fragment->spec.runtime_info, {}, false)) {
+                if (odin) ++OdinPerf::shader_hits;
                 return slot.program;
             }
         }
@@ -551,6 +713,57 @@ GraphicsProgram* ShaderCache::GetGraphics(const AmdGpu::Regs& regs, bool rect_ta
         }
     }
     return program;
+}
+
+void ShaderCache::ResyncStage(StageModule& module, const AmdGpu::ShaderProgram& program) {
+    // Only the program's address and user data are read here.
+    const Shader::ShaderParams params{
+        .user_data = program.user_data,
+        .code = std::span<const u32>{program.Address<const u32*>(), size_t(0)},
+        .hash = 0,
+    };
+    SyncStageUserData(*module.info, params);
+}
+
+bool ShaderCache::StillMatches(StageModule& module) {
+    const auto& info = *module.info;
+    const auto full = [&] { return module.spec.Matches(info, module.spec.runtime_info, {}, false); };
+    // The permutation follows from the fetch shader and from the format and stride words of the descriptors. With the
+    // words of an earlier match, the answer is known without taking every descriptor apart again.
+    const auto* fetch = Shader::Gcn::ParseFetchShaderPtr(info);
+    const size_t attributes = fetch ? fetch->attributes.size() : 0;
+    std::array<u32, 48> words;
+    if (!info.images.empty() || !info.samplers.empty() || !info.fmasks.empty() ||
+        attributes + info.buffers.size() * 2 > words.size() || info.sw_stage != SwStage::Vertex) {
+        return full();
+    }
+    u32 count = 0;
+    const auto raw = [](const AmdGpu::Buffer& sharp) { return std::bit_cast<std::array<u32, 4>>(sharp); };
+    constexpr u32 PaddingBits = 1u << 31; // of word 3, the type field: 0 in a valid buffer
+    for (size_t i = 0; i < attributes; ++i) {
+        const auto sharp = fetch->attributes[i].GetSharp(info);
+        words[count++] = (raw(sharp)[3] & ~PaddingBits) | (sharp ? PaddingBits : 0);
+    }
+    for (const auto& desc : info.buffers) {
+        const auto sharp = desc.GetSharp(info);
+        words[count++] = raw(sharp)[1] & 0xFFFF0000u;
+        words[count++] = (raw(sharp)[3] & ~PaddingBits) | (sharp ? PaddingBits : 0);
+    }
+    auto& matched = module.matched;
+    const u64 generation = Shader::Gcn::FetchParseGeneration();
+    if (matched.valid && matched.fetch == fetch && matched.fetch_generation == generation &&
+        matched.count == count && std::memcmp(matched.words.data(), words.data(), count * sizeof(u32)) == 0) {
+        return true;
+    }
+    if (!full()) {
+        return false;
+    }
+    matched.fetch = fetch;
+    matched.fetch_generation = generation;
+    std::memcpy(matched.words.data(), words.data(), count * sizeof(u32));
+    matched.count = count;
+    matched.valid = true;
+    return true;
 }
 
 Shader::Info* ShaderCache::GetCompute(const AmdGpu::ComputeProgram& program) {

@@ -3,7 +3,7 @@
 name: PS4NX Switch build (public)
 on:
   push:
-    branches: [main]
+    branches: [main, dcp-draw-test]
   workflow_dispatch:
 
 permissions:
