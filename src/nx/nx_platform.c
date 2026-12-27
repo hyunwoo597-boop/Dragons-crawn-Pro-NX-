@@ -294,7 +294,19 @@ void nx_platform_thread_setup(const char *name, int ps4_prio) {
          * CRI file/audio) on core 1 and spilling to core 0, so the GPU thread keeps core 2 to itself. Before, the
          * twelve render list threads shared the GPU thread's core and waited behind it. */
         const int is_main = name && !strcmp(name, "main");
-        rc_mask = is_main ? svcSetThreadCoreMask(CUR_THREAD_HANDLE, 0, 0x1) : svcSetThreadCoreMask(CUR_THREAD_HANDLE, 1, 0x3);
+        /* In a crowded fight the sound server alone took 25-42% of a core and shared cores 0 and 1 with the main thread and
+         * the render list builders: at the same number of draws those stretches ran at 47-55 fps against 59 (log of
+         * ps4nx-360, 78 minutes). Core 3 belongs to the system but is mostly idle, and the system's own threads go before
+         * priority 59: the sound threads live there, and the list builders may use it when it is free. nx.ini CORE3=0
+         * keeps every game thread on cores 0 and 1. */
+        const char *core3 = getenv("DCP_CORE3");
+        const int use_core3 = !(core3 && core3[0] == '0');
+        const int sound = name && (!strcmp(name, "CRI Server Manager") || !strcmp(name, "CRI Audio Output"));
+        const int lists = name && !strncmp(name, "RenderDLThread", 14);
+        rc_mask = is_main ? svcSetThreadCoreMask(CUR_THREAD_HANDLE, 0, 0x1)
+                : use_core3 && sound ? svcSetThreadCoreMask(CUR_THREAD_HANDLE, 3, 0xB)
+                : svcSetThreadCoreMask(CUR_THREAD_HANDLE, 1, use_core3 && lists ? 0xB : 0x3);
+        if (R_FAILED(rc_mask) && !is_main) rc_mask = svcSetThreadCoreMask(CUR_THREAD_HANDLE, 1, 0x3); /* no core 3 here */
         /* The other guest threads spill onto core 0 at priority 59, which Horizon rotates every 10 ms: the main thread
          * waited a full slice behind them (on Odin Sphere, 81% of its time neither running nor blocked). Main gets
          * priority 58: it runs whenever it is ready, the others take core 0 when it blocks. MAIN_PRIO=0 in nx.ini
@@ -426,17 +438,18 @@ int nx_platform_cpu_report_str(char *buf, size_t size) {
  * runtime's own code (+offset, read with the release's symbols file), or a wait in the kernel. The "Func:" lines, every
  * 20 seconds, hold the busiest places of the main thread, the render thread and its list builders. Nothing is allocated and no
  * lock is taken while a thread is paused. */
-enum { FUNC_CLASSES = 4, FUNC_SLOTS = 4096 };
+enum { FUNC_CLASSES = 5, FUNC_SLOTS = 4096 };
 typedef struct { uint64_t key; uint32_t count; } FuncSlot;
 static FuncSlot g_func[FUNC_CLASSES][FUNC_SLOTS];
 static uint32_t g_func_kind[FUNC_CLASSES][4]; /* game code, runtime code, waiting, elsewhere */
-static const char *const kFuncClass[FUNC_CLASSES] = {"main", "render", "lists", "gpu"};
+static const char *const kFuncClass[FUNC_CLASSES] = {"main", "render", "lists", "gpu", "sound"};
 
 static int func_class(const char *name) {
     if (!strcmp(name, "main")) return 0;
     if (!strcmp(name, "RenderDLThread")) return 1;
     if (!strncmp(name, "RenderDLThreadLocal", 19)) return 2;
     if (!strcmp(name, "GpuCommandProcessor")) return 3;
+    if (!strcmp(name, "CRI Server Manager")) return 4;
     return -1;
 }
 
@@ -486,7 +499,7 @@ static void *func_profile_thread(void *arg) {
     memset(&text, 0, sizeof text);
     if (R_FAILED(svcQueryMemory(&text, &page, (u64)(uintptr_t)_start))) return NULL;
     unsigned tick = 0, refused = 0;
-    u64 last_report = armGetSystemTick(), spent = 0;
+    u64 last_report = armGetSystemTick(), spent = 0, last_idle = 0;
     for (;;) {
         svcSleepThread(9000000LL + (long long)(tick * 7919u % 2000u) * 1000LL); /* 9-11 ms: not in step with the frames */
         const u64 t0 = armGetSystemTick();
@@ -527,7 +540,13 @@ static void *func_profile_thread(void *arg) {
             return NULL;
         }
         if (armTicksToNs(now - last_report) >= 20000000000ULL) {
-            nx_platform_trace("Func: %s, cost %.2f%%\n", nx_platform_clock_text(), 100.0 * (double)spent / (double)(now - last_report));
+            u64 idle = 0; /* of the core this thread runs on, core 3 */
+            const int core = (int)svcGetCurrentProcessorNumber();
+            if (R_FAILED(svcGetInfo(&idle, InfoType_IdleTickCount, INVALID_HANDLE, (u64)-1))) idle = last_idle = 0;
+            nx_platform_trace("Func: %s, cost %.2f%%, core %d idle %.0f%%\n", nx_platform_clock_text(),
+                              100.0 * (double)spent / (double)(now - last_report), core,
+                              last_idle && idle >= last_idle ? 100.0 * (double)(idle - last_idle) / (double)(now - last_report) : -1.0);
+            last_idle = idle;
             func_report();
             last_report = armGetSystemTick();
             spent = 0;
