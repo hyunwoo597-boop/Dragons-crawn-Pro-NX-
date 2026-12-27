@@ -2137,7 +2137,7 @@ void DrawRows(const std::vector<RowRef>& rows, int visible, const CheatRows& che
                               : std::string(dcp::Tr("Checking..."));
                 lit = true;
                 break;
-            case TEXHALF_DONE: value = std::string(dcp::Tr("Done")) + " (" + std::to_string(found) + ")"; tint = &kDoneBlue; break;
+            case TEXHALF_DONE: value = std::string(texhalf_prebuild_nothing_new() ? NxUiText("이미 완료", "Already done", "準備済み") : dcp::Tr("Done")) + " (" + std::to_string(found) + ")"; tint = &kDoneBlue; break;
             case TEXHALF_FAILED: value = dcp::Tr("Failed"); warn = true; break;
             default: break;
             }

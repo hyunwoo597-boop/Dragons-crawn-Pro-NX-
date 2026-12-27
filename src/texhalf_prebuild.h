@@ -11,6 +11,8 @@ enum TexHalfPrebuildState { TEXHALF_IDLE = 0, TEXHALF_RUNNING, TEXHALF_DONE, TEX
 void texhalf_prebuild_start(void);
 // The state, the texture packs gone through and in all, and the big textures ready so far.
 int texhalf_prebuild_poll(int* done, int* total, int* found);
+// 1 when the last run had nothing to do: every pack was gone through before.
+int texhalf_prebuild_nothing_new(void);
 
 #ifdef __cplusplus
 }
