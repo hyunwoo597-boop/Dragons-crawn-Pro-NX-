@@ -546,6 +546,18 @@ Cross-play	크로스플레이
 On: online rooms with players of the PC version too. Off: Switch players only; rooms opened by PC players are hidden from the room search and the friend list, and a PC player who joins a room you opened is sent out.	PC판 사용자와 함께 플레이할 수 있습니다.
 A player of another platform joined and was sent out (cross-play is off).	다른 기종 플레이어가 들어와서 내보냈어요 (크로스플레이 끔).
 Receive mods from a phone	휴대폰에서 모드 받기
+Get mods online	온라인 모드 받기
+Press A to read the list again.	A를 누르면 목록을 다시 불러와요.
+Mods to download, listed below. Press A to read the list again.	아래에서 받을 모드를 고르세요. A: 목록 새로고침
+Press A to try again.	A를 누르면 다시 시도해요.
+Installed. Turn it on or off in the mod list below.	설치됐어요. 아래 모드 목록에서 켜고 끌 수 있어요.
+Press A to download and install this mod. Applies after a restart.	A를 누르면 받아서 설치해요. 재시작 후 적용돼요.
+Size:	크기:
+Another download is running.	다른 모드를 받는 중이에요.
+Installed %s. Restart the game, then run Prepare big textures.	%s 설치 완료. 재시작 후 ‘큰 텍스처 미리 준비’를 실행하세요.
+Download	받기
+Installed	설치됨
+Installing	설치 중
 Press A, scan the QR code with a phone on the same Wi-Fi and choose mod files (a mod zip, or .ftx/.mbs files) in the page that opens: they go straight into the mods folder. Restart the game afterwards, and run Prepare big textures again. Press A again or close the menu to stop.	같은 Wi-Fi에서 QR 코드를 스캔해 모드를 보냅니다.\n재시작 후 ‘큰 텍스처 미리 준비’를 실행하세요.
 Receiving	받는 중
 Mod files installed:	설치한 모드 파일:

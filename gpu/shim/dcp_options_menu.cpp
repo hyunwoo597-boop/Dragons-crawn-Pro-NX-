@@ -113,6 +113,7 @@ DCP_CREDIT_JPG(13)
 #ifdef DCP_SWITCH_OPENGL_ONLY
 #include "nx/nx_platform.h"
 #include "net/self_update.h"
+#include "net/online_mods.h"
 #ifdef __SWITCH__
 #include "texhalf_prebuild.h"
 #include "log_share.h"
@@ -176,7 +177,7 @@ struct PadChord {
 };
 std::map<uint32_t, PadChord> pad_chords;
 
-enum class Kind { Setting, NxSetting, Cheat, Info, Online, Restart, Update, ModPack, TexPrep, GraphicsRecovery, LogRecording, Chat, LogShare, RoomPin, GameLanguage, UiLanguage, Prompts, DeleteLogs, RuneChart, Credits, Leaderboard, MultiplayerRoom, Gift, Manual };
+enum class Kind { Setting, NxSetting, Cheat, Info, Online, Restart, Update, ModPack, OnlineMods, OnlineMod, TexPrep, GraphicsRecovery, LogRecording, Chat, LogShare, RoomPin, GameLanguage, UiLanguage, Prompts, DeleteLogs, RuneChart, Credits, Leaderboard, MultiplayerRoom, Gift, Manual };
 void SelectPage(Page page);
 const char* NxUiText(const char* ko, const char* en, const char* ja) {
     const char* lang = std::getenv("DCP_UI_LANG");
@@ -236,6 +237,8 @@ constexpr ManualItem kManual[] = {
      "A를 누르면 룬 마법 조합표가 화면에 나옵니다.\n\n바닥이나 벽에 새겨진 룬 2개와 내가 가진 룬 1개를 합쳐 3개를 고르면 마법이 발동합니다. 표에서 어떤 조합이 어떤 마법인지 볼 수 있습니다.\n\nA나 B로 닫습니다.", "설정 탭 › 게임플레이 › 룬 마법 조합"},
     {"[게임플레이] 세이브 넣기·가져오기", "A", "QR 코드를 휴대폰으로 찍어 세이브를 받거나 넣습니다. 넣은 뒤 재시작하세요.",
      "휴대폰으로 세이브 파일을 넣거나 가져옵니다.\n\nA를 누르고 화면의 QR 코드를 같은 와이파이에 연결된 휴대폰 카메라로 찍으세요.\n\n가져오기: 열린 페이지의 위쪽 버튼으로 스위치의 세이브를 zip 하나로 받습니다.\n넣기: 세이브 파일(여러 개나 zip도 가능)을 보내면 세이브 폴더에 바로 들어갑니다. 원래 세이브는 백업으로 남습니다.\n\n넣은 뒤에는 게임을 재시작하세요. 다시 A를 누르거나 메뉴를 닫으면 멈춥니다.", "설정 탭 › 게임플레이 › 휴대폰으로 세이브 넣기·가져오기"},
+    {"[모드] 온라인 모드 받기", "A", "인터넷에서 모드를 받아 설치합니다. 재시작 후 적용됩니다.",
+     "배포된 모드를 스위치에서 바로 받아 설치합니다. 휴대폰이 없어도 됩니다.\n\n목록에서 모드를 고르고 A를 누르세요. 받은 모드는 자동으로 켜지고, 같은 캐릭터의 다른 모드는 꺼집니다.\n\n받은 뒤 게임을 재시작하고, 시스템 탭의 '큰 텍스처 미리 준비'를 다시 실행하세요.", "설정 탭 › 모드 › 온라인 모드 받기"},
     {"[모드] 휴대폰에서 모드 받기", "A", "QR 코드를 휴대폰으로 찍고 모드 zip이나 .ftx/.mbs 파일을 보냅니다.",
      "휴대폰에 있는 모드 파일을 스위치로 바로 받습니다.\n\nA를 누르고 화면의 QR 코드를 같은 와이파이에 연결된 휴대폰으로 찍으세요. 열린 페이지에서 모드 zip이나 .ftx/.mbs 파일을 고르면 모드 폴더에 들어갑니다.\n\n받은 뒤 게임을 재시작하고, 시스템 탭의 '큰 텍스처 미리 준비'를 다시 실행하세요. 다시 A를 누르거나 메뉴를 닫으면 멈춥니다.", "설정 탭 › 모드 › 휴대폰에서 모드 받기"},
     {"[모드] 모드 켜기·삭제", "A / X 두 번", "A는 켜기/끄기, X 두 번은 삭제입니다. 재시작 후 적용됩니다.",
@@ -379,15 +382,30 @@ bool nx_restart_pending = false;
 #ifdef DCP_SWITCH_OPENGL_ONLY
 // The mod packs on the SD card, scanned again at most every two seconds while the menu is drawn.
 std::filesystem::path ModsDir() { return std::filesystem::path(nx_platform_root()) / "mods"; }
-std::vector<dcp::mods::Pack>& ModPacks() {
+std::vector<dcp::mods::Pack>& ModPacks(bool rescan = false) {
     static std::vector<dcp::mods::Pack> packs;
     static uint64_t scanned = 0;
     const uint64_t now = SDL_GetTicks();
-    if (!scanned || now - scanned > 2000) {
+    if (rescan || !scanned || now - scanned > 2000) {
         packs = dcp::mods::ListPacks(ModsDir(), true);
         scanned = now ? now : 1;
     }
     return packs;
+}
+
+// The mods published online, as the last list said.
+std::vector<dcp::online_mods::Item> OnlineModItems() {
+    std::vector<dcp::online_mods::Item> items;
+    dcp::online_mods::List(&items, nullptr);
+    return items;
+}
+std::string OnlineModName(const dcp::online_mods::Item& item) {
+    return NxUiText(item.name_ko.c_str(), item.name_en.c_str(), item.name_en.c_str());
+}
+dcp::online_mods::ItemState OnlineModState(const dcp::online_mods::Item& item, int* percent, std::string* error) {
+    bool present = false;
+    for (const dcp::mods::Pack& pack : ModPacks()) present = present || pack.name == item.folder;
+    return dcp::online_mods::StateOf(item.folder, present, percent, error);
 }
 #endif
 RuntimeOnlinePage online_page;
@@ -726,6 +744,8 @@ std::vector<RowRef> RowsOf(Page page, const CheatRows& cheats) {
         for (size_t i = 0; i < ChatLines().size(); ++i) rows.push_back({Kind::Chat, i + 1});
     } else if (page == Page::Mods) {
 #ifdef __SWITCH__
+        rows.push_back({Kind::OnlineMods, 0}); // the published mods, each with its own row under it
+        for (size_t i = 0, n = OnlineModItems().size(); i < n; ++i) rows.push_back({Kind::OnlineMod, i});
         rows.push_back({Kind::LogShare, 1}); // receive mods from a phone
 #endif
         for (size_t i = 0; i < ModPacks().size(); ++i) rows.push_back({Kind::ModPack, i});
@@ -955,8 +975,15 @@ std::string Label(const RowRef& row, const CheatRows& cheats) {
         return row.index <= ChatLines().size() ? ChatLabel(ChatLines()[row.index - 1], false) : std::string();
 #ifdef DCP_SWITCH_OPENGL_ONLY
     case Kind::ModPack: return row.index < ModPacks().size() ? ModPacks()[row.index].name : std::string();
+    case Kind::OnlineMods: return dcp::Tr("Get mods online");
+    case Kind::OnlineMod: {
+        const std::vector<dcp::online_mods::Item> items = OnlineModItems();
+        return row.index < items.size() ? "  " + OnlineModName(items[row.index]) : std::string();
+    }
 #else
-    case Kind::ModPack: return {};
+    case Kind::ModPack:
+    case Kind::OnlineMods:
+    case Kind::OnlineMod: return {};
 #endif
     }
     return {};
@@ -1088,9 +1115,29 @@ std::string Help(const RowRef& row, const CheatRows& cheats) {
         return std::string(dcp::Tr("Press A to turn this mod on or off. Applies after a restart.")) + "\n" +
                dcp::Tr("Press X to delete this mod.") + "\n" + dcp::Tr("Files:") + " " + std::to_string(files);
     }
+    case Kind::OnlineMods: {
+        std::string error;
+        if (dcp::online_mods::List(nullptr, &error) == dcp::online_mods::ListState::Failed)
+            return std::string(dcp::Tr(error.c_str())) + "\n" + dcp::Tr("Press A to read the list again.");
+        return dcp::Tr("Mods to download, listed below. Press A to read the list again.");
+    }
+    case Kind::OnlineMod: {
+        const std::vector<dcp::online_mods::Item> items = OnlineModItems();
+        if (row.index >= items.size()) return {};
+        std::string error;
+        const auto st = OnlineModState(items[row.index], nullptr, &error);
+        if (st == dcp::online_mods::ItemState::Failed)
+            return std::string(dcp::Tr(error.c_str())) + "\n" + dcp::Tr("Press A to try again.");
+        if (st == dcp::online_mods::ItemState::Installed)
+            return dcp::Tr("Installed. Turn it on or off in the mod list below.");
+        return std::string(dcp::Tr("Press A to download and install this mod. Applies after a restart.")) + "\n" +
+               dcp::Tr("Size:") + " " + std::to_string((items[row.index].size + 524288) >> 20) + "MB";
+    }
 #else
     case Kind::Update: return {};
-    case Kind::ModPack: return {};
+    case Kind::ModPack:
+    case Kind::OnlineMods:
+    case Kind::OnlineMod: return {};
 #endif
     }
     return {};
@@ -1433,6 +1480,29 @@ void Change(const RowRef& row, int direction, const CheatRows& cheats) {
                 packs = before;
                 state.status = "Could not save the settings.";
             }
+        }
+#endif
+        break;
+    case Kind::OnlineMods:
+#ifdef DCP_SWITCH_OPENGL_ONLY
+        if (direction == 0) dcp::online_mods::Load(ModsDir(), true);
+#endif
+        break;
+    case Kind::OnlineMod:
+#if defined(__SWITCH__) && defined(DCP_SWITCH_OPENGL_ONLY)
+        if (direction == 0) {
+            const std::vector<dcp::online_mods::Item> items = OnlineModItems();
+            if (row.index >= items.size()) break;
+            const auto st = OnlineModState(items[row.index], nullptr, nullptr);
+            if (st == dcp::online_mods::ItemState::Installed || st == dcp::online_mods::ItemState::Downloading ||
+                st == dcp::online_mods::ItemState::Installing)
+                break;
+            if (BlockRoomTransfer(LOG_SHARE_MODS)) {
+                state.status.clear();
+                break;
+            }
+            state.status = dcp::online_mods::Install(ModsDir(), items[row.index].folder)
+                               ? std::string() : "Another download is running.";
         }
 #endif
         break;
@@ -2074,9 +2144,42 @@ void DrawRows(const std::vector<RowRef>& rows, int visible, const CheatRows& che
                 restart_hint = true;
             }
             break;
+        case Kind::OnlineMods: {
+            dcp::online_mods::Load(ModsDir(), false); // once per session, when the Mods tab is first shown
+            std::string folder;
+            if (dcp::online_mods::TakeInstalled(&folder)) {
+                ModPacks(true);
+                nx_restart_pending = true;
+                state.status = WithName("Installed %s. Restart the game, then run Prepare big textures.", folder);
+            }
+            std::vector<dcp::online_mods::Item> items;
+            switch (dcp::online_mods::List(&items, nullptr)) {
+            case dcp::online_mods::ListState::Loading: value = dcp::Tr("Checking..."); break;
+            case dcp::online_mods::ListState::Failed: value = dcp::Tr("Failed"); warn = true; break;
+            case dcp::online_mods::ListState::Ready: value = std::to_string(items.size()); lit = selected; break;
+            default: prompt_if_idle = true; lit = selected; break;
+            }
+            break;
+        }
+        case Kind::OnlineMod: {
+            const std::vector<dcp::online_mods::Item> items = OnlineModItems();
+            if (row.index >= items.size()) break;
+            int pct = 0;
+            switch (OnlineModState(items[row.index], &pct, nullptr)) {
+            case dcp::online_mods::ItemState::Get: value = dcp::Tr("Download"); tint = &kReadyGreen; break;
+            case dcp::online_mods::ItemState::Update: value = dcp::Tr("Update ready"); tint = &kReadyGreen; break;
+            case dcp::online_mods::ItemState::Installed: value = dcp::Tr("Installed"); tint = &kDoneBlue; break;
+            case dcp::online_mods::ItemState::Downloading: value = std::string(dcp::Tr("Downloading")) + " " + std::to_string(pct) + "%"; lit = true; break;
+            case dcp::online_mods::ItemState::Installing: value = dcp::Tr("Installing"); lit = true; break;
+            case dcp::online_mods::ItemState::Failed: value = dcp::Tr("Failed"); warn = true; break;
+            }
+            break;
+        }
 #else
         case Kind::Update: break;
         case Kind::ModPack: break;
+        case Kind::OnlineMods: break;
+        case Kind::OnlineMod: break;
 #endif
         case Kind::Online: {
             const DcpOptions::OnlineRow& online = online_rows[row.index];

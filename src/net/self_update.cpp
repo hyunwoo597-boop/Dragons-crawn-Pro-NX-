@@ -54,7 +54,7 @@ int active_kind = 0;
 std::atomic<int> known[2]{SELF_UPDATE_IDLE, SELF_UPDATE_IDLE};
 bool checked = false;
 bool quiet_running = false;
-std::string last_step; // the host and step a failure happened at, for the log
+thread_local std::string last_step; // the host and step a failure happened at, for the log (the mod list has its own thread)
 void Finish(int s, const std::string& text) {
     std::printf("Update: %s%s%s\n", s == SELF_UPDATE_FAILED ? "failed: " : s == SELF_UPDATE_DONE ? "installed " : "up to date: ",
                 text.c_str(), last_step.empty() ? "" : (" (" + last_step + ")").c_str());
@@ -537,6 +537,83 @@ void QuietCheck(std::string current) {
 #endif
 
 } // namespace
+
+#ifdef DCP_NET_MBEDTLS
+bool https_read_text(const std::string& url, size_t limit, std::string* text, std::string* error) {
+    text->clear();
+    return Get(url, [](uint64_t) {},
+               [&](const unsigned char* d, size_t n) {
+                   if (n > limit - text->size()) {
+                       *error = "Unexpected answer from the server";
+                       return false;
+                   }
+                   text->append(reinterpret_cast<const char*>(d), n);
+                   return true;
+               },
+               error);
+}
+
+bool https_download_file(const std::string& url, const std::string& path, uint64_t size, const std::string& sha,
+                         std::atomic<int>* percent_out, std::string* error) {
+    FILE* out = std::fopen(path.c_str(), "wb");
+    if (!out) {
+        *error = "Could not write to the SD card";
+        return false;
+    }
+    mbedtls_sha256_context hash;
+    mbedtls_sha256_init(&hash);
+#if MBEDTLS_VERSION_NUMBER >= 0x03000000
+    mbedtls_sha256_starts(&hash, 0);
+#else
+    mbedtls_sha256_starts_ret(&hash, 0);
+#endif
+    uint64_t got = 0;
+    bool write_failed = false;
+    const bool ok = Get(url, [](uint64_t) {},
+                        [&](const unsigned char* d, size_t n) {
+                            if (n > size - got) {
+                                *error = "The download was damaged; try again";
+                                return false;
+                            }
+                            if (std::fwrite(d, 1, n, out) != n) {
+                                write_failed = true;
+                                return false;
+                            }
+#if MBEDTLS_VERSION_NUMBER >= 0x03000000
+                            mbedtls_sha256_update(&hash, d, n);
+#else
+                            mbedtls_sha256_update_ret(&hash, d, n);
+#endif
+                            got += n;
+                            if (percent_out) percent_out->store(int(got * 100 / size));
+                            return true;
+                        },
+                        error);
+    unsigned char digest[32];
+#if MBEDTLS_VERSION_NUMBER >= 0x03000000
+    mbedtls_sha256_finish(&hash, digest);
+#else
+    mbedtls_sha256_finish_ret(&hash, digest);
+#endif
+    mbedtls_sha256_free(&hash);
+    if (std::fclose(out) != 0) write_failed = true;
+    if (write_failed) *error = "Could not write to the SD card";
+    else if (ok && (got != size || Hex(digest, sizeof(digest)) != sha)) *error = "The download was damaged; try again";
+    else if (ok) return true;
+    std::remove(path.c_str());
+    return false;
+}
+#else
+bool https_read_text(const std::string&, size_t, std::string*, std::string* error) {
+    *error = "Not available";
+    return false;
+}
+bool https_download_file(const std::string&, const std::string&, uint64_t, const std::string&, std::atomic<int>*,
+                         std::string* error) {
+    *error = "Not available";
+    return false;
+}
+#endif
 
 extern "C" void self_update_start(const char* current_tag, int game_data) {
     std::scoped_lock lock{mutex};

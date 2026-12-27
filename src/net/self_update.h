@@ -28,4 +28,13 @@ int self_update_poll(int* percent, char* detail, unsigned detail_size, int game_
 
 #ifdef __cplusplus
 }
+
+#include <atomic>
+#include <cstdint>
+#include <string>
+// The updater's verified HTTPS GET, for the online mod list (online_mods.h). Both block; `error` gets a short English
+// reason. The file one writes `path` and passes only a file of exactly this size and SHA-256 (lower case hex).
+bool https_read_text(const std::string& url, size_t limit, std::string* text, std::string* error);
+bool https_download_file(const std::string& url, const std::string& path, uint64_t size, const std::string& sha,
+                         std::atomic<int>* percent, std::string* error);
 #endif

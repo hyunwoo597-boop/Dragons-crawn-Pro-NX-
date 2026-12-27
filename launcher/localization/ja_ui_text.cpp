@@ -535,6 +535,18 @@ Cross-play	クロスプレイ
 On: online rooms with players of the PC version too. Off: Switch players only; rooms opened by PC players are hidden from the room search and the friend list, and a PC player who joins a room you opened is sent out.	オン: オンラインでPC版のプレイヤーとも一緒に遊びます。\nオフ: Switchのプレイヤー同士だけで遊びます。ルーム検索とフレンドリストにPC版プレイヤーが開いたルームが表示されず、自分のルームにPC版プレイヤーが入ると自動で退出させます。
 A player of another platform joined and was sent out (cross-play is off).	他機種のプレイヤーが入ったので退出させました (クロスプレイオフ)。
 Receive mods from a phone	スマホからMODを受け取る
+Get mods online	オンラインでMODを入手
+Press A to read the list again.	Aで一覧を再読み込みします。
+Mods to download, listed below. Press A to read the list again.	下から入手するMODを選んでください。A: 一覧を更新
+Press A to try again.	Aでもう一度試します。
+Installed. Turn it on or off in the mod list below.	インストール済みです。下のMOD一覧でオン・オフできます。
+Press A to download and install this mod. Applies after a restart.	Aでダウンロードしてインストールします。再起動後に反映されます。
+Size:	サイズ:
+Another download is running.	ほかのMODをダウンロード中です。
+Installed %s. Restart the game, then run Prepare big textures.	%s をインストールしました。再起動後に「大きなテクスチャの事前準備」を実行してください。
+Download	入手
+Installed	インストール済み
+Installing	インストール中
 Press A, scan the QR code with a phone on the same Wi-Fi and choose mod files (a mod zip, or .ftx/.mbs files) in the page that opens: they go straight into the mods folder. Restart the game afterwards, and run Prepare big textures again. Press A again or close the menu to stop.	Aボタンを押して、同じWi-Fiに接続したスマホのカメラで右のQRコードを読み取ります。開いたページでMODファイル(MODのzipまたは.ftx/.mbs)を選ぶと、modsフォルダーにすぐ入ります。\n受け取ったらゲームを再起動して、システムタブの「大きなテクスチャの事前準備」をもう一度実行してください。\nAをもう一度押すかメニューを閉じるとオフになります。
 Receiving	受信中
 Mod files installed:	インストールしたMODファイル:

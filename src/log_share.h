@@ -32,6 +32,9 @@ int log_share_start_mode(int mode);
 void log_share_keepalive(void);
 void log_share_stop(void);
 void log_share_status(LogShareStatus *out);
+/* Unpacks a mod zip into mods_dir (`folder`: where loose files go); how many files, or -1 when one could not be
+ * written or it is not a zip. For the online mods; the phone upload uses the same code. */
+int log_share_install_zip(const char *zip, const char *folder, const char *mods_dir);
 /* Deletes the old logs (every run log but this run's, bringup.log, crash.log): how many, with their bytes in freed. */
 int log_share_delete_logs(long long *freed);
 

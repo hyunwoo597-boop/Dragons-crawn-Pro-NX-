@@ -504,8 +504,11 @@ static int extract_to(FILE *in, int method, long comp, long size, const char *pa
 static uint32_t rd32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 static unsigned rd16(const uint8_t *p) { return (unsigned)p[0] | (unsigned)p[1] << 8; }
 
-/* Puts every usable entry of the zip into the mods folder; the count, or -1 when it is not a zip. */
-static int install_zip(const char *zip, const char *fallback, char *mods_seen, size_t mods_size) {
+/* Puts every usable entry of the zip into the mods folder `mods_dir`; the count, or -1 when it is not a zip. `failed`
+ * counts the entries that could not be written. One at a time (g_zip_lock): the buffers are shared. */
+static pthread_mutex_t g_zip_lock = PTHREAD_MUTEX_INITIALIZER;
+static int install_zip(const char *zip, const char *fallback, const char *mods_dir, char *mods_seen, size_t mods_size,
+                       int *failed) {
     FILE *f = fopen(zip, "rb");
     if (!f) return -1;
     fseek(f, 0, SEEK_END);
@@ -535,10 +538,13 @@ static int install_zip(const char *zip, const char *fallback, char *mods_seen, s
         cd += 46 + nlen + xlen + clen;
         char rel[512], dest[900];
         if (!name[0] || !map_entry(name, fallback, rel, sizeof rel)) continue;
-        snprintf(dest, sizeof dest, "%s/%s", g_mods, rel);
+        snprintf(dest, sizeof dest, "%s/%s", mods_dir, rel);
         uint8_t lh[30];
         fseek(f, local, SEEK_SET);
-        if (fread(lh, 1, 30, f) != 30 || rd32(lh) != 0x04034b50) continue;
+        if (fread(lh, 1, 30, f) != 30 || rd32(lh) != 0x04034b50) {
+            ++*failed;
+            continue;
+        }
         fseek(f, local + 30 + rd16(lh + 26) + rd16(lh + 28), SEEK_SET);
         if (extract_to(f, method, comp, usize, dest)) {
             ++done;
@@ -555,6 +561,7 @@ static int install_zip(const char *zip, const char *fallback, char *mods_seen, s
                 }
             }
         } else {
+            ++*failed;
             printf("Mod upload: %s could not be written\n", rel);
         }
     }
@@ -869,6 +876,16 @@ static void mods_changed(void) {
 #endif
 }
 
+int log_share_install_zip(const char *zip, const char *folder, const char *mods_dir) {
+    char seen[120];
+    int failed = 0;
+    pthread_mutex_lock(&g_zip_lock);
+    const int installed = install_zip(zip, folder, mods_dir, seen, sizeof seen, &failed);
+    pthread_mutex_unlock(&g_zip_lock);
+    if (installed > 0) mods_changed();
+    return failed ? -1 : installed;
+}
+
 static void send_upload_page(int fd) {
     static char page[12288];
     const int n = snprintf(page, sizeof page,
@@ -1023,7 +1040,10 @@ static void receive_upload(int fd, const char *req, const char *query, const cha
         else snprintf(result, sizeof result, "세이브를 넣었어요 (파일 %d개). 게임을 다시 시작하세요.", installed);
     } else if (is_zip) {
         char seen[120];
-        installed = install_zip(tmp, mod, seen, sizeof seen);
+        int failed = 0;
+        pthread_mutex_lock(&g_zip_lock);
+        installed = install_zip(tmp, mod, g_mods, seen, sizeof seen, &failed);
+        pthread_mutex_unlock(&g_zip_lock);
         if (installed < 0) snprintf(result, sizeof result, "zip 파일이 아니에요.");
         else if (!installed) snprintf(result, sizeof result, "zip 안에 모드 파일(.ftx/.mbs 등)이 없어요.");
         else snprintf(result, sizeof result, "설치했어요: %s (파일 %d개)", seen, installed);

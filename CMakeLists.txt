@@ -250,7 +250,7 @@ elseif (DCP_SWITCH)
         launcher/sprite_render.cpp
         launcher/cpk_patch.cpp
         src/texhalf_prebuild.cpp
-        src/log_share.c
+        src/log_share.c src/net/online_mods.cpp
         src/qr_encode.c
         launcher/cyrillic_font.cpp
         launcher/feature_sites.cpp
