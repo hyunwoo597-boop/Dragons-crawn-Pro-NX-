@@ -1,4 +1,4 @@
-/* Dragons Crown Nx: PS4 fPKG (또는 풀어둔 게임 폴더) -> 스위치 SD카드에 바로 설치 (NSP 파일은 만들지 않음). */
+/* PS4NX: PS4 fPKG (또는 풀어둔 게임 폴더) -> 스위치 SD카드에 바로 설치 (NSP 파일은 만들지 않음). */
 #ifdef __SWITCH__
 #include "convert.h"
 #include "ui.h"
@@ -167,6 +167,21 @@ static uint64_t g_free_space;
 static time_t g_started;
 static px_prompt_patch g_prompts, g_manual;
 static int g_prompts_avail, g_use_switch_prompts, g_manual_avail;
+static int g_show_qr; /* \uE0F0: the Discord QR code over the screen */
+static int is_dcp_title(const char *id) {
+    static const char *const dcp[] = {"CUSA10209", "CUSA07001", "CUSA10454", "CUSA10487"};
+    for (size_t i = 0; i < sizeof dcp / sizeof dcp[0]; ++i) if (!strcmp(id, dcp[i])) return 1;
+    return 0;
+}
+
+/* Two runtimes come with the installer: Dragon's Crown Pro's own (romfs:/runtime) and the one other titles (Odin Sphere
+ * ...) run on (romfs:/runtime_other). A build without the second one uses the first for every title. version.txt in
+ * each folder is what the screen calls it. */
+static const char *runtime_dir(const char *title_id) {
+    return !is_dcp_title(title_id) && file_exists("romfs:/runtime_other/main") ? "romfs:/runtime_other" : "romfs:/runtime";
+}
+static char g_runtime_version[48];
+
 static char g_prompts_note[256];
 
 static void progress(void *u, int phase, uint64_t done, uint64_t total) {
@@ -195,6 +210,55 @@ static uint8_t *slurp(const char *p, size_t *n) {
 }
 
 
+/* PS4NX: another title than Dragon's Crown Pro (Odin Sphere ...): its file list, with every CPK's entries, to
+ * sdmc:/switch/ps4nx/<title>/game_files.txt, and the entries whose names look like button pictures to .../prompt_dump/,
+ * so its controller prompts can be made for Switch. Done once per title (delete the file to do it again). */
+static int name_has(const char *s, const char *word) {
+    for (size_t n = strlen(word); *s; ++s) if (!strncasecmp(s, word, n)) return 1;
+    return 0;
+}
+static void dump_game_files(px_game *g) {
+    static const char *dcp[] = {"CUSA10209", "CUSA07001", "CUSA10454", "CUSA10487"};
+    for (int i = 0; i < 4; ++i) if (!strcmp(g->title_id, dcp[i])) return;
+    char dir[256], path[384];
+    mkdir("sdmc:/switch", 0777); mkdir("sdmc:/switch/ps4nx", 0777);
+    snprintf(dir, sizeof dir, "sdmc:/switch/ps4nx/%s", g->title_id); mkdir(dir, 0777);
+    snprintf(path, sizeof path, "%s/game_files.txt", dir);
+    if (file_exists(path)) return;
+    FILE *out = fopen(path, "w");
+    if (!out) return;
+    char dump[320]; snprintf(dump, sizeof dump, "%s/prompt_dump", dir); mkdir(dump, 0777);
+    static const char *words[] = {"button", "btn", "pad", "key", "icon", "guide", "help", "operation", "ctrl", "control"};
+    uint64_t dumped = 0; int dumped_files = 0;
+    for (int i = 0; i < g->file_count; ++i) {
+        const px_gfile *f = &g->files[i];
+        fprintf(out, "%s\t%llu\n", f->rel, (unsigned long long)f->size);
+        size_t n = strlen(f->rel);
+        if (n < 4 || strcasecmp(f->rel + n - 4, ".cpk")) continue;
+        char err[200];
+        px_cpk c;
+        if (px_cpk_open(&c, g, f, err, sizeof err)) { fprintf(out, "  ! %s\n", err); continue; }
+        for (int k = 0; k < c.count; ++k) {
+            const px_cpk_entry *e = &c.entries[k];
+            fprintf(out, "  %s\t%llu\t%llu\n", e->path, (unsigned long long)e->size, (unsigned long long)e->extract_size);
+            int match = 0;
+            for (size_t w = 0; w < sizeof words / sizeof words[0]; ++w) match |= name_has(e->path, words[w]);
+            if (!match || e->extract_size > (8u << 20) || dumped + e->extract_size > (96u << 20)) continue;
+            size_t sz = 0; uint8_t *data = px_cpk_read(&c, e, &sz);
+            if (!data) continue;
+            char name[600], *q;
+            snprintf(name, sizeof name, "%s/%s__%s", dump, f->rel, e->path);
+            for (q = name + strlen(dump) + 1; *q; ++q) if (*q == '/' || *q == '\\' || *q == ':') *q = '_';
+            FILE *o = fopen(name, "wb");
+            if (o) { if (fwrite(data, 1, sz, o) == sz) { dumped += sz; ++dumped_files; } fclose(o); }
+            free(data);
+        }
+        px_cpk_close(&c);
+    }
+    fclose(out);
+    px_log("dump: %s 파일 목록 -> %s, 버튼 후보 %d개 (%llu 바이트) -> %s", g->title_id, path, dumped_files, (unsigned long long)dumped, dump);
+}
+
 static void *analyze_thread(void *arg) {
     entry *e = arg;
     char err[256];
@@ -213,6 +277,14 @@ static void *analyze_thread(void *arg) {
     px_log("analyze: 가져오기 %d / 직접 %d / 런타임 %d (있음 %d, 없음 %d) | NSP 예상 %llu 바이트",
            g_an.rep.imports, g_an.rep.native_bindings, g_an.rep.unresolved, g_an.runtime_ok, g_an.runtime_missing,
            (unsigned long long)g_an.nsp_estimate);
+    dump_game_files(&g_game);
+    {
+        char vp[64]; snprintf(vp, sizeof vp, "%s/version.txt", runtime_dir(g_game.title_id));
+        char *v = (char *)slurp(vp, NULL);
+        snprintf(g_runtime_version, sizeof g_runtime_version, "%s", v ? v : "");
+        g_runtime_version[strcspn(g_runtime_version, "\r\n")] = 0;
+        free(v);
+    }
     for (int i = 0; i < g_an.runtime_missing; ++i) px_log("analyze: 없는 함수 %s", g_an.missing[i]);
     px_prompts_free(&g_prompts);
     px_prompts_free(&g_manual);
@@ -261,8 +333,12 @@ static void *convert_thread(void *arg) {
         g_state = ST_ERROR; return NULL;
     }
     free(keys);
-    uint8_t *nso = slurp("romfs:/runtime/main", &o.runtime_nso_size), *npdm = slurp("romfs:/runtime/main.npdm", &o.npdm_size);
-    char *ini = (char *)slurp("romfs:/runtime/nx.ini", NULL);
+    const char *rt = runtime_dir(g_game.title_id);
+    char rp[64];
+    snprintf(rp, sizeof rp, "%s/main", rt); uint8_t *nso = slurp(rp, &o.runtime_nso_size);
+    snprintf(rp, sizeof rp, "%s/main.npdm", rt); uint8_t *npdm = slurp(rp, &o.npdm_size);
+    snprintf(rp, sizeof rp, "%s/nx.ini", rt); char *ini = (char *)slurp(rp, NULL);
+    px_log("convert: 런타임 %s (%s, %zu 바이트)", rt, g_runtime_version[0] ? g_runtime_version : "?", nso ? o.runtime_nso_size : (size_t)0);
     if (!nso || !npdm) { px_log("convert: 설치기 romfs에 런타임 없음"); free(nso); free(npdm); free(ini); snprintf(g_status, sizeof g_status, "설치기 안에 런타임이 없어요 (빌드 오류)"); g_state = ST_ERROR; return NULL; }
     /* The language chosen on the first screen becomes the installed game's menu language (nx.ini UI_LANG); the
      * game's own settings can change it later. */
@@ -481,7 +557,7 @@ static void start_thread(void *(*fn)(void *), void *arg) {
 static void header(const char *sub) {
     ui_rect(0, 0, UI_W, 88, C_PANEL);
     ui_rect(0, 0, UI_W, 6, C_RED);
-    ui_text(48, 22, 34, C_TEXT, "Dragons Crown Nx", 0);
+    ui_text(48, 22, 34, C_TEXT, "PS4NX", 0);
     static const char credit[] = "제작자 : 디시인사이드 스위치CFW 갤러리 -루카-";
     ui_text(UI_W - 32 - ui_text_width(18, credit), 14, 18, C_MUTE, credit, 0);
     if (sub) ui_text(560, 48, 20, C_MUTE, sub, UI_W - 560 - 32);
@@ -522,7 +598,7 @@ static void draw_list(int sel, int top, int applet) {
         else snprintf(info, sizeof info, "%s  v%s", e->title_id, e->ver);
         ui_text(156, y + 38, 18, C_MUTE, info, 760);
     }
-    footer(T("\uE0E0 선택    \uE0E3 새로고침    \uE0EF 종료"));
+    footer(T("\uE0E0 선택    \uE0E3 새로고침    \uE0F0 디스코드    \uE0EF 종료"));
 }
 
 static void draw_detail(void) {
@@ -549,18 +625,43 @@ static void draw_detail(void) {
                           T("없는 함수가 많아요. 실행 중 멈출 수 있어요 (\uE0E2로 목록 확인).");
     ui_text(300, 352, 24, col, verdict, UI_W - 380);
     px_errf(line, sizeof line, "게임 동봉 모듈 %d개 연결 · 직접 연결 %d개 · 부족한 라이브러리 %d개", g_an.module_count, g_an.rep.native_bindings, g_an.missing_libs);
-    ui_text(72, 410, 20, C_MUTE, line, 0);
+    ui_text(72, 402, 20, C_MUTE, line, 0);
+    if (g_runtime_version[0]) {
+        px_errf(line, sizeof line, "설치되는 런타임: %s", g_runtime_version);
+        ui_text(72, 428, 20, C_TEXT, line, 0);
+    }
     if (g_prompts_avail)
         ui_text(48, 470, 24, C_TEXT, g_use_switch_prompts ? T("게임 안 버튼 표시: 스위치 (\uE0E3로 PS4로 바꾸기)") : T("게임 안 버튼 표시: PS4 (\uE0E3로 스위치로 바꾸기)"), 0);
     else
         ui_text(48, 470, 24, C_MUTE, T("게임 안 버튼 표시: PS4 (이 게임/판용 스위치 버튼 그림은 아직 없어요)"), 0);
     ui_text(48, 510, 22, C_MUTE, T("\uE0E0 SD카드에 바로 설치해요 (NSP 파일은 만들지 않아요). 사인패치(sigpatches)가 필요해요."), 0);
     ui_text(48, 544, 22, C_MUTE, T("세이브와 설정은 sdmc:/switch/ps4nx/<타이틀ID>/ 에 저장돼요."), 0);
-    if (g_manual_avail)
+    if (g_manual_avail && is_dcp_title(g_game.title_id))
         ui_text(48, 580, 22, C_TEXT, T("설명서 조작 방법(스위치판): 이미 설치했다면 \uE0E5로 이것만 바로 적용할 수 있어요 (다시 설치 안 해도 돼요)."), UI_W - 96);
-    ui_text(48, 640, 22, C_MUTE, T("모드 만들기: \uE0E4로 캐릭터 파일(PLAYER/)을 sdmc:/ps4nx/mods/ 에 꺼낼 수 있어요."), UI_W - 96);
-    footer(g_prompts_avail ? T("\uE0E0 설치하기    \uE0E3 버튼 표시    \uE0E2 없는 함수    \uE0E1 뒤로")
-                           : T("\uE0E0 설치하기    \uE0E2 없는 함수 보기    \uE0E1 뒤로"));
+    /* Above the footer bar (it starts at UI_H - 64): right under the last line shown. */
+    const int discord_y = g_manual_avail && is_dcp_title(g_game.title_id) ? 614 : 580;
+    ui_text(48, discord_y, 22, C_OK, T("\uE0F0 디스코드 커뮤니티: 정보 공유와 질문은 여기서! QR코드로 바로 들어와요."), UI_W - 96);
+    footer(g_prompts_avail ? T("\uE0E0 설치하기    \uE0E3 버튼 표시    \uE0E2 없는 함수    \uE0F0 디스코드    \uE0E1 뒤로")
+                           : T("\uE0E0 설치하기    \uE0E2 없는 함수 보기    \uE0F0 디스코드    \uE0E1 뒤로"));
+}
+
+#include "discord_qr.h"
+/* The Discord invite as a QR code, over whatever screen is open. */
+static void draw_discord_qr(void) {
+    const int cell = 13, size = PX_DISCORD_QR_N * cell, quiet = cell * 3;
+    const int box = size + quiet * 2, x0 = (UI_W - box) / 2, y0 = (UI_H - box) / 2 - 24;
+    ui_rect(0, 0, UI_W, UI_H, RGB(10, 10, 14));
+    ui_rect(x0, y0, box, box, RGB(255, 255, 255));
+    for (int y = 0; y < PX_DISCORD_QR_N; ++y)
+        for (int x = 0; x < PX_DISCORD_QR_N; ++x)
+            if (kDiscordQr[y][x] == '#') ui_rect(x0 + quiet + x * cell, y0 + quiet + y * cell, cell, cell, RGB(0, 0, 0));
+    const char *title = T("PS4NX 디스코드 커뮤니티");
+    ui_text((UI_W - ui_text_width(30, title)) / 2, y0 - 46, 30, C_TEXT, title, 0);
+    const char *invite = T("포팅 팁과 실행되는 게임 정보를 함께 나눠요. 막히는 건 언제든 편하게 물어보세요!");
+    ui_text((UI_W - ui_text_width(22, invite)) / 2, y0 + box + 12, 22, C_TEXT, invite, 0);
+    const char *url = "discord.gg/p5gKGcvuP";
+    ui_text((UI_W - ui_text_width(22, url)) / 2, y0 + box + 44, 22, C_MUTE, url, 0);
+    footer(T("\uE0F0 / \uE0E1 닫기"));
 }
 
 static void draw_missing(int top) {
@@ -703,7 +804,7 @@ int main(int argc, char **argv) {
         SetSysFirmwareVersion v;
         if (R_SUCCEEDED(setsysInitialize())) { if (R_SUCCEEDED(setsysGetFirmwareVersion(&v))) snprintf(fw, sizeof fw, "%s", v.display_version); setsysExit(); }
         s64 fs = 0; fsFsGetFreeSpace(fsdevGetDeviceFileSystem("sdmc"), "/", &fs);
-        px_log("===== Dragons Crown Nx %s 시작 | 펌웨어 %s | 실행 방식 %d | Atmosphère %s | SD 남은 공간 %lld 바이트 | prod.keys %s =====",
+        px_log("===== PS4NX %s 시작 | 펌웨어 %s | 실행 방식 %d | Atmosphère %s | SD 남은 공간 %lld 바이트 | prod.keys %s =====",
                PX_VERSION, fw, (int)appletGetAppletType(), hosversionIsAtmosphere() ? "예" : "아니요", (long long)fs,
                file_exists("sdmc:/switch/prod.keys") ? "sdmc:/switch/prod.keys" : file_exists("sdmc:/prod.keys") ? "sdmc:/prod.keys" : "없음");
     }
@@ -740,6 +841,15 @@ int main(int argc, char **argv) {
         if (!scanned) {
             ui_begin(C_BG); header(NULL); ui_text(64, 140, 28, C_TEXT, T("SD카드에서 게임을 찾는 중…"), 0); ui_end();
             scan(); scanned = 1; sel = top = 0;
+            continue;
+        }
+        if (g_show_qr) {
+            if (k & (HidNpadButton_Minus | HidNpadButton_B)) g_show_qr = 0;
+            ui_begin(C_BG); draw_discord_qr(); ui_end();
+            continue;
+        }
+        if ((k & HidNpadButton_Minus) && st != ST_CONVERT && st != ST_BUSY) {
+            g_show_qr = 1;
             continue;
         }
         if (st == ST_LIST) {

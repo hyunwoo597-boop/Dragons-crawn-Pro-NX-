@@ -113,6 +113,14 @@ void px_analysis_free(px_analysis *a) {
     memset(a, 0, sizeof *a);
 }
 
+/* Dragon's Crown Pro's PS4 releases. Its first-screen pictures belong to it alone: another title (Odin Sphere ...)
+ * gets none, and the runtime shows that game's own sce_sys/pic1.png instead. */
+static int is_dcp_title(const char *id) {
+    static const char *const dcp[] = {"CUSA10209", "CUSA07001", "CUSA10454", "CUSA10487"};
+    for (size_t i = 0; i < sizeof dcp / sizeof dcp[0]; ++i) if (!strcmp(id, dcp[i])) return 1;
+    return 0;
+}
+
 typedef struct { px_game *g; const px_gfile *f; } gctx;
 static int gread(void *ctx, uint64_t off, void *buf, size_t len) {
     gctx *c = ctx;
@@ -144,7 +152,7 @@ int px_convert(px_game *g, px_analysis *a, const px_convert_opts *o, const char 
     snprintf(vf[k].path, sizeof vf[k].path, "game/image.json"); vf[k].size = strlen(a->image_json); vf[k].data = (const uint8_t *)a->image_json; ++k;
     snprintf(ini, sizeof ini, "TITLE_ID=%s\nCONTENT_ID=%s\nTITLE=%s\n", g->title_id, g->content_id, g->title);
     snprintf(vf[k].path, sizeof vf[k].path, "ps4nx.ini"); vf[k].size = strlen(ini); vf[k].data = (const uint8_t *)ini; ++k;
-    for (int i = 0; i < o->splash_count && i < PX_MAX_SPLASH; ++i) {
+    for (int i = 0; i < o->splash_count && i < PX_MAX_SPLASH && is_dcp_title(g->title_id); ++i) {
         if (!o->splash[i] || !o->splash_size[i]) continue;
         snprintf(vf[k].path, sizeof vf[k].path, "splash_%d.%s", i + 1, o->splash_png[i] ? "png" : "jpg");
         vf[k].size = o->splash_size[i]; vf[k].data = o->splash[i]; ++k;

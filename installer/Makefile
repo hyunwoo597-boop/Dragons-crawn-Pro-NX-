@@ -1,5 +1,5 @@
 #---------------------------------------------------------------------------------
-# Dragons Crown Nx (libnx homebrew). Build: make  (needs devkitPro: switch-dev switch-freetype switch-mbedtls switch-zlib)
+# PS4NX (libnx homebrew). Build: make  (needs devkitPro: switch-dev switch-freetype switch-mbedtls switch-zlib)
 #---------------------------------------------------------------------------------
 .SUFFIXES:
 ifeq ($(strip $(DEVKITPRO)),)
@@ -13,9 +13,9 @@ BUILD       := build
 SOURCES     := source
 INCLUDES    := source
 ROMFS       := romfs
-APP_TITLE   := Dragons Crown Nx
+APP_TITLE   := PS4NX
 APP_AUTHOR  := 루카
-APP_VERSION := 1.0
+APP_VERSION := 1.1
 ICON        := icon.jpg
 
 ARCH     := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
@@ -43,12 +43,12 @@ export APP_ICON := $(TOPDIR)/$(ICON)
 export NROFLAGS += --icon=$(APP_ICON) --nacp=$(CURDIR)/$(TARGET).nacp --romfsdir=$(CURDIR)/$(ROMFS)
 .PHONY: $(BUILD) clean all
 all: $(BUILD)
-	@cp "$(TARGET).nro" "Dragons Crown Nx _installer.nro"
+	@cp "$(TARGET).nro" "PS4NX_installer.nro"
 $(BUILD):
 	@[ -d $@ ] || mkdir -p $@
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile
 clean:
-	@rm -fr $(BUILD) $(TARGET).nro $(TARGET).nacp $(TARGET).elf "Dragons Crown Nx _installer.nro"
+	@rm -fr $(BUILD) $(TARGET).nro $(TARGET).nacp $(TARGET).elf "PS4NX_installer.nro"
 else
 .PHONY: all
 DEPENDS := $(OFILES:.o=.d)

@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <cstdlib>
 #include <utility>
 
 namespace dcp {
@@ -13,6 +14,7 @@ namespace {
 
 constexpr int kBlockBytes = 16;
 constexpr uint32_t kDfmtBc7 = 41;
+constexpr uint32_t kDfmtBc3 = 37;
 constexpr uint32_t kTilingLinear = 0;
 constexpr uint32_t kTilingThin1d = 13;
 
@@ -204,7 +206,8 @@ struct Surface {
 
 constexpr size_t kGnfHeader = 0x100;
 
-std::optional<Surface> FindSurface(std::span<const uint8_t> pack, size_t index, std::string* error) {
+std::optional<Surface> FindSurface(std::span<const uint8_t> pack, size_t index, std::string* error, bool allow_bc3 = false,
+                                   bool* bc3 = nullptr) {
     const auto fail = [&](const char* why) {
         if (error) *error = why;
         return std::optional<Surface>();
@@ -225,14 +228,20 @@ std::optional<Surface> FindSurface(std::span<const uint8_t> pack, size_t index, 
         surface.tiling = ReadU32(descriptor + 12) >> 20 & 0x1f;
         surface.data_offset = gnf + kGnfHeader;
         if (surface.width % 4 || surface.height % 4) return fail("odd surface size");
+        const uint32_t dfmt = ReadU32(descriptor + 4) >> 20 & 0x3f;
         surface.end = surface.data_offset + size_t(surface.width / 4) * size_t(surface.height / 4) * kBlockBytes;
-        if (surface.end > pack.size()) return fail("surface truncated");
+        // The next section: the FTX0 header's own sizes (a BC1 or 8-bit surface is not 16 bytes a block).
+        const size_t section_size = ReadU32(pack.data() + section + 4), header_size = ReadU32(pack.data() + section + 8);
+        const size_t next = section_size ? section + header_size + section_size : surface.end;
         if (i == index) {
-            if ((ReadU32(descriptor + 4) >> 20 & 0x3f) != kDfmtBc7) return fail("not a BC7 surface");
+            const bool is_bc3 = allow_bc3 && dfmt == kDfmtBc3;
+            if (dfmt != kDfmtBc7 && !is_bc3) return fail("not a BC7 surface");
+            if (surface.end > pack.size()) return fail("surface truncated");
             if (surface.tiling != kTilingLinear && surface.tiling != kTilingThin1d) return fail("unsupported tiling");
+            if (bc3) *bc3 = is_bc3;
             return surface;
         }
-        section = surface.end;
+        section = next;
     }
 }
 
@@ -252,6 +261,146 @@ std::optional<FtxSurfaceLayout> FtxLayoutOf(std::span<const uint8_t> pack, size_
     const std::optional<Surface> surface = FindSurface(pack, index, error);
     if (!surface) return std::nullopt;
     return FtxSurfaceLayout{surface->width, surface->height, surface->tiling, surface->data_offset};
+}
+
+std::optional<FtxSurfaceLayout> FtxLayoutOfAny(std::span<const uint8_t> pack, size_t index, std::string* error) {
+    bool bc3 = false;
+    const std::optional<Surface> surface = FindSurface(pack, index, error, true, &bc3);
+    if (!surface) return std::nullopt;
+    return FtxSurfaceLayout{surface->width, surface->height, surface->tiling, surface->data_offset, bc3};
+}
+
+namespace {
+void Unpack565(uint32_t v, int out[3]) {
+    const int r = int(v >> 11 & 31), g = int(v >> 5 & 63), b = int(v & 31);
+    out[0] = r << 3 | r >> 2;
+    out[1] = g << 2 | g >> 4;
+    out[2] = b << 3 | b >> 2;
+}
+uint32_t Pack565(const float c[3]) {
+    const auto q = [](float v, int bits) {
+        const int max = (1 << bits) - 1;
+        const int x = int(v * max / 255.0f + 0.5f);
+        return uint32_t(x < 0 ? 0 : x > max ? max : x);
+    };
+    return q(c[0], 5) << 11 | q(c[1], 6) << 5 | q(c[2], 5);
+}
+} // namespace
+
+void DecodeBc3Block(const uint8_t block[16], uint8_t rgba[16 * 4]) {
+    const int a0 = block[0], a1 = block[1];
+    int alpha[8] = {a0, a1};
+    if (a0 > a1) {
+        for (int i = 1; i < 7; ++i) alpha[i + 1] = ((7 - i) * a0 + i * a1) / 7;
+    } else {
+        for (int i = 1; i < 5; ++i) alpha[i + 1] = ((5 - i) * a0 + i * a1) / 5;
+        alpha[6] = 0;
+        alpha[7] = 255;
+    }
+    uint64_t abits = 0;
+    for (int i = 0; i < 6; ++i) abits |= uint64_t(block[2 + i]) << (8 * i);
+    const uint32_t c0 = uint32_t(block[8] | block[9] << 8), c1 = uint32_t(block[10] | block[11] << 8);
+    int p[4][3];
+    Unpack565(c0, p[0]);
+    Unpack565(c1, p[1]);
+    for (int ch = 0; ch < 3; ++ch) { // BC3 colour is always the four-colour mode
+        p[2][ch] = (2 * p[0][ch] + p[1][ch]) / 3;
+        p[3][ch] = (p[0][ch] + 2 * p[1][ch]) / 3;
+    }
+    const uint32_t cbits = ReadU32(block + 12);
+    for (int t = 0; t < 16; ++t) {
+        const int ci = int(cbits >> (2 * t) & 3);
+        rgba[t * 4 + 0] = uint8_t(p[ci][0]);
+        rgba[t * 4 + 1] = uint8_t(p[ci][1]);
+        rgba[t * 4 + 2] = uint8_t(p[ci][2]);
+        rgba[t * 4 + 3] = uint8_t(alpha[abits >> (3 * t) & 7]);
+    }
+}
+
+void EncodeBc3Block(const uint8_t rgba[16 * 4], uint8_t block[16]) {
+    // Alpha: the extremes, eight-value mode.
+    int amax = 0, amin = 255;
+    for (int t = 0; t < 16; ++t) {
+        amax = std::max<int>(amax, rgba[t * 4 + 3]);
+        amin = std::min<int>(amin, rgba[t * 4 + 3]);
+    }
+    std::memset(block, 0, 16);
+    block[0] = uint8_t(amax);
+    block[1] = uint8_t(amin);
+    if (amax != amin) {
+        int ramp[8] = {amax, amin};
+        for (int i = 1; i < 7; ++i) ramp[i + 1] = ((7 - i) * amax + i * amin) / 7;
+        uint64_t bits = 0;
+        for (int t = 0; t < 16; ++t) {
+            int best = 0, err = 1 << 30;
+            for (int k = 0; k < 8; ++k) {
+                const int d = std::abs(int(rgba[t * 4 + 3]) - ramp[k]);
+                if (d < err) err = d, best = k;
+            }
+            bits |= uint64_t(best) << (3 * t);
+        }
+        for (int i = 0; i < 6; ++i) block[2 + i] = uint8_t(bits >> (8 * i));
+    }
+    // Colour: endpoints on the principal axis of the visible texels (all of them when none is visible).
+    float mean[3] = {0, 0, 0};
+    int n = 0;
+    for (int pass = 0; pass < 2 && !n; ++pass)
+        for (int t = 0; t < 16; ++t)
+            if (pass || rgba[t * 4 + 3] > 8) {
+                for (int ch = 0; ch < 3; ++ch) mean[ch] += rgba[t * 4 + ch];
+                ++n;
+            }
+    const bool any_visible = [&] {
+        for (int t = 0; t < 16; ++t) if (rgba[t * 4 + 3] > 8) return true;
+        return false;
+    }();
+    for (float& m : mean) m /= float(n);
+    float cov[6] = {0, 0, 0, 0, 0, 0};
+    for (int t = 0; t < 16; ++t) {
+        if (any_visible && rgba[t * 4 + 3] <= 8) continue;
+        const float d[3] = {rgba[t * 4] - mean[0], rgba[t * 4 + 1] - mean[1], rgba[t * 4 + 2] - mean[2]};
+        cov[0] += d[0] * d[0]; cov[1] += d[0] * d[1]; cov[2] += d[0] * d[2];
+        cov[3] += d[1] * d[1]; cov[4] += d[1] * d[2]; cov[5] += d[2] * d[2];
+    }
+    float axis[3] = {0.577f, 0.577f, 0.577f};
+    for (int it = 0; it < 8; ++it) {
+        const float v[3] = {cov[0] * axis[0] + cov[1] * axis[1] + cov[2] * axis[2],
+                            cov[1] * axis[0] + cov[3] * axis[1] + cov[4] * axis[2],
+                            cov[2] * axis[0] + cov[4] * axis[1] + cov[5] * axis[2]};
+        const float len = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        if (len < 1e-6f) break;
+        for (int ch = 0; ch < 3; ++ch) axis[ch] = v[ch] / len;
+    }
+    float lo = 1e9f, hi = -1e9f;
+    for (int t = 0; t < 16; ++t) {
+        if (any_visible && rgba[t * 4 + 3] <= 8) continue;
+        const float s = (rgba[t * 4] - mean[0]) * axis[0] + (rgba[t * 4 + 1] - mean[1]) * axis[1] + (rgba[t * 4 + 2] - mean[2]) * axis[2];
+        lo = std::min(lo, s);
+        hi = std::max(hi, s);
+    }
+    float e0[3], e1[3];
+    for (int ch = 0; ch < 3; ++ch) e0[ch] = mean[ch] + axis[ch] * hi, e1[ch] = mean[ch] + axis[ch] * lo;
+    uint32_t c0 = Pack565(e0), c1 = Pack565(e1);
+    if (c0 < c1) std::swap(c0, c1);
+    block[8] = uint8_t(c0); block[9] = uint8_t(c0 >> 8);
+    block[10] = uint8_t(c1); block[11] = uint8_t(c1 >> 8);
+    uint32_t cbits = 0;
+    if (c0 != c1) {
+        int p[4][3];
+        Unpack565(c0, p[0]);
+        Unpack565(c1, p[1]);
+        for (int ch = 0; ch < 3; ++ch) p[2][ch] = (2 * p[0][ch] + p[1][ch]) / 3, p[3][ch] = (p[0][ch] + 2 * p[1][ch]) / 3;
+        for (int t = 0; t < 16; ++t) {
+            int best = 0, err = 1 << 30;
+            for (int k = 0; k < 4; ++k) {
+                int d = 0;
+                for (int ch = 0; ch < 3; ++ch) d += (rgba[t * 4 + ch] - p[k][ch]) * (rgba[t * 4 + ch] - p[k][ch]);
+                if (d < err) err = d, best = k;
+            }
+            cbits |= uint32_t(best) << (2 * t);
+        }
+    }
+    block[12] = uint8_t(cbits); block[13] = uint8_t(cbits >> 8); block[14] = uint8_t(cbits >> 16); block[15] = uint8_t(cbits >> 24);
 }
 
 size_t FtxBlockOffset(const FtxSurfaceLayout& layout, int bx, int by) {

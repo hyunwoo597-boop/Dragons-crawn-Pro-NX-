@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Splices an edited atlas back into a Vanillaware FTEX pack: only the 4x4 blocks whose pixels
-changed are re-encoded (BC7 mode 6) and written into the tiled texture; everything else is kept
+changed are re-encoded (BC7 mode 6, or BC3 for a BC3 texture) and written into the tiled texture; everything else is kept
 byte for byte.
 
     patch_ftx.py pack.ftx texture_name edited.png changed.npy out.ftx [--verify]
@@ -15,6 +15,7 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import bc3
 import bc7
 import ftex
 
@@ -24,7 +25,7 @@ def patch(blob, tex, rgba, changed):
     blocks_changed = changed.reshape(bh, 4, bw, 4).any(axis=(1, 3))
     ys, xs = np.nonzero(blocks_changed)
     px = np.stack([rgba[y * 4:y * 4 + 4, x * 4:x * 4 + 4] for y, x in zip(ys, xs)]).reshape(-1, 16, 4)
-    enc = bc7.encode_blocks(px)
+    enc = (bc3 if tex['dfmt'] == 37 else bc7).encode_blocks(px)
     out = bytearray(blob)
     base = tex['data']
     for k, (y, x) in enumerate(zip(ys, xs)):

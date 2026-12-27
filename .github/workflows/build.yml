@@ -69,6 +69,10 @@ jobs:
           elf2nso build-nx/bin/dragons_crown_pro.elf installer/romfs/runtime/main
           npdmtool installer/runtime_npdm/ps4nx.json installer/romfs/runtime/main.npdm
           cp installer/runtime_nx.ini installer/romfs/runtime/nx.ini
+          echo "$DQP_NX_DISPLAY" > installer/romfs/runtime/version.txt
+          # The runtime other titles (Odin Sphere ...) run on, as published.
+          command -v curl >/dev/null || (apt-get update && apt-get install -y curl)
+          bash tools/bundle_published_runtimes.sh other-only
           mkdir -p installer/third_party
           git clone --depth 1 --branch v0.8.3 https://github.com/Cyan4973/xxHash.git installer/third_party/xxhash
           command -v g++ >/dev/null || (apt-get update && apt-get install -y g++)
@@ -76,7 +80,8 @@ jobs:
           /tmp/test-texprep
           make -C installer -j4
           mkdir -p out
-          cp "installer/Dragons Crown Nx _installer.nro" out/
+          cp installer/PS4NX_installer.nro out/
+          python3 tools/check_installer_nro.py out/PS4NX_installer.nro
           cp build-nx/dragons_crown_pro.nro out/ps4nx_runtime.nro
           # The installed NSP's exefs/main alone: an update without rebuilding the NSP
           # (sdmc:/atmosphere/contents/<title id>/exefs/main).
@@ -84,26 +89,9 @@ jobs:
           cp installer/romfs/runtime/main.npdm out/main.npdm
           python3 - <<'PYZIP'
           import os, zipfile
-          import struct
           from pathlib import Path
-          installer = Path("out/Dragons Crown Nx _installer.nro")
-          with installer.open("rb") as f:
-              f.seek(0x18)
-              aset = struct.unpack("<I", f.read(4))[0]
-              f.seek(aset)
-              assert f.read(4) == b"ASET"
-              f.seek(aset + 0x08)
-              icon_offset, icon_size = struct.unpack("<QQ", f.read(16))
-              f.seek(aset + icon_offset)
-              assert f.read(icon_size) == Path("installer/icon.jpg").read_bytes()
-              f.seek(aset + 0x18)
-              offset, size = struct.unpack("<QQ", f.read(16))
-              assert size >= 0x300
-              f.seek(aset + offset)
-              assert f.read(0x200).split(b"\0", 1)[0] == b"Dragons Crown Nx"
-              f.seek(aset + offset + 0x3060)
-              assert f.read(16).split(b"\0", 1)[0] == b"1.0"
-          with zipfile.ZipFile("out/Dragons_Crown_Nx_installer.zip", "w", zipfile.ZIP_DEFLATED) as bundle:
+          installer = Path("out/PS4NX_installer.nro")
+          with zipfile.ZipFile("out/PS4NX_installer.zip", "w", zipfile.ZIP_DEFLATED) as bundle:
               bundle.write(installer, "switch/" + installer.name)
           version = os.environ["DQP_NX_VERSION"]
           with zipfile.ZipFile(f"out/DQP-NX_{version}_main.zip", "w", zipfile.ZIP_DEFLATED) as archive:
@@ -129,4 +117,4 @@ jobs:
             out/main.npdm
             out/DQP-NX_*_main.zip
             out/ps4nx_runtime_symbols.elf.gz
-            out/Dragons_Crown_Nx_installer.zip
+            out/PS4NX_installer.zip

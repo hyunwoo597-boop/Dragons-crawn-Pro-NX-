@@ -19,7 +19,7 @@ extern "C" int px_texprep_pack(const uint8_t *pack, size_t size, const char *fol
         for(size_t i=0;i<n;++i) {
             if(cancel && *cancel) return -1;
             std::string why;
-            const auto l=dcp::FtxLayoutOf(bytes,i,&why);
+            const auto l=dcp::FtxLayoutOfAny(bytes,i,&why); // BC7, or BC3 (Odin Sphere)
             if(!l) {
                 // Other formats are not candidates for the BC7 half-resolution cache.
                 if(why=="not a BC7 surface" || why=="odd surface size" || why=="unsupported tiling") continue;
@@ -38,7 +38,7 @@ extern "C" int px_texprep_pack(const uint8_t *pack, size_t size, const char *fol
                     std::memcpy(linear.data()+size_t(y)*stride+size_t(x)*16,pack+off,16);
                 }
             }
-            const auto key=dcp::texhalf::HalfCacheKey(linear.data(),stride,stride,rows,w,h);
+            const auto key=dcp::texhalf::HalfCacheKey(linear.data(),stride,stride,rows,w,h,l->bc3);
             char name[32]; std::snprintf(name,sizeof name,"/%016llx.bc7",(unsigned long long)key);
             const std::string path=std::string(folder)+name;
 #ifdef _WIN32
@@ -61,7 +61,7 @@ extern "C" int px_texprep_pack(const uint8_t *pack, size_t size, const char *fol
             for(uint32_t y=0;y<rows/2 && ok;y+=8){
                 if(cancel && *cancel){ok=false;break;}
                 const uint32_t r=std::min(8u,rows/2-y);
-                dcp::texhalf::HalveBc7Rows(linear.data(),stride,band.data(),cols/2,y,r);
+                dcp::texhalf::HalveBc7Rows(linear.data(),stride,band.data(),cols/2,y,r,l->bc3);
                 const size_t len=stride/2*r;
                 ok=std::fwrite(band.data(),1,len,f)==len;
             }

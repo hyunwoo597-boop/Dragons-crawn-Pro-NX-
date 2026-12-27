@@ -45,7 +45,7 @@ def main():
         fn.seek(pos); b = fn.read(ln)
         regions.append((pos, ln, zlib.crc32(a), zlib.crc32(b), runs_of(a, b)))
     buf = bytearray(b'PXCPK1\0\0')
-    name = Path(orig_p).name.upper().encode()
+    name = Path(orig_p).name.encode()  # the archive's own spelling (a romfs is case-sensitive)
     buf += struct.pack('<H', len(name)) + name
     buf += struct.pack('<Q', int(sys.argv[5]) if len(sys.argv) > 5 else orig_size)
     buf += struct.pack('<I', len(regions))

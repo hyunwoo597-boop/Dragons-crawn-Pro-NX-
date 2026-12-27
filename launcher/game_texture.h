@@ -51,14 +51,22 @@ void DecodeBc7Block(const uint8_t block[16], uint8_t rgba[16 * 4]);
 // Encodes 16 RGBA texels as one BC7 block: mode 6, or mode 5 where it keeps transparent texels transparent.
 void EncodeBc7Block(const uint8_t rgba[16 * 4], uint8_t block[16]);
 
+// PS4NX: BC3 (DXT5) blocks, for Odin Sphere's atlases: decoded exactly; encoded with the alpha on an 8-step ramp
+// between the block's extremes and the colour on the principal axis of its visible texels.
+void DecodeBc3Block(const uint8_t block[16], uint8_t rgba[16 * 4]);
+void EncodeBc3Block(const uint8_t rgba[16 * 4], uint8_t block[16]);
+
 // Where a pack's BC7 surface keeps its blocks, for rewriting some of them in place.
 struct FtxSurfaceLayout {
     int width = 0;
     int height = 0;
     uint32_t tiling = 0;
     size_t data_offset = 0;
+    bool bc3 = false; // set only by FtxLayoutOfAny: a BC3 surface (16-byte blocks too)
 };
 std::optional<FtxSurfaceLayout> FtxLayoutOf(std::span<const uint8_t> pack, size_t index, std::string* error = nullptr);
+// The same for a BC7 or a BC3 surface (PS4NX texture preparation of other Vanillaware titles).
+std::optional<FtxSurfaceLayout> FtxLayoutOfAny(std::span<const uint8_t> pack, size_t index, std::string* error = nullptr);
 size_t FtxBlockOffset(const FtxSurfaceLayout& layout, int bx, int by);
 
 } // namespace dcp
