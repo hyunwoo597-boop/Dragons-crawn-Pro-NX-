@@ -120,6 +120,7 @@ struct Info : InfoPersistent {
     std::span<const u32> user_data;
     std::vector<u32> flattened_ud_buf;
     PersistentSrtInfo srt_info;
+    SrtReads srt_reads;
 
     AttributeFlags loads{};
     AttributeFlags stores{};
@@ -247,7 +248,7 @@ struct Info : InfoPersistent {
         }
 #else
         if (!srt_info.ops.empty()) {
-            RunSrtProgram(srt_info, user_data.data(), flattened_ud_buf.data());
+            RunSrtProgram(srt_info, user_data.data(), flattened_ud_buf.data(), &srt_reads);
         }
 #endif
     }

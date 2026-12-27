@@ -1,5 +1,6 @@
 #include <errno.h>
 #include "nx_platform.h"
+#include "nx_wait.h"
 #include <malloc.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -273,6 +274,11 @@ int nx_platform_save_ini(const char *key, const char *value) {
  * on cores 0-2. Always logs where the thread runs. */
 static void nx_cpu_register(const char *name);
 static unsigned g_guest_threads;
+int nx_odin_fast;
+int nx_odin_overlap;
+/* The wait census of the Odin Sphere line is not taken here (nx_func_profile says where threads wait). */
+uint64_t nx_wait_begin(void) { return 0; }
+void nx_wait_end(int kind, uint64_t t0) { (void)kind; (void)t0; }
 
 void nx_platform_thread_setup(const char *name, int ps4_prio) {
 #ifdef __SWITCH__
@@ -321,6 +327,10 @@ void nx_platform_thread_setup(const char *name, int ps4_prio) {
     extern void nx_hle_thread_begin(const char *name);
     nx_hle_thread_begin(name);
     nx_cpu_register(name);
+    if (name && !strcmp(name, "main")) {
+        extern void nx_platform_func_profile_start(void);
+        nx_platform_func_profile_start();
+    }
 #else
     (void)name; (void)ps4_prio;
 #endif
@@ -409,6 +419,132 @@ int nx_platform_cpu_report_str(char *buf, size_t size) {
 #endif
 }
 
+#ifdef __SWITCH__
+/* PS4NX: where the game's threads spend their time, for choosing which game functions to write again for the Switch. With
+ * log recording on (nx.ini FUNC_PROFILE=0 turns it off) each of them is paused for a moment about 100 times a second and
+ * its place noted: the start of the translated block it runs (Box64 keeps the x86 address in x27 while a block runs), the
+ * runtime's own code (+offset, read with the release's symbols file), or a wait in the kernel. The "Func:" lines, every
+ * 20 seconds, hold the busiest places of the main thread, the render thread and its list builders. Nothing is allocated and no
+ * lock is taken while a thread is paused. */
+enum { FUNC_CLASSES = 4, FUNC_SLOTS = 4096 };
+typedef struct { uint64_t key; uint32_t count; } FuncSlot;
+static FuncSlot g_func[FUNC_CLASSES][FUNC_SLOTS];
+static uint32_t g_func_kind[FUNC_CLASSES][4]; /* game code, runtime code, waiting, elsewhere */
+static const char *const kFuncClass[FUNC_CLASSES] = {"main", "render", "lists", "gpu"};
+
+static int func_class(const char *name) {
+    if (!strcmp(name, "main")) return 0;
+    if (!strcmp(name, "RenderDLThread")) return 1;
+    if (!strncmp(name, "RenderDLThreadLocal", 19)) return 2;
+    if (!strcmp(name, "GpuCommandProcessor")) return 3;
+    return -1;
+}
+
+static void func_count(int c, uint64_t key) {
+    FuncSlot *t = g_func[c];
+    for (uint32_t i = (uint32_t)((key * 0x9E3779B97F4A7C15ull) >> 52), n = 0; n < 64; ++n, i = (i + 1) & (FUNC_SLOTS - 1)) {
+        if (t[i].count && t[i].key != key) continue;
+        t[i].key = key;
+        ++t[i].count;
+        return;
+    }
+}
+
+static void func_report(void) {
+    char line[1000];
+    for (int c = 0; c < FUNC_CLASSES; ++c) {
+        const uint32_t *k = g_func_kind[c];
+        const uint32_t all = k[0] + k[1] + k[2] + k[3];
+        if (all) {
+            for (int part = 0; part < 2; ++part) { /* game code, then the runtime's */
+                int len = snprintf(line, sizeof line, "Func: %s %s %.0f%% (samples %u, waiting %.0f%%):", kFuncClass[c], part ? "runtime" : "game",
+                                   100.0 * k[part] / all, all, 100.0 * k[2] / all);
+                for (int shown = 0; shown < (part ? 16 : 48) && len < (int)sizeof line - 24; ++shown) {
+                    FuncSlot *best = NULL;
+                    for (int i = 0; i < FUNC_SLOTS; ++i)
+                        if (g_func[c][i].count && (int)(g_func[c][i].key >> 63) == part && (!best || g_func[c][i].count > best->count)) best = &g_func[c][i];
+                    if (!best || best->count < 3) break;
+                    len += snprintf(line + len, sizeof line - (size_t)len, " %llx:%u", (unsigned long long)(best->key & ~(1ull << 63)), best->count);
+                    best->count = 0;
+                }
+                nx_platform_trace("%s\n", line);
+            }
+        }
+        memset(g_func[c], 0, sizeof g_func[c]);
+        memset(g_func_kind[c], 0, sizeof g_func_kind[c]);
+    }
+}
+
+static void *func_profile_thread(void *arg) {
+    (void)arg;
+    extern uint64_t g_nx_image_base;
+    extern char _start[];
+    svcSetThreadCoreMask(CUR_THREAD_HANDLE, 3, 0x8); /* not on a core the game uses */
+    svcSetThreadPriority(CUR_THREAD_HANDLE, 50);
+    MemoryInfo text;
+    u32 page = 0;
+    memset(&text, 0, sizeof text);
+    if (R_FAILED(svcQueryMemory(&text, &page, (u64)(uintptr_t)_start))) return NULL;
+    unsigned tick = 0, refused = 0;
+    u64 last_report = armGetSystemTick(), spent = 0;
+    for (;;) {
+        svcSleepThread(9000000LL + (long long)(tick * 7919u % 2000u) * 1000LL); /* 9-11 ms: not in step with the frames */
+        const u64 t0 = armGetSystemTick();
+        ++tick;
+        mutexLock(&g_cpu_lock); /* no thread leaves the table, so every handle in it stays good */
+        for (int i = 0, local = 0; i < NX_CPU_SLOTS; ++i) {
+            if (!g_cpu_slots[i].alive) continue;
+            const int c = func_class(g_cpu_slots[i].name);
+            if (c < 0) continue;
+            if (c == 2 && (local++ + tick) % 4) continue; /* twelve list builders: three of them each time */
+            ThreadContext ctx;
+            const Handle h = g_cpu_slots[i].handle;
+            Result rc = svcSetThreadActivity(h, ThreadActivity_Paused);
+            if (R_FAILED(rc)) { ++refused; continue; }
+            rc = svcGetThreadContext3(&ctx, h);
+            svcSetThreadActivity(h, ThreadActivity_Runnable);
+            if (R_FAILED(rc)) { ++refused; continue; }
+            const uint64_t pc = ctx.pc.x, rip = ctx.cpu_gprs[27].x;
+            if (pc >= text.addr && pc < text.addr + text.size) {
+                /* On a svc or just behind one: waiting in the kernel. The kernel reports a waiting thread at the svc itself. */
+                uint32_t at = 0, before = 0;
+                memcpy(&at, (const void *)(uintptr_t)pc, sizeof at);
+                if (pc > text.addr) memcpy(&before, (const void *)(uintptr_t)(pc - 4), sizeof before);
+                if ((at & 0xFFE0001Fu) == 0xD4000001u || (before & 0xFFE0001Fu) == 0xD4000001u) ++g_func_kind[c][2];
+                else { ++g_func_kind[c][1]; func_count(c, (pc - text.addr) | 1ull << 63); }
+            } else if (g_nx_image_base && rip >= g_nx_image_base && rip < g_nx_image_base + 0x2000000) {
+                ++g_func_kind[c][0];
+                func_count(c, rip - g_nx_image_base);
+            } else {
+                ++g_func_kind[c][3];
+            }
+        }
+        mutexUnlock(&g_cpu_lock);
+        const u64 now = armGetSystemTick();
+        spent += now - t0;
+        if (refused >= 200) {
+            nx_platform_trace("Func: threads cannot be looked at on this system, profile off\n");
+            return NULL;
+        }
+        if (armTicksToNs(now - last_report) >= 20000000000ULL) {
+            nx_platform_trace("Func: %s, cost %.2f%%\n", nx_platform_clock_text(), 100.0 * (double)spent / (double)(now - last_report));
+            func_report();
+            last_report = armGetSystemTick();
+            spent = 0;
+        }
+    }
+}
+
+void nx_platform_func_profile_start(void) {
+    static int started;
+    const char *v = getenv("DCP_FUNC_PROFILE");
+    if (started || !g_nx_log_enabled || (v && v[0] == '0')) return;
+    started = 1;
+    pthread_t t;
+    if (pthread_create(&t, NULL, func_profile_thread, NULL) == 0) nx_platform_trace("Func: profile on\n");
+}
+#endif
+
 void nx_platform_cpu_report(void) {
     char line[512];
     if (nx_platform_cpu_report_str(line, sizeof line)) {
@@ -488,6 +624,38 @@ static int g_trace_async = 0;
 static int g_trace_stop = 0;
 static pthread_t g_trace_thread;
 
+/* The run log is one file behind stdout and stderr, and libnx keeps one position for it without a lock: a printf on a
+ * game thread and a write from the log thread at the same moment landed on the same place, and the position then moved
+ * past both. One of the two lines was lost and the hole held whatever was on the SD card there. Every write to it goes
+ * through this lock. */
+static pthread_mutex_t g_log_io_lock = PTHREAD_MUTEX_INITIALIZER;
+typedef __typeof__(((FILE *)0)->_write) LogWriteFn;
+static LogWriteFn g_stdout_write, g_stderr_write;
+
+static _READ_WRITE_RETURN_TYPE stdout_write_locked(struct _reent *r, void *cookie, const char *data, _READ_WRITE_BUFSIZE_TYPE n) {
+    pthread_mutex_lock(&g_log_io_lock);
+    const _READ_WRITE_RETURN_TYPE done = g_stdout_write(r, cookie, data, n);
+    pthread_mutex_unlock(&g_log_io_lock);
+    return done;
+}
+
+static _READ_WRITE_RETURN_TYPE stderr_write_locked(struct _reent *r, void *cookie, const char *data, _READ_WRITE_BUFSIZE_TYPE n) {
+    pthread_mutex_lock(&g_log_io_lock);
+    const _READ_WRITE_RETURN_TYPE done = g_stderr_write(r, cookie, data, n);
+    pthread_mutex_unlock(&g_log_io_lock);
+    return done;
+}
+
+static void log_lock_streams(void) {
+    if (g_stdout_write) return;
+    fflush(stdout);
+    fflush(stderr);
+    g_stdout_write = stdout->_write;
+    g_stderr_write = stderr->_write;
+    stdout->_write = stdout_write_locked;
+    stderr->_write = stderr_write_locked;
+}
+
 static void flush_bringup_locked(const char *extra, size_t extra_len) {
     if (g_out_len) {
         fwrite(g_out_buf, 1, g_out_len, stdout);
@@ -527,13 +695,15 @@ static void *nx_trace_worker(void *arg) {
         const int stop = g_trace_stop;
         pthread_mutex_unlock(&g_trace_lock);
         if (m) {
-            /* write(), not fwrite(): holding stdout's lock through a slow SD write would stall every printf. */
+            /* write(), not fwrite(): what printf left in stdout's buffer is not this thread's to send. */
             size_t done = 0;
+            pthread_mutex_lock(&g_log_io_lock);
             while (done < m) {
                 const ssize_t w = write(STDOUT_FILENO, out + done, m - done);
                 if (w <= 0) break;
                 done += (size_t)w;
             }
+            pthread_mutex_unlock(&g_log_io_lock);
         }
         if (n) {
             char bl_path[300];
@@ -552,6 +722,7 @@ static void nx_trace_start_async(void) {
     pthread_mutex_lock(&g_trace_lock);
     if (!g_trace_async) {
         g_trace_stop = 0;
+        log_lock_streams();
         if (pthread_create(&g_trace_thread, NULL, nx_trace_worker, NULL) == 0) {
             g_trace_async = 1;
         }
@@ -661,7 +832,7 @@ static void nx_apply_clocks(int boost, int log_trace) {
 }
 
 const char *nx_platform_clock_text(void) {
-    static char text[48];
+    static __thread char text[48]; /* the GPU thread and the function profile ask */
 #ifdef __SWITCH__
     static u64 start;
     const u64 now = armGetSystemTick();
@@ -740,6 +911,11 @@ void nx_platform_init(void) {
         setenv("MESA_SHADER_CACHE_DIR", nx_path(d, sizeof d, "cache"), 0);
     }
     load_ini();
+    {
+        const char *fast = getenv("DCP_DRAW_FAST"), *ahead = getenv("DCP_FRAME_AHEAD");
+        nx_odin_fast = !(fast && fast[0] == '0');
+        nx_odin_overlap = !(ahead && ahead[0] == '0');
+    }
     {
         const char *logging = getenv("DCP_LOG_RECORDING");
         g_nx_log_enabled = logging && strcmp(logging, "1") == 0;

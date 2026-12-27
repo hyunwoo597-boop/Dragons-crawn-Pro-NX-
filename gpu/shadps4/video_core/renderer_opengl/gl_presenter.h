@@ -75,6 +75,10 @@ private:
     GLuint vertex_array{};
     GLuint prepare_program{};
     GLuint show_program{};
+#if defined(__SWITCH__) && defined(DCP_SWITCH_OPENGL_ONLY)
+    GLuint odin_notice_program{};
+    u32 odin_notice_frames{};
+#endif
     GLuint linear_sampler{};
     GLint prepare_gamma = -1;
     GLint prepare_swap = -1;

@@ -114,8 +114,12 @@ void Liverpool::ProcessCommands() {
             command_queue.pop();
             --num_commands;
         }
+        if (rasterizer) {
+            rasterizer->DrainDrawPipe(Vulkan::DrawPipe::ReasonCommands); // it may have come after the check above
+        }
         NxGpuPhase("command", 0); // presenter Show/PrepareFrame, texture work sent from other threads
         callback();
+        ++generations.draw_state; // it may have used the context for its own drawing
     }
 }
 
@@ -165,6 +169,13 @@ void Liverpool::Process(std::stop_token stoken) {
 
         curr_qid = -1;
 
+        // Frame ends requested so far: every submission before them is queued now, so this pass decodes it.
+        u64 dones_seen = 0;
+        {
+            std::scoped_lock lk{submit_mutex};
+            dones_seen = dones_requested;
+        }
+
         while (num_submits || num_commands) {
             ProcessCommands();
 
@@ -180,7 +191,11 @@ void Liverpool::Process(std::stop_token stoken) {
                 }
                 task = queue.submits.front();
             }
+            ++generations.draw_state; // another queue or submission ran in between
             task.resume();
+            if (rasterizer) {
+                rasterizer->DrainDrawPipe(Vulkan::DrawPipe::ReasonCommands); // nothing waits across submissions
+            }
 
             if (task.done()) {
                 task.destroy();
@@ -190,6 +205,10 @@ void Liverpool::Process(std::stop_token stoken) {
 
                 --num_submits;
                 std::scoped_lock lock2{submit_mutex};
+                if (curr_qid == GfxQueueId) {
+                    ++gfx_retired;
+                    done_cv.notify_all();
+                }
                 submit_cv.notify_all();
             }
         }
@@ -221,7 +240,12 @@ void Liverpool::Process(std::stop_token stoken) {
             if (num_submits == 0) {
                 work_retired = true;
             }
+            // Frame ends seen before this pass: their work was decoded and its labels written above.
+            if (dones_seen > dones_processed) {
+                dones_processed = dones_seen;
+            }
         }
+        done_cv.notify_all();
         DcpStats::gpu_idle_signals.fetch_add(1, std::memory_order_relaxed);
         Platform::IrqC::Instance()->Signal(Platform::InterruptId::GpuIdle);
     }
@@ -453,8 +477,12 @@ Liverpool::Task Liverpool::ProcessCeUpdate(std::span<const u32> ccb) {
                 rasterizer->DrainDrawPipe(Vulkan::DrawPipe::ReasonConstRam);
             }
             const auto* dump_const = reinterpret_cast<const PM4DumpConstRam*>(header);
-            memcpy(dump_const->Address<void*>(),
-                   cblock.constants_heap.data() + dump_const->Offset(), dump_const->Size());
+            auto* const target = dump_const->Address<void*>();
+            const auto* const source = cblock.constants_heap.data() + dump_const->Offset();
+            if (std::memcmp(target, source, dump_const->Size()) != 0) {
+                memcpy(target, source, dump_const->Size());
+                NoteMemoryWrite(reinterpret_cast<VAddr>(target), dump_const->Size());
+            }
             break;
         }
         case PM4ItOpcode::IncrementCeCounter: {
@@ -623,6 +651,129 @@ void Liverpool::ApplyGraphicsRegisterPacket(Regs& regs, const PM4Header* header,
     checksum = HashRegisterPacket(checksum, reinterpret_cast<const u32*>(header), count + 1);
 }
 
+namespace {
+/// Packets that change nothing a draw depends on besides the registers ApplyTrackedRegisterPacket compares.
+bool OnlyRegistersOrDraw(const PM4Header* header) {
+    switch (header->type3.opcode.Value()) {
+    case PM4ItOpcode::DmaData:
+        // A prefetch of shader code, which the game sends before every draw; nothing is done for it.
+        return reinterpret_cast<const PM4DmaData*>(header)->dst_addr_lo == 0x3022C;
+    case PM4ItOpcode::EventWrite:
+        // Cache flushes do nothing here either; an occlusion result is written to memory.
+        return reinterpret_cast<const PM4CmdEventWrite*>(header)->event_index.Value() != EventIndex::ZpassDone;
+    case PM4ItOpcode::AcquireMem:
+    case PM4ItOpcode::Nop:
+    case PM4ItOpcode::ContextControl:
+    case PM4ItOpcode::SetConfigReg:
+    case PM4ItOpcode::SetContextReg:
+    case PM4ItOpcode::SetShReg:
+    case PM4ItOpcode::SetUconfigReg:
+    case PM4ItOpcode::IndexType:
+    case PM4ItOpcode::DrawIndex2:
+    case PM4ItOpcode::DrawIndexOffset2:
+    case PM4ItOpcode::DrawIndexAuto:
+    case PM4ItOpcode::NumInstances:
+    case PM4ItOpcode::IndexBase:
+    case PM4ItOpcode::IndexBufferSize:
+    case PM4ItOpcode::SetBase:
+    case PM4ItOpcode::SetPredication:
+    case PM4ItOpcode::PfpSyncMe:
+    case PM4ItOpcode::IncrementDeCounter:
+        return true;
+    case PM4ItOpcode::WaitOnCeCounter:
+        // Sent before every draw. It lets the constant engine run, whose writes are followed on their own
+        // (NoteMemoryWrite).
+        return true;
+    default:
+        return false;
+    }
+}
+} // namespace
+
+void Liverpool::NoteMemoryWrite(VAddr address, u64 size) {
+    const VAddr end = address + size;
+    if (num_written_ranges != 0) {
+        auto& last = written_ranges[num_written_ranges - 1];
+        if (address >= last.begin && address <= last.end) {
+            last.end = std::max(last.end, end);
+            return;
+        }
+    }
+    if (num_written_ranges == written_ranges.size()) {
+        written_overflow = true;
+        return;
+    }
+    written_ranges[num_written_ranges++] = {address, end};
+}
+
+void Liverpool::ApplyTrackedRegisterPacket(const PM4Header* header) {
+    const PM4ItOpcode opcode = header->type3.opcode;
+    u32 base = 0;
+    switch (opcode) {
+    case PM4ItOpcode::Nop:
+        return;
+    case PM4ItOpcode::SetConfigReg:
+        base = Regs::ConfigRegWordOffset;
+        break;
+    case PM4ItOpcode::SetContextReg:
+        base = Regs::ContextRegWordOffset;
+        break;
+    case PM4ItOpcode::SetUconfigReg:
+        base = Regs::UconfigRegWordOffset;
+        break;
+    case PM4ItOpcode::SetShReg:
+        base = Regs::ShRegWordOffset;
+        break;
+    default: {
+        const u32 index_type = regs.index_buffer_type.raw;
+        ApplyGraphicsRegisterPacket(regs, header, gfx_reg_checksum);
+        if (!OnlyRegistersOrDraw(header) || regs.index_buffer_type.raw != index_type) {
+            NoteStatePacket(u32(opcode));
+        }
+        return;
+    }
+    }
+    const auto* set_data = reinterpret_cast<const PM4CmdSetData*>(header);
+    const u32 offset = set_data->reg_offset;
+    const u32 words = header->type3.NumWords() - 1;
+    // The compute program range goes to the queue's cs_state, not to regs.
+    if (opcode == PM4ItOpcode::SetShReg && offset >= 0x200 && offset <= 0x200 + sizeof(ComputeProgram) / 4) {
+        return;
+    }
+    const auto* payload = reinterpret_cast<const u32*>(header + 2);
+    u32* target = &regs.reg_array[base + offset];
+    if (std::memcmp(target, payload, words * sizeof(u32)) == 0) {
+        return;
+    }
+    const auto inside = [&](const UserData& data) {
+        return target >= data.data() && target + words <= data.data() + data.size();
+    };
+    if (inside(regs.vs_program.user_data)) {
+        ++generations.vs_user_data;
+    } else if (inside(regs.ps_program.user_data)) {
+        ++generations.ps_user_data;
+    } else {
+        for (u32 i = 0; i < words; ++i) {
+            if (target[i] != payload[i]) {
+                NoteChangedRegister(base + offset + i, target[i]);
+            }
+        }
+    }
+    std::memcpy(target, payload, words * sizeof(u32));
+}
+
+void Liverpool::NoteChangedRegister(u32 word, u32 before) {
+    if (register_epochs[word] == settled_epoch) {
+        return; // the value it was settled with is kept
+    }
+    register_epochs[word] = settled_epoch;
+    if (num_changed_registers == changed_registers.size()) {
+        NoteStatePacket(0xFFFF); // too many to follow
+        return;
+    }
+    changed_registers[num_changed_registers++] = {word, before};
+}
+
 // dcp: DCP_DCB_STATS=1 — structure of graphics command buffers (read-only scan, printed every
 // 5 s): how many buffers, draws per buffer, state set before the first draw. Input for
 // processing command buffers on several threads.
@@ -777,7 +928,11 @@ Liverpool::Task Liverpool::ProcessGraphics(std::span<const u32> dcb, std::span<c
             const u32 count = header->type3.NumWords();
             const PM4ItOpcode opcode = header->type3.opcode;
             NxGpuPhase("pm4", static_cast<u64>(opcode));
+#ifdef __SWITCH__
+            ApplyTrackedRegisterPacket(header); // OpenGL only: no draw recording thread to keep in step
+#else
             ApplyGraphicsRegisterPacket(regs, header, gfx_reg_checksum, &pipe_dirty);
+#endif
             // DmaData to 0x3022C does nothing here (skipped below): no need to wait.
             if (rasterizer && !PipelinedOpcode(opcode) &&
                 !(opcode == PM4ItOpcode::DmaData &&
@@ -856,6 +1011,12 @@ Liverpool::Task Liverpool::ProcessGraphics(std::span<const u32> dcb, std::span<c
                 // created. The same applies to the depth targets. Fortunately, the guest always
                 // sends a trailing NOP packet right after the context regs setup, so we can use the
                 // heuristic below and extract the hint to determine actual resource dims.
+                const auto set_extent = [this](CbDbExtent& extent, u32 raw) {
+                    if (extent.raw != raw) {
+                        extent.raw = raw;
+                        ++generations.draw_state;
+                    }
+                };
 
                 switch (reg_addr) {
                 case ContextRegs::CbColor0Base:
@@ -874,9 +1035,9 @@ Liverpool::Task Liverpool::ProcessGraphics(std::span<const u32> dcb, std::span<c
                     if (nop_offset == 0x0e || nop_offset == 0x0d || nop_offset == 0x0b) {
                         ASSERT_MSG(payload[nop_offset] == 0xc0001000,
                                    "NOP hint is missing in CB setup sequence");
-                        last_cb_extent[col_buf_id].raw = payload[nop_offset + 1];
+                        set_extent(last_cb_extent[col_buf_id], payload[nop_offset + 1]);
                     } else {
-                        last_cb_extent[col_buf_id].raw = 0;
+                        set_extent(last_cb_extent[col_buf_id], 0);
                     }
                     break;
                 }
@@ -897,7 +1058,7 @@ Liverpool::Task Liverpool::ProcessGraphics(std::span<const u32> dcb, std::span<c
                     if (nop_offset == 0x04) {
                         ASSERT_MSG(payload[nop_offset] == 0xc0001000,
                                    "NOP hint is missing in CB setup sequence");
-                        last_cb_extent[col_buf_id].raw = payload[nop_offset + 1];
+                        set_extent(last_cb_extent[col_buf_id], payload[nop_offset + 1]);
                     }
                     break;
                 }
@@ -905,9 +1066,9 @@ Liverpool::Task Liverpool::ProcessGraphics(std::span<const u32> dcb, std::span<c
                     if (header->type3.count == 8) {
                         ASSERT_MSG(payload[20] == 0xc0001000,
                                    "NOP hint is missing in DB setup sequence");
-                        last_db_extent.raw = payload[21];
+                        set_extent(last_db_extent, payload[21]);
                     } else {
-                        last_db_extent.raw = 0;
+                        set_extent(last_db_extent, 0);
                     }
                     break;
                 }
@@ -1529,6 +1690,7 @@ Liverpool::Task Liverpool::ProcessCompute(std::span<const u32> acb, u32 vqid) {
             } else {
                 std::memcpy(&regs.reg_array[Regs::ShRegWordOffset + set_data->reg_offset],
                             header + 2, set_size);
+                ++generations.draw_state;
                 // dcp: interleaves with the graphics stream at an unpredictable point, so
                 // draw-preparation workers cannot reproduce it: make their checksums differ.
                 gfx_reg_checksum = HashRegisterPacket(gfx_reg_checksum ^ 0xA5C0A5C0A5C0ull,
@@ -1722,6 +1884,7 @@ void Liverpool::SubmitGfx(std::span<const u32> dcb, std::span<const u32> ccb) {
     }
 
     std::scoped_lock lk{submit_mutex};
+    ++gfx_submitted;
     ++num_submits;
     work_retired = false;
     submit_cv.notify_one();

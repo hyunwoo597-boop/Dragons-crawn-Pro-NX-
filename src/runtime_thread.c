@@ -211,6 +211,10 @@ const char *runtime_thread_name(void *handle) {
     GuestThread *t=find_thread(handle);
     return t ? t->name : NULL;
 }
+int runtime_current_thread_is(const char *name) {
+    const GuestThread *t=runtime_thread_current();
+    return t && !strcmp(t->name,name);
+}
 static ABI int32_t *guest_error(void) { return &guest_errno; }
 int32_t *runtime_errno(void) { return &guest_errno; }
 

@@ -16,6 +16,7 @@
 #include "video_core/amdgpu/regs.h"
 #include "video_core/renderer_backend.h"
 #include "video_core/renderer_opengl/gl_api.h"
+#include "video_core/renderer_opengl/gl_draw_batch.h"
 #include "video_core/renderer_opengl/gl_capabilities.h"
 #include "video_core/renderer_opengl/gl_guest_watch.h"
 #include "video_core/renderer_opengl/gl_shader_cache.h"
@@ -51,12 +52,30 @@ struct NxProfTicks {
     std::atomic<u64> draw_count{};
     std::atomic<u64> half_read{};  // big textures' half-resolution copies read from the SD card, on the GPU thread
     std::atomic<u64> half_reads{};
+    std::atomic<u64> repeats{};     // draws that kept the whole state of the draw before them
+    std::atomic<u64> repeats_ps{};  // ... and its textures and pixel constants too
+    std::atomic<u64> stg_vs{};      // the vertex stage's share of stg
+    std::atomic<u64> buffers{};     // constant buffers looked at, kept without reading them, bytes read
+    std::atomic<u64> buffers_kept{};
+    std::atomic<u64> buffer_bytes{};
+    std::atomic<u64> textures{};    // textures looked up, and kept
+    std::atomic<u64> textures_kept{};
+    std::atomic<u64> batches{};     // merged draws issued, the guest draws in them, and the time that took
+    std::atomic<u64> batched{};
+    std::atomic<u64> batch_time{};
+    std::atomic<u64> gpu_after{};   // how long the GPU was still busy with a frame after all of it was sent
+    std::atomic<u64> gpu_frames{};
+    std::atomic<u64> gpu_late{};    // ... by more than 4 ms
 };
 inline NxProfTicks g_nx_prof;
 inline u64 NxTick() {
     u64 v;
     __asm__ volatile("mrs %0, cntpct_el0" : "=r"(v));
     return v;
+}
+/// For counters only the GPU thread writes: no exclusive load/store pair per draw.
+inline void NxAdd(std::atomic<u64>& counter, u64 amount) {
+    counter.store(counter.load(std::memory_order_relaxed) + amount, std::memory_order_relaxed);
 }
 struct NxProfScope {
     std::atomic<u64>& bucket;
@@ -68,11 +87,12 @@ struct NxProfScope {
 // PS4NX: what each stage cost since the reader's last call, in milliseconds. Each reader (the diagnostic panel, the log)
 // keeps its own last values, so one does not take the other's time.
 struct NxProfMs {
-    float draw, gl_draw, shd, tgt, stg, vtx, cmt, st, cs, swap, present, refresh, half_read;
-    u64 cs_count, draw_count, half_reads;
+    float draw, gl_draw, shd, tgt, stg, vtx, cmt, st, cs, swap, present, refresh, half_read, gpu_after;
+    u64 cs_count, draw_count, half_reads, repeats, repeats_ps, batches, batched, buffers, buffers_kept, textures, textures_kept,
+        gpu_frames, gpu_late;
 };
 struct NxProfReader {
-    u64 last[16]{};
+    u64 last[32]{};
     NxProfMs Take() {
         u64 freq;
         __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(freq));
@@ -100,6 +120,17 @@ struct NxProfReader {
         out.cs_count = delta(13, g_nx_prof.cs_count);
         out.draw_count = delta(14, g_nx_prof.draw_count);
         out.half_reads = delta(15, g_nx_prof.half_reads);
+        out.gpu_after = take(16, g_nx_prof.gpu_after);
+        out.repeats = delta(17, g_nx_prof.repeats);
+        out.repeats_ps = delta(18, g_nx_prof.repeats_ps);
+        out.batches = delta(19, g_nx_prof.batches);
+        out.batched = delta(20, g_nx_prof.batched);
+        out.buffers = delta(21, g_nx_prof.buffers);
+        out.buffers_kept = delta(22, g_nx_prof.buffers_kept);
+        out.textures = delta(23, g_nx_prof.textures);
+        out.textures_kept = delta(24, g_nx_prof.textures_kept);
+        out.gpu_frames = delta(25, g_nx_prof.gpu_frames);
+        out.gpu_late = delta(26, g_nx_prof.gpu_late);
         return out;
     }
 };
@@ -130,7 +161,8 @@ public:
     bool InvalidateMemory(VAddr address, u64 size, bool assume_locks) override;
     void WaitHostCopies() override {}
 
-    void DrainDrawPipe(u32, u32, const char*) override {}
+    /// The command stream is about to do something other than draw: what was gathered goes first.
+    void DrainDrawPipe(u32 reason, u32, const char*) override;
     bool RunInOrder(OrderedTask task, const void* data, u32 size, u64 toggle) override;
     [[nodiscard]] u64 DrawPipeHead() const override {
         return 0;
@@ -191,6 +223,40 @@ private:
         Image* depth{};
     };
 
+    /// The state the previous draw left bound (see Repeats).
+    struct LastDraw {
+        bool valid{};
+        bool indexed{};
+        GraphicsProgram* program{};
+        u64 draw_state{};
+        u64 vs_user_data{};
+        u64 ps_user_data{};
+        u64 ring_epoch{};
+        TextureCache::BindEpoch images{};
+    };
+    LastDraw last_draw{};
+    /// Draws gathered with the state of last_draw, not issued yet.
+    DrawBatch batch;
+    GraphicsProgram* batch_program{};
+    /// What the pixel stage of the last draw had bound: descriptors and constants themselves, since the game puts them
+    /// at a new address for every draw. Empty when a stage uses something that cannot be compared this way.
+    std::vector<u32> bound_ps;
+    std::vector<u32> wanted_ps;
+    static void DescribeBindings(const Shader::Info& info, std::vector<u32>& out);
+    /// Whether the constant engine rewrote the tables a stage's descriptors came from, or its constant buffers.
+    bool TablesRewritten(const Shader::Info& info) const;
+    bool BuffersRewritten(const Shader::Info& info) const;
+    /// Why draws did not repeat (ProfRepeat lines).
+    struct RepeatMisses {
+        u64 first{}, packet{}, registers{}, images{}, ring{}, vs{}, ps{}, other{};
+        std::array<u32, 0x10000> opcodes{};
+        std::unordered_map<u32, u32> words;
+    };
+    RepeatMisses misses;
+    void ReportMisses();
+    /// True when only user data (vertex pointers, constants) can differ from the previous draw: program, targets
+    /// and fixed state stay as they are. The flags name the stages whose bindings must be made again.
+    bool Repeats(bool is_indexed, bool& bind_vs, bool& bind_ps);
     bool FilterDraw();
     void EliminateFastClear();
     void Resolve();
@@ -219,13 +285,36 @@ private:
     bool AttachImage(GLenum attachment, const Image& image);
     void ClearTargets(const AttachedTargets& targets);
     void BindStage(const Shader::Info& info, StageLocations& locations,
-                   const Shader::Backend::GLSL::Stage& glsl);
+                   const Shader::Backend::GLSL::Stage& glsl, bool keep_buffers, bool keep_textures);
+    /// Set by BindTexture: a real image was bound, not the stand-in for a missing one.
+    bool texture_found{};
     u32 BindTexture(const Shader::Info& info, const Shader::Backend::GLSL::CombinedSampler& combined,
                      GLuint unit);
     GLuint SamplerFor(AmdGpu::Sampler sharp, bool shadow, bool is_depth, bool nearest_only);
     bool BindVertexInputs(const GraphicsProgram& program, u32 first_instance, u32 first_vertex,
                           bool rect_list);
     void SetEnabledAttributes(u32 wanted);
+    /// Adds the draw to `batch` instead of issuing it; false when it has to be issued by itself.
+    bool GatherDraw(const GraphicsProgram& program, bool is_indexed, u32 index_offset, u32 first_vertex);
+    /// Issues the gathered draws. Goes before anything that changes state they depend on.
+    void FlushBatch() {
+        if (!batch.Empty()) {
+            IssueBatch();
+        }
+    }
+    void IssueBatch();
+#ifdef __SWITCH__
+    /// Whether the GPU itself is what holds the frame rate back (ProfGpu line).
+    GLsync frame_fence{};
+    u64 frame_sent{};
+    u64 frame_seen_busy{};
+    void PollFrame();
+
+public:
+    void NoteFrameSent();
+
+private:
+#endif
     bool PrepareIndexedRectangles(const GraphicsProgram& program, u32 index_offset, u32 first_vertex,
                                   u32 first_instance, GLsizei& strip_instances);
     bool WriteRectInputs(const GraphicsProgram& program, u32 first_instance, u32 guest_instances);
@@ -234,7 +323,7 @@ private:
     void BeginStreams();
     void CommitStreams();
     void ForgetStreamCopies();
-    void ApplyViewportScissor(GraphicsProgram& program);
+    void ApplyViewportScissor(GraphicsProgram& program, bool scaled);
     void ApplyDepthStencil();
     void ApplyRasterState();
     void ApplyBlend(const GraphicsProgram& program, const AttachedTargets& targets);
@@ -288,8 +377,9 @@ private:
     std::vector<u32> expanded_indices;
     std::vector<std::array<u32, 4>> rect_input_table;
     u64 vertex_reach{}; ///< the last vertex every attribute of this draw can name inside the ring
-    // These tables black out the picture on Direct3D 11.
-    static constexpr bool indexed_rect_tables = false;
+    // These tables black out the picture on Direct3D 11 (ANGLE on Windows). PS4NX: on Switch (Mesa) they are used
+    // for other titles than Dragon's Crown, which never draws indexed rectangle lists: Odin Sphere's notice screen does.
+    static bool IndexedRectTables();
     std::unordered_set<std::string> reported;
     std::unordered_set<const char*> reported_literals;
     u64 draws{};
