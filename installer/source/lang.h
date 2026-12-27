@@ -1,4 +1,4 @@
-/* Dragons Crown Nx: the language chosen on the first screen (Korean, English, Japanese). Every text the installer
+/* PS4NX: the language chosen on the first screen (Korean, English, Japanese). Every text the installer
  * shows is written in Korean in the source; px_tr gives the chosen language's version of it (the Korean text itself
  * when it has none, or when a translation's printf conversions would not match). Other builds of these sources
  * (the Android app, the host tests) keep the Korean text. */

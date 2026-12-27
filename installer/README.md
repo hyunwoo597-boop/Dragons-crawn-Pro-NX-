@@ -1,4 +1,4 @@
-# Dragons Crown Nx
+# PS4NX
 
 PS4 게임 원본(복호화된 fPKG)을 스위치에서 바로 **SD카드에 설치**해 주는 홈브루예요. NSP 파일을 따로 만들지 않고, PC도 필요 없어요.
 
@@ -11,7 +11,7 @@ PS4 게임 원본(복호화된 fPKG)을 스위치에서 바로 **SD카드에 설
 
 ## 사용법
 
-1. `Dragons Crown Nx _installer.nro`를 `sdmc:/switch/`에 넣어요.
+1. `PS4NX_installer.nro`를 `sdmc:/switch/`에 넣어요.
 2. 게임 PKG를 `sdmc:/ps4nx/pkg/`에 넣어요. 업데이트 PKG도 같은 폴더에 넣으면 자동으로 합쳐요.
    - 이미 풀어 둔 게임 폴더는 `sdmc:/ps4nx/games/<이름>/`에 넣어도 돼요 (`eboot.bin`, `sce_sys/` 들어 있는 폴더).
 3. 설치기를 **게임을 R 버튼을 누른 채 실행(타이틀 오버라이드)** 해서 열어요. 앨범으로 열면 큰 게임에서 메모리가 모자랄 수 있어요.
@@ -42,7 +42,7 @@ PS4 게임 원본(복호화된 fPKG)을 스위치에서 바로 **SD카드에 설
 | `source/prompts.c` | 게임 안 버튼 그림을 스위치(A/B/X/Y, +/−, HOME)로: `romfs/prompts/<타이틀ID>.pxcpk` 패치를 설치하는 동안 적용 (SD의 원본은 그대로). `scripts/prompts/draw_switch.py`, `make_pxcpk.py`로 만들어요 |
 | `tests/` | PC에서 돌리는 검사 (hactool로 NSP 검증, 합성 fPKG로 PKG 읽기 검증) |
 
-빌드는 GitHub Actions가 해요: 런타임(Box64 + PS4 HLE + Mesa)을 NSO로 만들어 설치기 안에 넣고, 릴리스에 `Dragons Crown Nx _installer.nro`를 올려요.
+빌드는 GitHub Actions가 해요: 런타임(Box64 + PS4 HLE + Mesa)을 NSO로 만들어 설치기 안에 넣고, 릴리스에 `PS4NX_installer.nro`를 올려요.
 
 ## 라이선스
 

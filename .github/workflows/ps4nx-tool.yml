@@ -1,0 +1,63 @@
+# PS4NX, the porting tool that runs on the Switch (installer/): built around the two runtimes already published
+# (Dragon's Crown Pro and Odin Sphere), so no runtime is compiled again. Pushing the branch ps4nx-tool builds it.
+name: PS4NX porting tool (Switch)
+on:
+  push:
+    branches: [ps4nx-tool]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    container:
+      image: devkitpro/devkita64:latest
+    timeout-minutes: 40
+    steps:
+      - name: Host tools
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git ca-certificates curl python3 g++
+      - uses: actions/checkout@v4
+      - name: devkitPro packages
+        run: |
+          dkp-pacman -Syu --noconfirm || true
+          dkp-pacman -S --needed --noconfirm switch-dev switch-freetype switch-mbedtls switch-zlib switch-bzip2 switch-libpng switch-harfbuzz switch-pkg-config
+      - name: Published runtimes
+        run: |
+          export PATH=$DEVKITPRO/tools/bin:$PATH
+          bash tools/bundle_published_runtimes.sh
+          ls -la installer/romfs/runtime installer/romfs/runtime_other
+      - name: Build
+        run: |
+          export PATH=$DEVKITPRO/tools/bin:$PATH
+          git clone --depth 1 --branch v0.8.3 https://github.com/Cyan4973/xxHash.git installer/third_party/xxhash
+          g++ -std=c++20 -O2 -Iinstaller/third_party/xxhash installer/tests/test_texprep.cpp installer/source/texprep_codec.cpp -o /tmp/test-texprep
+          /tmp/test-texprep
+          make -C installer -j4
+          mkdir -p out
+          cp installer/PS4NX_installer.nro out/
+          python3 tools/check_installer_nro.py out/PS4NX_installer.nro
+          cd out
+          mkdir switch && cp PS4NX_installer.nro switch/
+          python3 -c "import zipfile; z=zipfile.ZipFile('PS4NX_installer.zip','w',zipfile.ZIP_DEFLATED); z.write('switch/PS4NX_installer.nro'); z.close()"
+          rm -r switch
+          sha256sum PS4NX_installer.nro PS4NX_installer.zip | tee SHA256SUMS
+          echo "TOOL_VERSION=$(sed -n 's/^APP_VERSION := //p' ../installer/Makefile)" >> "$GITHUB_ENV"
+          echo "DCP=$(cat ../installer/romfs/runtime/version.txt)" >> "$GITHUB_ENV"
+          echo "OTHER=$(cat ../installer/romfs/runtime_other/version.txt)" >> "$GITHUB_ENV"
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ps4nx-tool-${{ env.TOOL_VERSION }}
+          name: PS4NX 포팅툴 ${{ env.TOOL_VERSION }} (스위치용)
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          body: |
+            PS4 fPKG를 스위치 SD카드에 바로 설치해요. sdmc:/switch/ 에 넣고 게임을 R 버튼을 누른 채 실행해서 여세요.
+            들어 있는 런타임: 드래곤즈 크라운 프로 = ${{ env.DCP }}, 그 밖의 게임 = ${{ env.OTHER }}
+            게임 파일과 키는 들어 있지 않아요.
+          files: |
+            out/PS4NX_installer.nro
+            out/PS4NX_installer.zip
+            out/SHA256SUMS
