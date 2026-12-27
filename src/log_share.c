@@ -507,6 +507,16 @@ static unsigned rd16(const uint8_t *p) { return (unsigned)p[0] | (unsigned)p[1] 
 /* Puts every usable entry of the zip into the mods folder `mods_dir`; the count, or -1 when it is not a zip. `failed`
  * counts the entries that could not be written. One at a time (g_zip_lock): the buffers are shared. */
 static pthread_mutex_t g_zip_lock = PTHREAD_MUTEX_INITIALIZER;
+/* The player's own start clip (intro/intro.mjpg, intro/intro.wav) in a zip sent from the phone goes beside the mods folder,
+ * where the presenter looks for it; without a computer there was no way to put it there. Set, under g_zip_lock, only for a
+ * zip the player sends: a published mod never brings one. */
+static int g_zip_intro, g_zip_intro_files;
+static const char *intro_file(const char *entry) {
+    const char *base = strrchr(entry, '/');
+    if (!base || (strcmp(base, "/intro.mjpg") && strcmp(base, "/intro.wav"))) return NULL;
+    if (base - entry < 5 || strncmp(base - 5, "intro", 5) || (base - entry > 5 && base[-6] != '/')) return NULL;
+    return base + 1;
+}
 static int install_zip(const char *zip, const char *fallback, const char *mods_dir, char *mods_seen, size_t mods_size,
                        int *failed) {
     FILE *f = fopen(zip, "rb");
@@ -537,8 +547,17 @@ static int install_zip(const char *zip, const char *fallback, const char *mods_d
         if (nlen < sizeof name && fread(name, 1, nlen, f) == nlen) name[nlen] = 0;
         cd += 46 + nlen + xlen + clen;
         char rel[512], dest[900];
-        if (!name[0] || !map_entry(name, fallback, rel, sizeof rel)) continue;
-        snprintf(dest, sizeof dest, "%s/%s", mods_dir, rel);
+        const char *intro = g_zip_intro ? intro_file(name) : NULL;
+        if (intro) {
+            const char *up = strrchr(mods_dir, '/');
+            snprintf(rel, sizeof rel, "intro/%s", intro);
+            snprintf(dest, sizeof dest, "%.*s/%s", up ? (int)(up - mods_dir) : 1, up ? mods_dir : ".", rel);
+            if (usize <= 0 || usize > 64L * 1024 * 1024) { ++*failed; continue; }
+            make_dirs_for(dest);
+        } else {
+            if (!name[0] || !map_entry(name, fallback, rel, sizeof rel)) continue;
+            snprintf(dest, sizeof dest, "%s/%s", mods_dir, rel);
+        }
         uint8_t lh[30];
         fseek(f, local, SEEK_SET);
         if (fread(lh, 1, 30, f) != 30 || rd32(lh) != 0x04034b50) {
@@ -549,6 +568,10 @@ static int install_zip(const char *zip, const char *fallback, const char *mods_d
         if (extract_to(f, method, comp, usize, dest)) {
             ++done;
             printf("Mod upload: %s (%ld bytes)\n", rel, usize);
+            if (intro) {
+                ++g_zip_intro_files;
+                continue;
+            }
             const char *slash = strchr(rel, '/');
             const size_t mlen = slash ? (size_t)(slash - rel) : strlen(rel);
             char mod[130];
@@ -925,7 +948,8 @@ static void send_upload_page(int fd) {
               "지금 세이브는 지워지지 않고 옆에 백업으로 남아요. 다 보낸 뒤 게임을 다시 시작하세요.</p>"
               "<input type=\"file\" id=\"f\" multiple><input id=\"n\" type=\"hidden\">"
             : "<h1>드래곤즈 크라운 모드 보내기</h1>"
-              "<p>모드 zip이나 .ftx/.mbs 파일을 골라서 보내면 스위치의 mods 폴더에 바로 들어가요. 다 보내고 게임을 다시 시작하면 적용돼요.</p>"
+              "<p>모드 zip이나 .ftx/.mbs 파일을 골라서 보내면 스위치의 mods 폴더에 바로 들어가요. 다 보내고 게임을 다시 시작하면 적용돼요. "
+              "내 시작 영상 zip도 여기로 보내면 돼요.</p>"
               "<input type=\"file\" id=\"f\" multiple accept=\".zip,.ftx,.mbs\">"
               "<input id=\"n\" placeholder=\"모드 이름 (zip이 아닌 파일일 때, 영어 권장)\">",
         g_code);
@@ -1004,7 +1028,7 @@ static void receive_upload(int fd, const char *req, const char *query, const cha
     }
     if (fclose(out) != 0) ok = 0;
     char result[256];
-    int installed = 0;
+    int installed = 0, intro_only = 0;
     if (!ok) {
         snprintf(result, sizeof result, "받는 중에 끊겼어요. 다시 보내 주세요.");
     } else if (saves && !is_zip) { /* one save file: where its name says */
@@ -1042,10 +1066,15 @@ static void receive_upload(int fd, const char *req, const char *query, const cha
         char seen[120];
         int failed = 0;
         pthread_mutex_lock(&g_zip_lock);
+        g_zip_intro = 1;
+        g_zip_intro_files = 0;
         installed = install_zip(tmp, mod, g_mods, seen, sizeof seen, &failed);
+        g_zip_intro = 0;
+        intro_only = installed > 0 && installed == g_zip_intro_files;
         pthread_mutex_unlock(&g_zip_lock);
         if (installed < 0) snprintf(result, sizeof result, "zip 파일이 아니에요.");
         else if (!installed) snprintf(result, sizeof result, "zip 안에 모드 파일(.ftx/.mbs 등)이 없어요.");
+        else if (intro_only) snprintf(result, sizeof result, "시작 영상을 넣었어요. 게임을 다시 시작하면 나와요.");
         else snprintf(result, sizeof result, "설치했어요: %s (파일 %d개)", seen, installed);
     } else {
         char rel[400], dest[760];
@@ -1062,7 +1091,7 @@ static void receive_upload(int fd, const char *req, const char *query, const cha
         }
     }
     remove(tmp);
-    if (installed > 0 && !saves) mods_changed();
+    if (installed > 0 && !saves && !intro_only) mods_changed();
     pthread_mutex_lock(&g_lock);
     g_receiving = g_receive_total = 0;
     if (installed > 0) {
