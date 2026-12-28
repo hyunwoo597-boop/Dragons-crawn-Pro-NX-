@@ -411,8 +411,12 @@ static void *convert_thread(void *arg) {
     px_log("convert: 바로 설치 시작 -> SD카드 (런타임 NSO %zu 바이트, 타이틀 ID %016llX)", o.runtime_nso_size, (unsigned long long)g_an.title_id);
     g_tex_count = 0;
     progress(NULL, 2, 0, 0);
+    /* The system's own "loading" clocks (CPU 1785 MHz, the GPU has nothing to do here) while it unpacks. */
+    appletSetCpuBoostMode(ApmCpuBoostMode_FastLoad);
     rc = px_texprep_game(&g_game, o.prompts, o.manual, o.progress, o.user, o.cancel, &g_tex_count, err, sizeof err);
     if (!rc) rc = px_convert(&g_game, &g_an, &o, NULL, err, sizeof err);
+    appletSetCpuBoostMode(ApmCpuBoostMode_Normal);
+    px_log("convert: 압축 풀기 스레드 %d개%s", px_pipe_workers(), px_pipe_workers() ? "" : " (메모리가 부족해 하나씩 처리)");
     if (!rc) rc = px_texprep_mark(g_game.title_id, g_tex_count, err, sizeof err);
     free(nso); free(npdm); free(ini); for (int i = 0; i < o.splash_count; ++i) free((void *)o.splash[i]); free(cover);
     if (rc) {

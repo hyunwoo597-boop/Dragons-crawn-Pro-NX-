@@ -205,3 +205,9 @@ int px_pkg_peek(const char *path, char *title, size_t tsz, char *title_id, size_
     px_pkg_close(&p);
     return ok ? 0 : -1;
 }
+
+int px_game_plan(px_game *g, const px_gfile *f, uint64_t off, uint8_t *dst, size_t len, px_slot *s) {
+    if (off + len > f->size) return -1;
+    if (f->layer < 0 || f->inode == UINT32_MAX) return 1;
+    return px_pkg_plan(&g->layers[f->layer], f->inode, off, dst, len, s);
+}

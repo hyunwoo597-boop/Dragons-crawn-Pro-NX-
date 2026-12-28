@@ -34,5 +34,7 @@ const px_gfile *px_game_find(const px_game *g, const char *rel);
 /* Whole file into memory (caller frees). */
 uint8_t *px_game_read_all(px_game *g, const px_gfile *f, size_t *size);
 int px_game_read(px_game *g, const px_gfile *f, uint64_t off, void *buf, size_t len);
+/* px_pkg_plan for a file of the game; 1 for one that is not in a PKG's file system. */
+int px_game_plan(px_game *g, const px_gfile *f, uint64_t off, uint8_t *dst, size_t len, px_slot *s);
 /* Peek a PKG's param.sfo only (for the file list). */
 int px_pkg_peek(const char *path, char *title, size_t tsz, char *title_id, size_t idsz, char *category, size_t csz, char *app_ver, size_t vsz);

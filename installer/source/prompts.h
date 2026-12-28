@@ -27,6 +27,7 @@ int px_prompts_load(px_prompt_patch *p, const char *path);
 int px_prompts_prepare(px_prompt_patch *p, px_game *g, char *err, size_t errsz);
 uint64_t px_prompts_size(const px_prompt_patch *p);
 int px_prompts_read(void *ctx, uint64_t off, void *buf, size_t len);
+int px_prompts_plan(void *ctx, uint64_t off, uint8_t *dst, size_t len, px_slot *s);
 void px_prompts_free(px_prompt_patch *p);
 /* CRILAYLA (CRI CPK entry compression). out must hold extract bytes. 0 on success. */
 int px_crilayla_decompress(const uint8_t *in, size_t in_size, uint8_t *out, size_t out_size);

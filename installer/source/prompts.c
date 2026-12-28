@@ -159,6 +159,31 @@ int px_prompts_read(void *ctx, uint64_t off, void *buf, size_t len) {
     return 0;
 }
 
+/* px_prompts_read in stages: the archive's own bytes from the PKG, then the patched ones copied over them. */
+int px_prompts_plan(void *ctx, uint64_t off, uint8_t *out, size_t len, px_slot *s) {
+    px_prompt_patch *p = ctx;
+    const uint64_t end = off + len;
+    if (off < p->orig_size) {
+        const uint64_t e = end < p->orig_size ? end : p->orig_size;
+        const int rc = px_game_plan(p->game, p->src, off, out, (size_t)(e - off), s);
+        if (rc < 0 || (rc > 0 && px_game_read(p->game, p->src, off, out, (size_t)(e - off)))) return -1;
+        for (int i = 0; i < p->nregions; ++i) {
+            const px_cpk_region *r = &p->regions[i];
+            const uint64_t a = off > r->pos ? off : r->pos, b = e < r->pos + r->len ? e : r->pos + r->len;
+            if (a < b && px_slot_copy(s, out + (a - off), r->bytes + (a - r->pos), (size_t)(b - a))) return -1;
+        }
+    }
+    if (end > p->orig_size && off < p->append_pos) {
+        const uint64_t a = off > p->orig_size ? off : p->orig_size, b = end < p->append_pos ? end : p->append_pos;
+        if (a < b) memset(out + (a - off), 0, (size_t)(b - a));
+    }
+    if (end > p->append_pos) {
+        const uint64_t a = off > p->append_pos ? off : p->append_pos;
+        if (px_slot_copy(s, out + (a - off), p->patched + (a - p->append_pos), (size_t)(end - a))) return -1;
+    }
+    return 0;
+}
+
 void px_prompts_free(px_prompt_patch *p) {
     for (int i = 0; i < p->nregions; ++i) free(p->regions[i].bytes);
     free(p->patched); free(p->blob);

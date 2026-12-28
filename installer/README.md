@@ -37,6 +37,7 @@ PS4 게임 원본(복호화된 fPKG)을 스위치에서 바로 **SD카드에 설
 | `source/pkg.c` | PS4 fPKG 읽기 (`scripts/pkg_extract.py`를 C로 옮김) |
 | `source/bootimg.c` | `boot.bin` 만들기 (`scripts/prepare_image.py`를 C로 옮김, 결과가 바이트 단위로 같음) |
 | `source/nsp.c` | 설치 데이터 쓰기: 프로그램/컨트롤/메타 NCA, RomFS, IVFC 해시를 SD카드의 설치 공간(ncm)에 바로 써요. NSP 파일은 만들지 않아요 |
+| `source/pipe.c` | 설치를 세 단계로 동시에 진행: PKG 읽기(최대 1MiB씩) → 압축 풀기·해시·암호화(코어마다 하나) → SD카드 쓰기. 버퍼는 처음에 한 번만 만들어 돌려 써요. 메모리가 모자라면 하나씩 처리하고, 결과는 똑같아요 |
 | `source/convert.c` | 분석·호환성 검사·변환 |
 | `source/main.c`, `ui.c` | 한글 화면 (스위치 내장 한글 글꼴) |
 | `source/prompts.c` | 게임 안 버튼 그림을 스위치(A/B/X/Y, +/−, HOME)로: `romfs/prompts/<타이틀ID>.pxcpk` 패치를 설치하는 동안 적용 (SD의 원본은 그대로). `scripts/prompts/draw_switch.py`, `make_pxcpk.py`로 만들어요 |

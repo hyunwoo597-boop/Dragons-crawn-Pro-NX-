@@ -127,6 +127,11 @@ static int gread(void *ctx, uint64_t off, void *buf, size_t len) {
     return px_game_read(c->g, c->f, off, buf, len);
 }
 
+static int gplan(void *ctx, uint64_t off, uint8_t *dst, size_t len, px_slot *s) {
+    gctx *c = ctx;
+    return px_game_plan(c->g, c->f, off, dst, len, s);
+}
+
 int px_convert(px_game *g, px_analysis *a, const px_convert_opts *o, const char *out_path, char *err, size_t errsz) {
     int n = g->file_count + 6 + PX_MAX_SPLASH + o->extra_romfs_count, k = 0;
     px_vfile *vf = calloc(n, sizeof *vf);
@@ -139,12 +144,12 @@ int px_convert(px_game *g, px_analysis *a, const px_convert_opts *o, const char 
         snprintf(vf[k].path, sizeof vf[k].path, "game/%s", g->files[i].rel);
         vf[k].size = g->files[i].size;
         ctx[k].g = g; ctx[k].f = &g->files[i];
-        vf[k].read = gread; vf[k].ctx = &ctx[k];
+        vf[k].read = gread; vf[k].plan = gplan; vf[k].ctx = &ctx[k];
         px_prompt_patch *const patches[2] = {o->prompts, o->manual};
         for (int j = 0; j < 2; ++j)
             if (patches[j] && !strcasecmp(g->files[i].rel, patches[j]->archive)) {
                 vf[k].size = px_prompts_size(patches[j]);
-                vf[k].read = px_prompts_read; vf[k].ctx = patches[j];
+                vf[k].read = px_prompts_read; vf[k].plan = px_prompts_plan; vf[k].ctx = patches[j];
             }
     }
     snprintf(vf[k].path, sizeof vf[k].path, "game/boot.bin"); vf[k].size = a->boot_size; vf[k].data = a->boot; ++k;

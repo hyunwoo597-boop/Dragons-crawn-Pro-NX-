@@ -7,6 +7,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <zlib.h>
+#ifndef _WIN32
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 #define PKG_MAGIC 0x7F434E54u
 #define XTS_SECTOR 0x1000u
@@ -87,9 +91,15 @@ static int read_pfs(px_pkg *p, uint64_t off, void *out, size_t size) {
 int px_pkg_open(px_pkg *p, const char *path, char *err, size_t errsz) {
     memset(p, 0, sizeof *p);
     p->cache_block = -1;
+    p->raw_fd = -1;
     p->f = px_fopen(path, "rb");
     if (!p->f) FAIL("PKG 파일을 열 수 없어요");
     setvbuf(p->f, NULL, _IOFBF, 1 << 20);
+#ifdef __SWITCH__
+    p->raw_fd = open(path, O_RDONLY);
+#elif !defined(_WIN32)
+    p->raw_fd = dup(fileno(p->f)); /* read with pread: the shared position does not matter */
+#endif
     uint8_t h[0x1000];
     if (read_raw(p, 0, h, sizeof h) || be32(h) != PKG_MAGIC) FAIL("PS4 PKG 파일이 아니에요");
     memcpy(p->content_id, h + 0x40, 0x24);
@@ -162,7 +172,12 @@ int px_pkg_open(px_pkg *p, const char *path, char *err, size_t errsz) {
 }
 
 void px_pkg_close(px_pkg *p) {
-    if (p->f) fclose(p->f);
+    if (p->f) {
+        fclose(p->f);
+#ifndef _WIN32
+        if (p->raw_fd >= 0) close(p->raw_fd);
+#endif
+    }
     free(p->entries); free(p->sector_map); free(p->inodes); free(p->items); free(p->cache); free(p->tmp);
     memset(p, 0, sizeof *p);
 }
@@ -305,6 +320,111 @@ int px_pkg_read_file(px_pkg *p, uint32_t inode, uint64_t offset, void *buf, size
             memcpy(out, p->cache + within, take);
         }
         out += take; offset += take; len -= take;
+    }
+    return 0;
+}
+
+/* ---------------- the same reads in stages (pipe.h) ---------------- */
+int px_pkg_plan(px_pkg *p, uint32_t inode, uint64_t offset, uint8_t *dst, size_t len, px_slot *s) {
+    if (!len) return 0;
+    if (inode >= p->inode_count) return -1;
+    const px_pfs_inode *n = &p->inodes[inode];
+    if (offset + len > n->size) return -1;
+    if (p->raw_fd < 0) return 1;
+    const uint64_t first = (uint64_t)n->loc + offset / p->block_size, last = (uint64_t)n->loc + (offset + len - 1) / p->block_size;
+    if (last >= p->num_blocks) return -1;
+    for (uint64_t b = first; b <= last; ++b)
+        if (p->sector_map[b + 1] < p->sector_map[b] || p->sector_map[b + 1] - p->sector_map[b] > p->block_size) return -1;
+    const uint64_t start = (p->pfsc_offset + p->sector_map[first]) & ~(uint64_t)(XTS_SECTOR - 1);
+    const uint64_t end = (p->pfsc_offset + p->sector_map[last + 1] + XTS_SECTOR - 1) & ~(uint64_t)(XTS_SECTOR - 1);
+    /* right behind, or sharing a sector with, what is already to be read: one stretch */
+    px_extent *e = s->next ? &s->ext[s->next - 1] : NULL;
+    if (e && e->pkg == p && start >= e->start && start <= e->end) {
+        const uint64_t more = end > e->end ? end - e->end : 0;
+        if (more > s->raw_cap - s->raw_used) return 1;
+        e->end += more; s->raw_used += (size_t)more;
+    } else {
+        if (end - start > s->raw_cap - s->raw_used) return 1;
+        e = px_slot_extent(s);
+        if (!e) return 1;
+        e->pkg = p; e->start = start; e->end = end; e->raw = s->raw_used;
+        s->raw_used += (size_t)(end - start);
+    }
+    px_part *t = px_slot_part(s);
+    if (!t) return 1; /* read for nothing, then read the other way: right all the same */
+    t->pkg = p; t->dst = dst; t->len = len; t->block = first; t->within = (size_t)(offset % p->block_size); t->extent = s->next - 1;
+    return 0;
+}
+
+int px_slot_fetch(px_slot *s) {
+#ifdef _WIN32
+    return s->next ? -1 : 0;
+#else
+    for (int i = 0; i < s->next; ++i) {
+        const px_extent *e = &s->ext[i];
+        uint64_t at = e->pkg->pfs_offset + e->start;
+        size_t left = (size_t)(e->end - e->start);
+        uint8_t *to = s->raw + e->raw;
+#ifdef __SWITCH__
+        if (lseek(e->pkg->raw_fd, (off_t)at, SEEK_SET) < 0) return -1;
+#endif
+        while (left) {
+            const size_t want = left < (1u << 20) ? left : 1u << 20;
+#ifdef __SWITCH__
+            const ssize_t got = read(e->pkg->raw_fd, to, want);
+#else
+            const ssize_t got = pread(e->pkg->raw_fd, to, want, (off_t)at);
+#endif
+            if (got <= 0) return -1;
+            to += got; at += (uint64_t)got; left -= (size_t)got;
+        }
+    }
+    return 0;
+#endif
+}
+
+/* One block into `out` (a whole block, zero padded). */
+static int unpack_block(const px_pkg *p, uint64_t b, const uint8_t *in, uint8_t *out, px_worker *w) {
+    const size_t clen = (size_t)(p->sector_map[b + 1] - p->sector_map[b]);
+    if (clen == p->block_size) { memcpy(out, in, clen); return 0; }
+    z_stream *z = &w->z;
+    if (inflateReset(z) != Z_OK) return -1;
+    z->next_in = (Bytef *)in; z->avail_in = (uInt)clen;
+    z->next_out = out; z->avail_out = (uInt)p->block_size;
+    if (inflate(z, Z_FINISH) != Z_STREAM_END) return -1;
+    memset(out + (p->block_size - z->avail_out), 0, z->avail_out);
+    return 0;
+}
+
+int px_slot_decode(px_slot *s, px_worker *w) {
+    for (int i = 0; i < s->next; ++i) {
+        const px_extent *e = &s->ext[i];
+        px_aes128_xts(e->pkg->data_key, e->pkg->tweak_key, e->start / XTS_SECTOR, XTS_SECTOR, s->raw + e->raw,
+                      (size_t)(e->end - e->start), 0, 0);
+    }
+    for (int i = 0; i < s->nparts; ++i) {
+        const px_part *t = &s->part[i];
+        if (t->src) { memcpy(t->dst, t->src, t->len); continue; }
+        const px_pkg *p = t->pkg;
+        const px_extent *e = &s->ext[t->extent];
+        uint8_t *dst = t->dst;
+        size_t left = t->len, within = t->within;
+        for (uint64_t b = t->block; left; ++b, within = 0) {
+            const uint8_t *in = s->raw + e->raw + (size_t)(p->pfsc_offset + p->sector_map[b] - e->start);
+            const size_t whole = (size_t)p->block_size, take = whole - within < left ? whole - within : left;
+            if (take == whole) {
+                if (unpack_block(p, b, in, dst, w)) return -1;
+            } else {
+                if (w->block_size < whole) {
+                    uint8_t *n = realloc(w->block, whole);
+                    if (!n) return -1;
+                    w->block = n; w->block_size = whole;
+                }
+                if (unpack_block(p, b, in, w->block, w)) return -1;
+                memcpy(dst, w->block + within, take);
+            }
+            dst += take; left -= take;
+        }
     }
     return 0;
 }

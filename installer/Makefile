@@ -15,7 +15,7 @@ INCLUDES    := source
 ROMFS       := romfs
 APP_TITLE   := PS4NX
 APP_AUTHOR  := 루카
-APP_VERSION := 1.2
+APP_VERSION := 1.5
 ICON        := icon.jpg
 
 ARCH     := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE

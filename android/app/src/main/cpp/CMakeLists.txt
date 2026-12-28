@@ -11,7 +11,7 @@ set(MBEDTLS_FATAL_WARNINGS OFF CACHE BOOL "" FORCE)
 add_subdirectory(${MBEDTLS_DIR} mbedtls EXCLUDE_FROM_ALL)
 add_library(ps4nx SHARED
     ps4nx_jni.c
-    ${SRC}/convert.c ${SRC}/prompts.c ${SRC}/gamesrc.c ${SRC}/pkg.c ${SRC}/bootimg.c
+    ${SRC}/convert.c ${SRC}/prompts.c ${SRC}/gamesrc.c ${SRC}/pkg.c ${SRC}/pipe.c ${SRC}/bootimg.c
     ${SRC}/ps4mod.c ${SRC}/nsp.c ${SRC}/icon.c ${SRC}/log.c ${SRC}/px_crypto_mbed.c)
 target_include_directories(ps4nx PRIVATE ${SRC})
 target_compile_definitions(ps4nx PRIVATE PX_CRYPTO_MBED _FILE_OFFSET_BITS=64)

@@ -381,7 +381,8 @@ static void romfs_free(romfs_t *r) {
     memset(r, 0, sizeof *r);
 }
 /* Synthesizes RomFS bytes [off, off+len) (len may run past the end: zero fill). */
-static int romfs_read(romfs_t *r, uint64_t off, uint8_t *buf, size_t len) {
+/* With a slot, what a file can do in stages is only noted in it (px_slot_fetch and px_slot_decode finish it). */
+static int romfs_get(romfs_t *r, uint64_t off, uint8_t *buf, size_t len, px_slot *slot) {
     memset(buf, 0, len);
     uint64_t end = off + len;
     if (off < 0x50) memcpy(buf, r->header + off, (size_t)((end < 0x50 ? end : 0x50) - off));
@@ -398,6 +399,11 @@ static int romfs_read(romfs_t *r, uint64_t off, uint8_t *buf, size_t len) {
             if (a >= b) continue;
             const px_vfile *v = &r->vf[f->vf];
             uint8_t *dst = buf + (a - off);
+            if (slot && v->plan && !v->data) {
+                const int rc = v->plan(v->ctx, a - fs, dst, (size_t)(b - a), slot);
+                if (rc < 0) return -1;
+                if (!rc) continue;
+            }
             if (v->data) memcpy(dst, v->data + (a - fs), (size_t)(b - a));
             else if (v->read(v->ctx, a - fs, dst, (size_t)(b - a))) return -1;
         }
@@ -408,6 +414,8 @@ static int romfs_read(romfs_t *r, uint64_t off, uint8_t *buf, size_t len) {
     }
     return 0;
 }
+
+static int romfs_read(romfs_t *r, uint64_t off, uint8_t *buf, size_t len) { return romfs_get(r, off, buf, len, NULL); }
 
 /* ---------------- NCA helpers ---------------- */
 typedef struct {
@@ -585,6 +593,59 @@ static const char *k_icon_langs[] = {"AmericanEnglish", "BritishEnglish", "Japan
     "SimplifiedChinese", "BrazilianPortuguese"};
 
 /* ---------------- main writer ---------------- */
+/* ---------------- the program NCA's data in three stages at once (pipe.h) ---------------- */
+#ifndef PIPE_CHUNK /* tests try other sizes */
+#define PIPE_CHUNK (2u << 20)
+#define PIPE_RAW (3u << 20)
+#endif
+enum { E_READ = 1, E_WRITE, E_CANCEL };
+typedef struct {
+    const px_nsp_job *j; px_out *out; romfs_t *r;
+    uint64_t total;       /* bytes to go through */
+    uint64_t base;        /* where they start in the NCA */
+    uint64_t file;        /* where the NCA starts in the output */
+    const uint8_t *key; uint8_t *l5;
+    px_sha256_ctx *sha;
+} pipe_ctx;
+static size_t pipe_len(const pipe_ctx *c, uint64_t i) {
+    const uint64_t left = c->total - i * PIPE_CHUNK;
+    return left < PIPE_CHUNK ? (size_t)left : PIPE_CHUNK;
+}
+static int data_read(void *u, uint64_t i, px_slot *s) {
+    pipe_ctx *c = u;
+    s->len = pipe_len(c, i);
+    return romfs_get(c->r, i * PIPE_CHUNK, s->out, s->len, s) || px_slot_fetch(s) ? E_READ : 0;
+}
+static int data_work(void *u, uint64_t i, px_slot *s, px_worker *w) {
+    pipe_ctx *c = u;
+    const uint64_t pos = i * PIPE_CHUNK;
+    if (px_slot_decode(s, w)) return E_READ;
+    for (size_t b = 0; b < s->len; b += IVFC_BS) px_sha256(s->out + b, IVFC_BS, c->l5 + ((pos + b) / IVFC_BS) * 32);
+    uint8_t ctr[16]; nca_ctr(c->base + pos, ctr);
+    px_aes128_ctr(c->key, ctr, s->out, s->len);
+    return 0;
+}
+static int data_write(void *u, uint64_t i, px_slot *s) {
+    pipe_ctx *c = u;
+    const uint64_t pos = i * PIPE_CHUNK;
+    if (c->j->cancel && *c->j->cancel) return E_CANCEL;
+    if (out_pwrite(c->out, c->file + c->base + pos, s->out, s->len)) return E_WRITE;
+    if (c->j->progress) c->j->progress(c->j->user, 0, pos + s->len, c->total);
+    return 0;
+}
+static int check_read(void *u, uint64_t i, px_slot *s) {
+    pipe_ctx *c = u;
+    s->len = pipe_len(c, i);
+    return out_pread(c->out, c->file + i * PIPE_CHUNK, s->out, s->len) ? E_READ : 0;
+}
+static int check_hash(void *u, uint64_t i, px_slot *s) {
+    pipe_ctx *c = u;
+    if (c->j->cancel && *c->j->cancel) return E_CANCEL;
+    px_sha256_update(c->sha, s->out, s->len);
+    if (c->j->progress) c->j->progress(c->j->user, 1, i * PIPE_CHUNK + s->len, c->total);
+    return 0;
+}
+
 int px_nsp_write(const px_nsp_job *j, const char *out_path, char *err, size_t errsz) {
     romfs_t r; memset(&r, 0, sizeof r);
     uint8_t *exefs_pfs = NULL, *exefs_sec = NULL, *chunk = NULL, *l5 = NULL, *levels[6] = {0};
@@ -667,10 +728,20 @@ int px_nsp_write(const px_nsp_job *j, const char *out_path, char *err, size_t er
         free(exefs_sec); exefs_sec = NULL;
     }
     /* Program NCA section 1 (RomFS): level 6 streamed, level-5 hashes as we go */
-    chunk = malloc(CHUNK);
     l5 = calloc(1, g.padded[4]);
-    if (!chunk || !l5) FAIL("메모리가 부족해요");
-    for (uint64_t pos = 0; pos < g.padded[5]; pos += CHUNK) {
+    if (!l5) FAIL("메모리가 부족해요");
+    int piped = PX_PIPE_UNAVAILABLE;
+    if (!j->serial) {
+        pipe_ctx c = {.j = j, .out = &out, .r = &r, .total = g.padded[5], .base = sec1_start + g.lo[5], .file = off_prog, .key = prog.key, .l5 = l5};
+        const px_pipe_job pj = {(c.total + PIPE_CHUNK - 1) / PIPE_CHUNK, PIPE_CHUNK, PIPE_RAW, &c, data_read, data_work, data_write};
+        piped = px_pipe_run(&pj);
+        if (piped == E_CANCEL) FAIL("취소했어요");
+        if (piped == E_READ) FAIL("게임 파일을 읽지 못했어요");
+        if (piped == E_WRITE) FAIL("쓰기 실패 (SD카드 용량을 확인해 주세요)");
+    }
+    /* Not enough memory for the stages: one chunk after the other. */
+    if (piped && !(chunk = malloc(CHUNK))) FAIL("메모리가 부족해요");
+    if (piped) for (uint64_t pos = 0; pos < g.padded[5]; pos += CHUNK) {
         if (j->cancel && *j->cancel) FAIL("취소했어요");
         size_t n = (size_t)(g.padded[5] - pos < CHUNK ? g.padded[5] - pos : CHUNK);
         if (romfs_read(&r, pos, chunk, n)) FAIL("게임 파일을 읽지 못했어요");
@@ -702,7 +773,16 @@ int px_nsp_write(const px_nsp_job *j, const char *out_path, char *err, size_t er
     uint8_t hprog[32], hctrl[32];
     {
         px_sha256_ctx c; px_sha256_init(&c);
-        for (uint64_t pos = 0; pos < prog_size; pos += CHUNK) {
+        int read_ahead = PX_PIPE_UNAVAILABLE;
+        if (!j->serial) { /* read ahead while hashing */
+            pipe_ctx pc = {.j = j, .out = &out, .total = prog_size, .file = off_prog, .sha = &c};
+            const px_pipe_job pj = {(prog_size + PIPE_CHUNK - 1) / PIPE_CHUNK, PIPE_CHUNK, 0, &pc, check_read, NULL, check_hash};
+            read_ahead = px_pipe_run(&pj);
+            if (read_ahead == E_CANCEL) FAIL("취소했어요");
+            if (read_ahead == E_READ) FAIL("검증 읽기 실패");
+        }
+        if (read_ahead && !chunk && !(chunk = malloc(CHUNK))) FAIL("메모리가 부족해요");
+        if (read_ahead) for (uint64_t pos = 0; pos < prog_size; pos += CHUNK) {
             if (j->cancel && *j->cancel) FAIL("취소했어요");
             size_t n = (size_t)(prog_size - pos < CHUNK ? prog_size - pos : CHUNK);
             if (out_pread(&out, off_prog + pos, chunk, n)) FAIL("검증 읽기 실패");

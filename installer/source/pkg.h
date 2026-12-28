@@ -2,6 +2,7 @@
 #pragma once
 #include <stdint.h>
 #include <stdio.h>
+#include "pipe.h"
 
 enum { PX_PFS_FILE = 2, PX_PFS_DIR = 3 };
 
@@ -24,8 +25,9 @@ typedef struct {
     uint64_t size;
 } px_pkg_item;
 
-typedef struct {
+typedef struct px_pkg {
     FILE *f;
+    int raw_fd;            /* the PKG again, for reads past stdio (px_pkg_fetch); -1 when there is none */
     char content_id[40];
     uint32_t entry_count, table_offset;
     uint64_t pfs_offset, pfs_size;
@@ -54,3 +56,6 @@ const char *px_pkg_entry_name(uint32_t id);
 int px_pkg_load_fs(px_pkg *p, char *err, size_t errsz);
 /* Reads `len` bytes of an inner-PFS file at `offset`. Returns 0 on success. */
 int px_pkg_read_file(px_pkg *p, uint32_t inode, uint64_t offset, void *buf, size_t len);
+/* The same in stages (pipe.h). Plan notes what to read and unpack for these bytes: 0 done, 1 when it does not fit (read it
+ * with px_pkg_read_file instead), -1 on a damaged PKG. */
+int px_pkg_plan(px_pkg *p, uint32_t inode, uint64_t offset, uint8_t *dst, size_t len, px_slot *s);

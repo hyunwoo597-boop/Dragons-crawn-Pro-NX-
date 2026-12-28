@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p windows/build
 test -f installer/third_party/xxhash/xxhash.h || { mkdir -p installer/third_party; git clone --depth 1 --branch v0.8.3 https://github.com/Cyan4973/xxHash.git installer/third_party/xxhash; }
-for f in convert prompts gamesrc pkg bootimg ps4mod nsp icon log px_crypto_host cpkx texprep; do
+for f in convert prompts gamesrc pkg pipe bootimg ps4mod nsp icon log px_crypto_host cpkx texprep; do
   gcc -std=gnu11 -O2 -D_FILE_OFFSET_BITS=64 -D__USE_MINGW_ANSI_STDIO=1 -include windows/win_compat.h -Iinstaller/source -c "installer/source/$f.c" -o "windows/build/$f.o"
 done
 g++ -std=c++20 -O2 -Iinstaller/third_party/xxhash -c installer/source/texprep_codec.cpp -o windows/build/texprep_codec.o
