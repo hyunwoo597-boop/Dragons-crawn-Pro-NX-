@@ -278,7 +278,8 @@ bool SurfaceTiler::UsesMicroTileCopies() const {
            height % MicroTileHeight == 0;
 }
 
-void SurfaceTiler::Detile(const u8* tiled, size_t tiled_size, u8* linear, u32 slices) const {
+void SurfaceTiler::Detile(const u8* tiled, size_t tiled_size, u8* linear, u32 slices, u32 first_row, u32 end_row) const {
+    end_row = std::min(end_row, height);
     const u32 element_bytes = num_bits / 8;
     const size_t row_bytes = size_t(pitch) * element_bytes;
     const size_t slice_bytes = row_bytes * height;
@@ -293,7 +294,7 @@ void SurfaceTiler::Detile(const u8* tiled, size_t tiled_size, u8* linear, u32 sl
     if (!UsesMicroTileCopies() && !fast_1d && !fast_2d_split) {
         for (u32 slice = 0; slice < slices; ++slice) {
             u8* out = linear + slice_bytes * slice;
-            for (u32 y = 0; y < height; ++y) {
+            for (u32 y = first_row; y < end_row; ++y) {
                 for (u32 x = 0; x < pitch; ++x) {
                     const u32 address = Address(x, y, slice);
                     if (size_t(address) + element_bytes <= tiled_size) {
@@ -339,7 +340,7 @@ void SurfaceTiler::Detile(const u8* tiled, size_t tiled_size, u8* linear, u32 sl
             const size_t elem_sz = fixed ? FixedBytes : element_bytes;
             for (u32 slice = 0; slice < slices; ++slice) {
                 u8* out = linear + slice_bytes * slice;
-                for (u32 tile_y = 0; tile_y < height; tile_y += MicroTileHeight) {
+                for (u32 tile_y = first_row; tile_y < end_row; tile_y += MicroTileHeight) {
                     for (u32 tile_x = 0; tile_x < pitch; tile_x += MicroTileWidth) {
                         bool all_inside = true;
                         for (u32 c = 0; c < num_chunks; ++c) {
@@ -401,7 +402,7 @@ void SurfaceTiler::Detile(const u8* tiled, size_t tiled_size, u8* linear, u32 sl
         const size_t elem_sz = fixed ? FixedBytes : element_bytes;
         for (u32 slice = 0; slice < slices; ++slice) {
             u8* out = linear + slice_bytes * slice;
-            for (u32 tile_y = 0; tile_y < height; tile_y += MicroTileHeight) {
+            for (u32 tile_y = first_row; tile_y < end_row; tile_y += MicroTileHeight) {
                 for (u32 tile_x = 0; tile_x < pitch; tile_x += MicroTileWidth) {
                     const u32 base = Address(tile_x, tile_y, slice);
                     if (size_t(base) + micro_tile_bytes > tiled_size) {

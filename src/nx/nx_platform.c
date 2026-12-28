@@ -582,6 +582,14 @@ void nx_platform_use_core(int core) {
 #endif
 }
 
+/* The same for a few milliseconds of work a frame waits for: before the game's threads (58, 59). */
+void nx_platform_use_core_first(int core) {
+    nx_platform_use_core(core);
+#ifdef __SWITCH__
+    svcSetThreadPriority(CUR_THREAD_HANDLE, 50);
+#endif
+}
+
 void nx_platform_set_realtime_thread(void) {
 #ifdef __SWITCH__
     svcSetThreadPriority(CUR_THREAD_HANDLE, 40);
@@ -825,6 +833,22 @@ void nx_platform_trace(const char *format, ...) {
 }
 #endif
 
+#ifdef __SWITCH__
+/* The newer chip (red box Switch, Lite, OLED) runs its GPU at 614 MHz in the hands without strain, 460 is where the first
+ * one stops. */
+static int nx_newer_chip(void) {
+    static int newer = -1;
+    if (newer < 0) {
+        SetSysProductModel model = 0;
+        newer = 0;
+        if (R_SUCCEEDED(setsysInitialize())) {
+            if (R_SUCCEEDED(setsysGetProductModel(&model))) newer = (int)model >= 3;
+            setsysExit();
+        }
+    }
+    return newer;
+}
+#endif
 static void nx_apply_clocks(int boost, int log_trace) {
 #ifdef __SWITCH__
     const int handheld = nx_platform_handheld();
@@ -841,7 +865,7 @@ static void nx_apply_clocks(int boost, int log_trace) {
         clkrstCloseSession(&s);
     }
     if (R_SUCCEEDED(clkrstOpenSession(&s, PcvModuleId_GPU, 3))) {
-        clkrstSetClockRate(&s, boost ? (handheld ? 460800000 : 768000000)
+        clkrstSetClockRate(&s, boost ? (handheld ? (nx_newer_chip() ? 614400000 : 460800000) : 768000000)
                                     : (handheld ? 307200000 : 768000000));
         if (log_trace) clkrstGetClockRate(&s, &gpu_hz);
         clkrstCloseSession(&s);
@@ -919,6 +943,34 @@ const char *nx_platform_hardware_text(void) {
     return text;
 }
 
+#ifdef __SWITCH__
+/* The system sets its own clocks again when the console goes into or out of the dock and when it wakes up: the boost was
+ * gone from then on. */
+static void *clock_keeper(void *unused) {
+    (void)unused;
+    nx_platform_use_core(3);
+    int docked = !nx_platform_handheld(), due = 0;
+    time_t wall = time(NULL);
+    u64 tick = armGetSystemTick();
+    for (;;) {
+        svcSleepThread(1000000000ll);
+        const int now_docked = !nx_platform_handheld();
+        const time_t now_wall = time(NULL);
+        const u64 now_tick = armGetSystemTick();
+        const double gap = difftime(now_wall, wall) - (double)armTicksToNs(now_tick - tick) / 1e9;
+        const int slept = gap > 3.0 || armTicksToNs(now_tick - tick) > 4000000000ull;
+        wall = now_wall; tick = now_tick;
+        if (now_docked != docked || slept) due = 3; /* after the system has made its change */
+        docked = now_docked;
+        if (due && --due == 0) {
+            const char *boost = getenv("DCP_NX_BOOST");
+            if (!boost || strcmp(boost, "0") != 0) nx_apply_clocks(1, 1);
+        }
+    }
+    return NULL;
+}
+#endif
+
 void nx_platform_set_boost(int boost) {
     const int on = boost != 0;
     setenv("DCP_NX_BOOST", on ? "1" : "0", 1);
@@ -979,6 +1031,8 @@ void nx_platform_init(void) {
     {
         const char *boost = getenv("DCP_NX_BOOST");
         if (!boost || strcmp(boost, "0") != 0) nx_apply_clocks(1, 1);
+        pthread_t keeper;
+        if (!pthread_create(&keeper, NULL, clock_keeper, NULL)) pthread_detach(keeper);
     }
     nx_large_arena_init();
     if (g_nx_log_enabled) nx_trace_start_async();

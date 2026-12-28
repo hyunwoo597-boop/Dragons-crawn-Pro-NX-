@@ -194,6 +194,7 @@ static void HalveBc7(const u8* data, size_t stride, u32 out_columns, u32 out_row
     const size_t out_row_bytes = size_t(out_columns) * 16;
     const u32 third = (out_rows + 2) / 3;
     auto work = [&](u32 k) {
+        if (k) nx_platform_use_core(k == 1 ? 1 : 3); // libnx starts every thread on the same core
         const u32 first = k * third;
         if (first >= out_rows) return;
         HalveBc7Rows(data + size_t(2 * first) * stride, stride, out + size_t(first) * out_row_bytes, out_columns, 0,
@@ -267,12 +268,183 @@ extern "C" int dcp_texhalf_prepare(const u8* blocks, u32 width, u32 height) {
 }
 #endif
 
+#ifdef __SWITCH__
+/// What became of the big textures since the last PerfTex line.
+static struct {
+    u32 memory, background, made, waited, swapped;
+    u64 ticks, worst;
+} half_stats;
+
+/// The guest's bytes and how they are read; 0 when they were not hashed.
+static u64 HalfMemoryKey(const Image& image) {
+    if (image.full_hash == 0) return 0;
+    const auto& info = image.info;
+    const u64 parts[] = {image.full_hash, u64(info.size.width) << 32 | info.size.height, u64(image.format->internal_format),
+                         u64(info.mips_layout[0].pitch) << 32 | u64(info.tile_mode), u64(info.array_mode),
+                         u64(info.alt_tile) << 32 | u64(info.bank_swizzle)};
+    const u64 key = XXH3_64bits(parts, sizeof parts);
+    return key ? key : 1;
+}
+
+static bool IsBc3(const TextureFormat* format) {
+    return format->internal_format == 0x83F3 || format->internal_format == 0x8C4F;
+}
+
+bool TextureCache::ReplaceStorage(Image& image, u32 shrink) {
+    const auto& size = image.info.size;
+    const GLuint old = image.handle;
+    const GLsizei width = GLsizei(size.width >> shrink), height = GLsizei(size.height >> shrink);
+    while (gl::GetError() != 0) {}
+    GLuint fresh = 0;
+    gl::GenTextures(1, &fresh);
+    state.BindForEdit(GL_TEXTURE_2D, fresh);
+    gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
+    gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+    if (gles) {
+        gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    }
+    gl::CompressedTexImage2D(GL_TEXTURE_2D, 0, image.format->internal_format, width, height, 0,
+                             ((width + 3) / 4) * ((height + 3) / 4) * GLsizei(image.info.num_bits / 8), nullptr);
+    if (gl::GetError() != GL_NO_ERROR) {
+        gl::DeleteTextures(1, &fresh);
+        state.ForgetTextures();
+        if (old) state.BindForEdit(GL_TEXTURE_2D, old);
+        return false;
+    }
+    if (old) {
+        if (on_destroy) on_destroy(old);
+        gl::DeleteTextures(1, &old);
+    }
+    image.handle = fresh;
+    image.view = SampledView{};
+    image.downscale = shrink;
+    ++resolve_generation;
+    state.ForgetTextures();
+    state.BindForEdit(GL_TEXTURE_2D, fresh);
+    return true;
+}
+
+/// The whole atlas is shown for now and its half-size copy is read, or made, meanwhile. False: wait for it as before,
+/// there is no memory to spare or enough of them are on their way.
+bool TextureCache::ShowWhole(Image& image, const u8* data, size_t stride, size_t row_bytes, u32 block_rows, u64 key, bool bc3) {
+    static const bool enabled = [] {
+        const char* v = std::getenv("DCP_TEX_BACKGROUND");
+        return !(v && v[0] == '0');
+    }();
+    const size_t whole = row_bytes * block_rows;
+    if (!enabled || whole > (16ull << 20) || (half_loader && half_loader->Unfinished() >= 3)) return false;
+    uint64_t used = 0, free_bytes = 0, largest = 0;
+    nx_large_arena_stats(&used, &free_bytes, &largest, nullptr, nullptr);
+    if (free_bytes < (72ull << 20) || largest < (40ull << 20)) return false;
+    struct stat st{};
+    const std::string path = HalfCachePath(key);
+    const bool on_card = (!path.empty() && ::stat(path.c_str(), &st) == 0 && size_t(st.st_size) == whole / 4) ||
+                         (::stat(EmbeddedHalfCachePath(key).c_str(), &st) == 0 && size_t(st.st_size) == whole / 4);
+    if (!on_card && (free_bytes < (112ull << 20) || largest < (72ull << 20))) return false;
+    if (image.downscale != 0 && !ReplaceStorage(image, 0)) return false;
+    HalfJob job;
+    job.address = image.info.guest_address;
+    job.memory_key = HalfMemoryKey(image);
+    job.key = key;
+    job.out_columns = u32(row_bytes / 32);
+    job.out_rows = block_rows / 2;
+    job.bc3 = bc3;
+    if (!on_card) {
+        job.source.resize(whole);
+        for (u32 row = 0; row < block_rows; ++row) std::memcpy(job.source.data() + row * row_bytes, data + row * stride, row_bytes);
+    }
+    if (!half_loader) {
+        half_loader = std::make_unique<HalfLoader>(
+            [](HalfJob& j) {
+                j.out.resize(size_t(j.out_columns) * 16 * j.out_rows);
+                const std::string file = HalfCachePath(j.key);
+                j.ok = ReadHalfCache(file, j.key, j.out);
+                if (!j.ok && !j.source.empty()) {
+                    HalveBc7Rows(j.source.data(), size_t(j.out_columns) * 32, j.out.data(), j.out_columns, 0, j.out_rows, j.bc3);
+                    WriteHalfCache(file, j.out);
+                    j.ok = true;
+                }
+            },
+            [] { nx_platform_use_core(3); });
+    }
+    ++(on_card ? half_stats.background : half_stats.made);
+    image.half_job = half_loader->Submit(std::move(job));
+    return true;
+}
+
+static void UploadHalfRows(const TextureFormat* format, u32 out_columns, u32 first_row, u32 rows, const u8* data) {
+    gl::CompressedTexSubImage2D(GL_TEXTURE_2D, 0, 0, GLint(first_row * 4), GLsizei(out_columns * 4), GLsizei(rows * 4),
+                                format->internal_format, GLsizei(size_t(out_columns) * 16 * rows), data);
+}
+
+/// This content's copy is still in memory: no untiling, no SD card.
+bool TextureCache::UploadHalfFromMemory(Image& image) {
+    const PiecedBytes* copy = half_memory.Find(HalfMemoryKey(image));
+    if (!copy) return false;
+    const u32 out_columns = image.info.size.width / 8, out_rows = image.info.size.height / 8;
+    const size_t row_bytes = size_t(out_columns) * 16;
+    if (copy->Size() != row_bytes * out_rows) return false;
+    if (image.downscale == 0 && !ReplaceStorage(image, 1)) return false;
+    image.half_job = 0;
+    state.BindForEdit(GL_TEXTURE_2D, image.handle);
+    u32 row = 0;
+    for (size_t i = 0; i < copy->Count(); ++i) {
+        const u32 rows = u32(copy->Length(i) / row_bytes);
+        UploadHalfRows(image.format, out_columns, row, rows, copy->Data(i));
+        row += rows;
+    }
+    ++half_stats.memory;
+    return true;
+}
+
+void TextureCache::KeepHalf(u64 memory_key, const std::vector<u8>& halved, size_t row_bytes) {
+    // Whole rows in each piece, so a piece can be uploaded as it is.
+    if (memory_key == 0 || row_bytes == 0 || PiecedBytes::Piece % row_bytes != 0) return;
+    half_memory.Put(memory_key, halved.data(), halved.size(), half_limit);
+}
+
+/// Once a frame, between frames: a copy that is there takes the whole atlas's place.
+void TextureCache::FinishHalfJob() {
+    if ((frame & 63) == 1) {
+        uint64_t total = 0, free_bytes = 0;
+        nx_platform_heap_info(&total, &free_bytes);
+        // What is kept counts as free: it can go at any time.
+        const u64 spare = free_bytes + half_memory.Bytes();
+        half_limit = spare > (256ull << 20) ? 64ull << 20 : spare > (192ull << 20) ? 32ull << 20 : 0;
+        half_memory.Trim(half_limit);
+    }
+    HalfJob job;
+    if (!half_loader || !half_loader->Take(job)) return;
+    const auto list = images.find(VAddr(job.address));
+    if (list == images.end()) {
+        if (job.ok) KeepHalf(job.memory_key, job.out, size_t(job.out_columns) * 16);
+        return;
+    }
+    if (job.ok) KeepHalf(job.memory_key, job.out, size_t(job.out_columns) * 16);
+    for (auto& image : list->second) {
+        if (image->half_job != job.id) continue;
+        image->half_job = 0;
+        if (!job.ok || image->gpu_written || image->handle == 0 || image->downscale != 0) return;
+        if (!ReplaceStorage(*image, 1)) return;
+        const size_t row_bytes = size_t(job.out_columns) * 16;
+        const u32 band = std::max<u32>(u32(UploadBand / row_bytes), 4u);
+        for (u32 row = 0; row < job.out_rows; row += band)
+            UploadHalfRows(image->format, job.out_columns, row, std::min(band, job.out_rows - row), job.out.data() + row * row_bytes);
+        ++half_stats.swapped;
+        return;
+    }
+}
+#endif
+
 bool TextureCache::Allocate(Image& image) {
     const auto& info = image.info;
     const auto* format = image.format;
     const u32 levels = std::max(info.resources.levels, 1u);
 #ifdef __SWITCH__
     image.downscale = HalvesTexture(info, format, image.target) ? 1 : 0;
+    image.half_wanted = image.downscale != 0;
+    image.half_job = 0;
 #endif
     const u32 shrink = image.downscale;
     const u32 layers = image.target == GL_TEXTURE_3D ? info.size.depth : info.resources.layers;
@@ -935,15 +1107,20 @@ void TextureCache::UploadLevel(Image& image, u32 level, const u8* data, u32 pitc
         const u32 block_columns = (u32(width) + 3) / 4, block_rows = (u32(height) + 3) / 4;
         const size_t row_bytes = size_t(block_columns) * element_bytes;
 #ifdef __SWITCH__
-        if (image.downscale && image.target == GL_TEXTURE_2D && level == 0) {
+        if (image.half_wanted && image.target == GL_TEXTURE_2D && level == 0) {
             // Half resolution, split over three threads. The result is kept on the SD card by the source's hash:
             // re-encoding a 4096 atlas takes seconds, reading it back a few hundredths.
             const u32 out_columns = block_columns / 2, out_rows = block_rows / 2;
             const size_t stride = size_t(pitch) * element_bytes;
             const size_t out_row_bytes = size_t(out_columns) * 16;
-            std::vector<u8> halved(out_row_bytes * out_rows);
-            const bool bc3 = format->internal_format == 0x83F3 || format->internal_format == 0x8C4F;
+            const bool bc3 = IsBc3(format);
             const u64 cache_key = HalfCacheKey(data, stride, row_bytes, block_rows, info.size.width, info.size.height, bc3);
+            image.half_job = 0; // what was on its way was for the content before
+            const bool whole = ShowWhole(image, data, stride, row_bytes, block_rows, cache_key, bc3) ||
+                               (image.downscale == 0 && !ReplaceStorage(image, 1));
+            if (!whole) {
+            ++half_stats.waited;
+            std::vector<u8> halved(out_row_bytes * out_rows);
             const std::string cached = HalfCachePath(cache_key);
             const u64 read_t0 = NxTick();
             const bool hit = ReadHalfCache(cached, cache_key, halved);
@@ -960,6 +1137,7 @@ void TextureCache::UploadLevel(Image& image, u32 level, const u8* data, u32 pitc
                                             GLsizei(n * 4), format->internal_format, GLsizei(out_row_bytes * n),
                                             halved.data() + size_t(row) * out_row_bytes);
             }
+            KeepHalf(HalfMemoryKey(image), halved, out_row_bytes);
             static u32 hits = 0, misses = 0;
             ++(hit ? hits : misses);
             if (hits + misses <= 8 || (hits + misses) % 50 == 0) {
@@ -974,6 +1152,7 @@ void TextureCache::UploadLevel(Image& image, u32 level, const u8* data, u32 pitc
                                   unsigned(out_row_bytes * out_rows >> 10), unsigned(row_bytes * block_rows >> 10));
             }
             return;
+            }
         }
 #endif
         if (image.target == GL_TEXTURE_2D) {
@@ -1105,8 +1284,19 @@ void TextureCache::Upload(Image& image) {
         if (readable && readable <= (32ull << 20)) {
             image.full_hash = XXH3_64bits(reinterpret_cast<const u8*>(info.guest_address), readable);
             image.full_checked_frame = frame ? frame : 1;
+            if (image.half_wanted && readable == info.guest_size && UploadHalfFromMemory(image)) return;
         }
     }
+    struct BigTime { // how long a big texture kept the frame
+        const bool big;
+        const u64 start = NxTick();
+        ~BigTime() {
+            if (!big) return;
+            const u64 took = NxTick() - start;
+            half_stats.ticks += took;
+            half_stats.worst = std::max(half_stats.worst, took);
+        }
+    } big_time{image.half_wanted};
 #endif
     const u32 block = info.props.is_block ? 4 : 1;
     const u32 element_bytes = info.num_bits / 8;
@@ -1141,7 +1331,17 @@ void TextureCache::Upload(Image& image) {
                 std::fill(scratch.begin(), scratch.end(), u8{0});
             }
 #endif
-            SurfaceTiler{tiling, pitch, rows}.Detile(source, size, scratch.data(), slices);
+            const SurfaceTiler tiler{tiling, pitch, rows};
+#ifdef __SWITCH__
+            if (size >= (2ull << 20) && slices == 1 && rows >= 256) {
+                if (!bands) bands = std::make_unique<BandPool>([](int k) { nx_platform_use_core_first(k == 0 ? 1 : 3); });
+                constexpr u32 BandRows = 64;
+                bands->Run((rows + BandRows - 1) / BandRows, [&](u32 band) {
+                    tiler.Detile(source, size, scratch.data(), 1, band * BandRows, std::min((band + 1) * BandRows, rows));
+                });
+            } else
+#endif
+            tiler.Detile(source, size, scratch.data(), slices);
             UploadLevel(image, level, scratch.data(), pitch, rows);
         } else {
             if (size < u64(pitch) * rows * element_bytes) {
@@ -1404,6 +1604,11 @@ static void LogPerformance(u64 frame) {
                       double(p.draw_count) / n, p.shd / n, p.tgt / n, p.stg / n, p.vtx / n, p.cmt / n, p.st / n, p.gl_draw / n,
                       p.refresh / n, (unsigned long long)p.half_reads, p.half_read);
     last_vblank_wait = vblank;
+    nx_platform_trace("PerfTex: big textures from memory %u, in the background %u (made %u, in place %u), waited for %u | "
+                      "untiling and upload %.0fms, worst %.0fms\n",
+                      half_stats.memory, half_stats.background + half_stats.made, half_stats.made, half_stats.swapped, half_stats.waited,
+                      double(half_stats.ticks) * 1000.0 / double(freq), double(half_stats.worst) * 1000.0 / double(freq));
+    half_stats = {};
     nx_platform_trace("PerfDraw: draws=%.0f kept=%.0f (textures too %.0f) merged %.0f into %.0f | constants=%.0f kept=%.0f, textures "
                       "looked up=%.0f kept=%.0f | gpu still busy %.1fms after a frame, over 4ms in %llu of %llu\n",
                       double(p.draw_count) / n, double(p.repeats) / n, double(p.repeats_ps) / n, double(p.batched) / n,
@@ -1422,6 +1627,7 @@ void TextureCache::NextFrame() {
     ++frame;
 #ifdef __SWITCH__
     LogPerformance(frame);
+    FinishHalfJob();
     if (OdinPerf::Odin()) {
         // Frame submission intervals, including stalls. No sorting on the render thread.
         static u64 prior = 0, worst = 0;

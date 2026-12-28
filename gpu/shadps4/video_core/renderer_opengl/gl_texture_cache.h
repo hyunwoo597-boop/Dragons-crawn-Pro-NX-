@@ -14,6 +14,9 @@
 #include "video_core/amdgpu/cb_db_extent.h"
 #include "video_core/amdgpu/regs.h"
 #include "video_core/renderer_opengl/gl_content_check.h"
+#ifdef __SWITCH__
+#include "video_core/renderer_opengl/gl_half_loader.h"
+#endif
 #include "video_core/renderer_opengl/gl_api.h"
 #include "video_core/renderer_opengl/gl_format.h"
 #include "video_core/renderer_opengl/gl_guest_watch.h"
@@ -59,6 +62,8 @@ struct Image {
     u8 stable_checks{};     ///< Switch: full checks in a row that found it unchanged (spaces the next ones out)
     ContentCheck check{};   ///< Switch: a part of the look a frame (Fast drawing)
     bool volatile_content{}; ///< Switch: changed where the sampled hash does not look: hashed whole from then on
+    bool half_wanted{}; ///< Switch: to be kept at half resolution; whole (downscale 0) until its copy is there
+    u64 half_job{};     ///< Switch: the HalfLoader job this content waits for
     u32 downscale{}; ///< Switch: a big BC7 atlas kept at half resolution (1) to save GPU memory
     u64 checked_frame = ~0ull;
     u64 last_used_frame{};
@@ -167,6 +172,16 @@ private:
     u64 full_check_bytes{};
     bool HostWrittenSince(VAddr address, u64 size, u64 seen);
 #ifdef __SWITCH__
+    /// New storage, whole (0) or half (1), in place of the one it has; false, nothing changed, without the memory.
+    bool ReplaceStorage(Image& image, u32 shrink);
+    bool ShowWhole(Image& image, const u8* data, size_t stride, size_t row_bytes, u32 block_rows, u64 key, bool bc3);
+    bool UploadHalfFromMemory(Image& image);
+    void KeepHalf(u64 memory_key, const std::vector<u8>& halved, size_t row_bytes);
+    void FinishHalfJob();
+    std::unique_ptr<HalfLoader> half_loader;
+    std::unique_ptr<BandPool> bands;
+    HalfMemory half_memory;
+    size_t half_limit{};
 #endif
     std::vector<std::pair<VAddr, u64>> pending_unmaps;
 };

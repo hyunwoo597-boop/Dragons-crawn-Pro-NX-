@@ -27,7 +27,8 @@ public:
     [[nodiscard]] u32 Address(u32 x, u32 y, u32 slice) const;
 
     /// Fills `linear` with `slices` tightly packed pitch x height images.
-    void Detile(const u8* tiled, size_t tiled_size, u8* linear, u32 slices) const;
+    /// Only rows first_row <= y < end_row when asked for a part (both multiples of 8): several threads can share one image.
+    void Detile(const u8* tiled, size_t tiled_size, u8* linear, u32 slices, u32 first_row = 0, u32 end_row = ~0u) const;
 
     [[nodiscard]] bool UsesMicroTileCopies() const;
 
