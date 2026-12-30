@@ -1,0 +1,43 @@
+name: 음성 모델 비교
+on:
+  push:
+    branches: [voice-clone-ai]
+    paths: ['tools/bench/voice.py', '.github/workflows/voice-bench.yml']
+permissions:
+  contents: read
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [qwen-0.6b-Q8_0, qwen-0.6b-Q8_0-avg, qwen-0.6b-Q8_0-xvec, qwen-0.6b-Q4_K_M, qwen-1.7b-Q8_0, qwen-1.7b-Q4_K_M, voxcpm2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
+          pip install -q numpy scipy soundfile onnxruntime faster-whisper
+          sudo apt-get install -y -qq ninja-build > /dev/null
+          H=https://huggingface.co
+          curl -fsSL --retry 3 -o wespeaker.onnx $H/Wespeaker/wespeaker-voxceleb-resnet34/resolve/ff1ac5bca8ef11e90662b879aa923979e0bd277b/voxceleb_resnet34.onnx
+          curl -fsSL --retry 3 https://www.openslr.org/resources/12/dev-clean.tar.gz | tar xz
+          N=${{ matrix.n }}
+          if [ "$N" = voxcpm2 ]; then
+            curl -fsSL -o lm.gguf $H/ggml-org/VoxCPM2-GGUF/resolve/main/VoxCPM2-Q8_0.gguf; curl -fsSL -o mm.gguf $H/ggml-org/VoxCPM2-GGUF/resolve/main/mmproj-VoxCPM2-BF16.gguf
+            git init -q l; git -C l fetch -q --depth 1 https://github.com/ggml-org/llama.cpp.git e5a20b0c0a5a891c64dcd2b03514d39d8821fbe6; git -C l checkout -q FETCH_HEAD
+            cmake -S l -B b -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_TESTS=OFF > c.log 2>&1 || tail c.log
+            cmake --build b --target llama-tts > b.log 2>&1 || tail -20 b.log
+            cp b/bin/llama-tts .
+          else
+            S=$(cut -d- -f2 <<< "$N"); V=$(cut -d- -f3 <<< "$N")
+            curl -fsSL -o talker.gguf $H/Serveurperso/Qwen3-TTS-GGUF/resolve/main/qwen-talker-$S-base-$V.gguf; curl -fsSL -o codec.gguf $H/Serveurperso/Qwen3-TTS-GGUF/resolve/main/qwen-tokenizer-12hz-Q8_0.gguf
+            git init -q l; git -C l fetch -q --depth 1 https://github.com/ServeurpersoCom/qwentts.cpp.git f7e9ad57e01b2fb6a3f55785d683e09a19cc0153; git -C l checkout -q FETCH_HEAD; git -C l submodule update -q --init --depth 1
+            cmake -S l -B b -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF > c.log 2>&1 || tail c.log
+            cmake --build b --target qwen-tts qwen-codec > b.log 2>&1 || tail -20 b.log
+            find b -maxdepth 2 -name 'qwen-*' -type f -perm -u+x -exec cp {} . \;
+          fi
+          ls -la *.gguf qwen-* llama-tts 2>/dev/null || true
+          python tools/bench/voice.py "$N"
