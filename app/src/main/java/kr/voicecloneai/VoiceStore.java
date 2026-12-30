@@ -32,6 +32,12 @@ final class VoiceStore {
         /** 고른 구간뿐 아니라 받은 소리 전체에서 뽑은 목소리 특징. 0.5.0 전에 만든 목소리에는 없다. */
         File print() { return new File(dir, id + ".spk"); }
 
+        /** 받은 소리 전체(1분까지). */
+        File whole() { return new File(dir, id + ".all.wav"); }
+
+        /** 고품질 모델이 뽑아 둔 목소리. */
+        File hq() { return new File(dir, id + ".hq"); }
+
         File info() { return new File(dir, id + ".json"); }
     }
 
@@ -105,6 +111,8 @@ final class VoiceStore {
         v.file().delete();
         v.reference().delete();
         v.print().delete();
+        v.whole().delete();
+        v.hq().delete();
     }
 
     static byte[] readFile(File f) throws IOException {

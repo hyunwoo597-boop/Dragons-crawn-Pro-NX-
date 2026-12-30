@@ -76,9 +76,42 @@ public final class SelfTest extends BroadcastReceiver {
         });
     }
 
+    /** 고품질 모델로 공개 영어 연설의 목소리를 뽑아 한국어를 말하게 한다. */
+    private static void hq(App app) {
+        app.work(() -> {
+            kr.voicecloneai.core.Wav w = kr.voicecloneai.core.Wav.parse(asset(app, "jfk.wav"));
+            float[] low = kr.voicecloneai.core.Dsp.resample(w.mono, w.sampleRate, 11000);
+            VoiceStore.Voice v = app.voices.draft("연설", "And so, my fellow Americans, ask not what your country can do for you, ask what you can do for your country.", "en");
+            v.sourceRate = 11000;
+            app.voices.save(v, low, 11000);
+            VoiceStore.write(v.whole(), kr.voicecloneai.core.Wav.write(low, 11000, 16, 1, false));
+            String text = "어둠이 내리면 성문이 닫힌다. 그 전에 반드시 돌아와야 한다.";
+            double best = 1;
+            for (int seed = 0; seed < 2; seed++) {
+                long t0 = System.currentTimeMillis();
+                float[] y = app.hq.speak(v, text, seed);
+                long ms = System.currentTimeMillis() - t0;
+                String heard = app.asr.run(y, Hq.RATE, "ko").text;
+                double miss = kr.voicecloneai.core.Closest.miss(text, heard);
+                best = Math.min(best, miss);
+                Log.i(TAG, "hq " + seed + " " + ms + "ms " + y.length / (double) Hq.RATE + "s like " + app.similarity.score(v, y, Hq.RATE) + " miss " + miss + " | " + heard);
+            }
+            app.hq.close();
+            app.asr.close();
+            if (best > 0.35) throw new IllegalStateException("고품질 음성을 알아들을 수 없음");
+        }, e -> {
+            if (e == null) Log.i(TAG, "HQ_OK");
+            else Log.e(TAG, "HQ_BAD", e);
+        });
+    }
+
     @Override
     public void onReceive(Context c, Intent in) {
         App app = (App) c.getApplicationContext();
+        if (in.hasExtra("hq")) {
+            hq(app);
+            return;
+        }
         if (in.hasExtra("auto")) {
             auto(app);
             return;

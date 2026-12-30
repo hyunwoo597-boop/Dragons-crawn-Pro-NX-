@@ -1,0 +1,16 @@
+package kr.voicecloneai;
+
+import java.io.IOException;
+
+/** 고품질 음성 엔진(qwentts.cpp)의 함수들. 소리는 24kHz mono. */
+public final class HqNative {
+    private HqNative() {}
+
+    public static native long open(byte[] talker, byte[] codec) throws IOException;
+    public static native void close(long h);
+    public static native void cancel(boolean on);
+    /** {음색 길이, 부호 줄 수, 부호 칸 수, 음색(실수의 비트)..., 부호...} */
+    public static native int[] extract(long h, float[] pcm) throws IOException;
+    /** 취소하면 null. */
+    public static native float[] speak(long h, int[] voice, byte[] said, byte[] text, long seed, int frames) throws IOException;
+}

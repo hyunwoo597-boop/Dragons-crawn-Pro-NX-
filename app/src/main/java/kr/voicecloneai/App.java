@@ -20,6 +20,7 @@ public final class App extends Application {
     Similarity similarity;
     Asr asr;
     Mt mt;
+    Hq hq;
     /** 일괄 더빙에서 고른 ZIP의 사본과 대본. */
     java.io.File zip;
     String zipName;
@@ -37,6 +38,7 @@ public final class App extends Application {
         similarity = new Similarity(this);
         asr = new Asr(this);
         mt = new Mt(this);
+        hq = new Hq(this);
     }
 
     void work(Job j, java.util.function.Consumer<Throwable> done) {
@@ -60,6 +62,7 @@ public final class App extends Application {
             similarity.close();
             asr.close();
             mt.close();
+            hq.close();
         }, e -> { });
     }
 }

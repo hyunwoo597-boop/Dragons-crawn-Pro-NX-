@@ -59,6 +59,20 @@ if [ -f mt.gguf ]; then
     adb shell input tap $((W / 2)) $((H / 9)); sleep 3; shot batch
     adb shell pidof $P || { echo "앱이 꺼짐"; crash; exit 1; }
 fi
+# 고품질 엔진 시험: 진짜 모델로 목소리를 뽑고 한국어를 말하게 한 뒤, 받아쓰기로 맞는 말인지 확인한다
+if [ -f qwen-talker-0.6b-base-Q8_0.gguf ]; then
+    adb shell run-as $P rm files/model/Midm-2.0-Mini-Instruct-Q4_K_M.gguf
+    for f in qwen-talker-0.6b-base-Q8_0.gguf qwen-tokenizer-12hz-Q8_0.gguf; do
+        timeout 600 "$ADB" push $f /data/local/tmp/hq.gguf | tail -1
+        timeout 300 "$ADB" shell "cat /data/local/tmp/hq.gguf | run-as $P sh -c 'cat > files/model/$f'"
+        adb shell rm /data/local/tmp/hq.gguf
+    done
+    adb shell am broadcast -n $P/kr.voicecloneai.SelfTest --ez hq true
+    for _ in $(seq 1 300); do sleep 3; adb logcat -d -s VCA_SELFTEST | grep -qE 'HQ_OK|HQ_BAD' && break; done
+    adb logcat -d -s VCA_SELFTEST | grep -E 'hq |HQ_' -A6
+    adb logcat -d -s VCA_SELFTEST | grep -q HQ_OK || { crash; exit 1; }
+    adb shell am start -W -n $P/kr.voicecloneai.MainActivity > /dev/null; sleep 4; shot hq
+fi
 echo "x86_64 시험 통과"
 # 참고용: 휴대폰용 ARM APK를 가상 기기의 변환기로 켜 본다. 변환기 문제일 수 있어 실패해도 넘어간다.
 if [ -n "${2:-}" ]; then
