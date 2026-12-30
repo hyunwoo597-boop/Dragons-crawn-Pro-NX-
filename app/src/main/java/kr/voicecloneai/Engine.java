@@ -52,8 +52,11 @@ final class Engine {
     }
 
     static {
+        android.util.Log.i("VCA_LOAD", "neutts");
         System.loadLibrary("neutts");
+        android.util.Log.i("VCA_LOAD", "voicecloneai");
         System.loadLibrary("voicecloneai");
+        android.util.Log.i("VCA_LOAD", "ok");
     }
 
     private final Context app;

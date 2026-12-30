@@ -35,7 +35,7 @@ jobs:
           key: engine-${{ hashFiles('tools/fetch_engine.sh') }}
       - name: 음성 엔진 빌드
         if: steps.engine.outputs.cache-hit != 'true'
-        run: ANDROID_NDK="$ANDROID_HOME/ndk/28.2.13676358" tools/fetch_engine.sh
+        run: ABIS=arm64-v8a,x86_64 ANDROID_NDK="$ANDROID_HOME/ndk/28.2.13676358" tools/fetch_engine.sh
       - name: 유사도 모델 받기
         run: |
           curl -fsSL --retry 3 -o app/src/main/assets/wespeaker.onnx https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34/resolve/ff1ac5bca8ef11e90662b879aa923979e0bd277b/voxceleb_resnet34.onnx
@@ -68,6 +68,13 @@ jobs:
           if unzip -l "$APK" | grep -q telemetry; then echo "텔레메트리 파일이 들어 있음"; exit 1; fi
           "$BT/zipalign" -c -P 16 4 "$APK"
           cp "$APK" VoiceCloneAI-0.2.0-test.apk
+          gradle --no-daemon -q -Pabi=x86_64 assembleDebug
+          mkdir -p emu && cp app/build/outputs/apk/debug/*.apk emu/emulator-x86_64.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: emulator-only
+          path: emu/emulator-x86_64.apk
+          retention-days: 1
       - uses: actions/upload-artifact@v4
         with:
           name: VoiceCloneAI-0.2.0
@@ -75,12 +82,15 @@ jobs:
   smoke:
     needs: apk
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: VoiceCloneAI-0.2.0
+      - uses: actions/download-artifact@v4
+        with:
+          name: emulator-only
       - name: KVM 켜기
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -94,4 +104,4 @@ jobs:
           arch: x86_64
           profile: pixel_5
           disable-animations: true
-          script: tools/smoke.sh VoiceCloneAI-0.2.0-test.apk
+          script: tools/smoke.sh emulator-x86_64.apk VoiceCloneAI-0.2.0-test.apk

@@ -9,7 +9,7 @@ adb install -r "$1" || exit 1
 adb logcat -c
 adb shell am start -W -n $P/kr.voicecloneai.MainActivity || exit 1
 sleep 8
-crash() { adb logcat -d -b crash,main,system | grep -E 'AndroidRuntime|FATAL|DEBUG  *:|libc  *:|linker|kr\.voicecloneai|ANR in' | tail -90; }
+crash() { adb logcat -d -b crash,main,system | grep -E 'VCA_|AndroidRuntime|FATAL|DEBUG  *:|F libc|ANR in' | tail -60; }
 adb shell pidof $P || { echo '켜지자마자 꺼짐'; crash; exit 1; }
 shot() { adb exec-out screencap -p > "$1.png"; convert "$1.png" -resize 360x -quality 60 "$1.jpg"; echo "SHOT_BEGIN $1"; base64 -w 0 "$1.jpg"; echo; echo "SHOT_END $1"; }
 read -r W H < <(adb shell wm size | tail -1 | sed 's/.*: //' | tr 'x' ' ' | tr -d '\r')
@@ -30,4 +30,13 @@ for _ in $(seq 1 45); do sleep 2; adb logcat -d -s VCA_SELFTEST | grep -qE 'PASS
 adb logcat -d -s VCA_SELFTEST
 adb logcat -d | grep -E 'FATAL|AndroidRuntime|ANR in' | head -30
 adb shell pidof $P || { echo "앱이 꺼짐"; exit 1; }
-adb logcat -d -s VCA_SELFTEST | grep -q PASS
+adb logcat -d -s VCA_SELFTEST | grep -q PASS || exit 1
+echo "x86_64 시험 통과"
+# 참고용: 휴대폰용 ARM APK를 가상 기기의 변환기로 켜 본다. 변환기 문제일 수 있어 실패해도 넘어간다.
+if [ -n "${2:-}" ]; then
+    adb uninstall $P > /dev/null; adb logcat -c; adb install -r "$2"
+    adb shell am start -W -n $P/kr.voicecloneai.MainActivity > /dev/null; sleep 6
+    echo "ARM 불러오기 기록:"; adb logcat -d -s VCA_LOAD | tail -5
+    adb shell pidof $P && echo "ARM 변환 실행 됨" || echo "ARM 변환 실행 안 됨"
+fi
+exit 0

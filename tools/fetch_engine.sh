@@ -13,12 +13,15 @@ git -C "$SRC" checkout -q --force FETCH_HEAD
 git -C "$SRC" submodule update -q --init --depth 1 runtime/third_party/ggml
 
 NEUTTS_TELEMETRY_DEFAULT=-1 NEUTTS_TELEMETRY_URL="" \
-    "$SRC/runtime/scripts/build_android.sh" --abi arm64-v8a --out "$SRC/out"
+    "$SRC/runtime/scripts/build_android.sh" --abi "${ABIS:-arm64-v8a}" --out "$SRC/out"
 
 rm -rf "$OUT"
-mkdir -p "$OUT/include" "$OUT/jniLibs/arm64-v8a" "$OUT/assets/neutts-licenses"
+mkdir -p "$OUT/include" "$OUT/assets/neutts-licenses"
 cp "$SRC/out/include/neutts.h" "$OUT/include/"
-cp "$SRC/out/libs/arm64-v8a/libneutts.so" "$OUT/jniLibs/arm64-v8a/"   # libneutts_telemetry.so는 넣지 않는다
+for abi in $(tr ',' ' ' <<< "${ABIS:-arm64-v8a}"); do   # libneutts_telemetry.so는 넣지 않는다
+    mkdir -p "$OUT/jniLibs/$abi"
+    cp "$SRC/out/libs/$abi/libneutts.so" "$OUT/jniLibs/$abi/"
+done
 cp -R "$SRC/out/neutts-data" "$OUT/assets/neutts-data"
 cp -R "$SRC/out/LICENSE" "$SRC/out/THIRD_PARTY_NOTICES.md" "$SRC/out/licenses" "$OUT/assets/neutts-licenses/"
 du -sh "$OUT"
