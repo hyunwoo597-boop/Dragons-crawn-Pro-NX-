@@ -16,10 +16,13 @@ final class Asr {
 
     static final class Text {
         final String lang, text;
+        /** 말이 없을 확률. */
+        final double noSpeech;
 
-        Text(String lang, String text) {
+        Text(String lang, String text, double noSpeech) {
             this.lang = lang;
             this.text = text;
+            this.noSpeech = noSpeech;
         }
     }
 
@@ -31,8 +34,8 @@ final class Asr {
         app = c.getApplicationContext();
     }
 
-    private static synchronized void load() {
-        if (loaded) return;
+    /** 2018년 이후 대부분의 폰에 있는 빠른 계산 명령을 쓸 수 있는지. */
+    static boolean hasDot() {
         boolean dot = false;
         try (BufferedReader r = new BufferedReader(new FileReader("/proc/cpuinfo"))) {
             String s;
@@ -45,7 +48,17 @@ final class Asr {
         } catch (IOException ignored) {
             // 못 읽으면 모든 폰에서 되는 쪽을 쓴다
         }
-        System.loadLibrary(dot ? "vcasr_dot" : "vcasr");
+        return dot;
+    }
+
+    static int threads() {
+        int cores = Runtime.getRuntime().availableProcessors();
+        return Math.max(1, Math.min(4, cores / 2 + (cores <= 4 ? 1 : 0)));
+    }
+
+    private static synchronized void load() {
+        if (loaded) return;
+        System.loadLibrary(hasDot() ? "vcasr_dot" : "vcasr");
         loaded = true;
     }
 
@@ -56,14 +69,14 @@ final class Asr {
         if (ctx == 0) ctx = nOpen(app.getAssets(), MODEL);
         if (ctx == 0) throw new IOException("받아쓰기 모델을 열지 못했습니다. 저장 공간과 메모리를 확인하세요");
         float[] y = Dsp.resample(x, rate, 16000);
+        if (y.length < 24000) y = java.util.Arrays.copyOf(y, 24000);   // 아주 짧은 소리는 뒤에 쉼을 붙인다
         double p = Dsp.peak(y);
         if (p > 0) for (int i = 0; i < y.length; i++) y[i] *= (float) (0.9 / p);
-        int cores = Runtime.getRuntime().availableProcessors();
-        byte[] b = nRun(ctx, y, lang, Math.max(1, Math.min(4, cores / 2 + (cores <= 4 ? 1 : 0))));
+        byte[] b = nRun(ctx, y, lang, threads());
         if (b == null) throw new Engine.Cancelled();
         String s = new String(b, StandardCharsets.UTF_8);
-        int nl = s.indexOf('\n');
-        return new Text(s.substring(0, nl), s.substring(nl + 1).trim().replaceAll("\\s+", " "));
+        String[] f = s.split("\n", 3);
+        return new Text(f[0], f[2].trim().replaceAll("\\s+", " "), Integer.parseInt(f[1]) / 1000.0);
     }
 
     static void cancel() {

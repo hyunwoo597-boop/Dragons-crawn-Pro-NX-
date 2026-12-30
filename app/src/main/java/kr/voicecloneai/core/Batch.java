@@ -107,26 +107,24 @@ public final class Batch {
         }
     }
 
-    /** ZIP 안의 WAV 목록으로 빈 대본을 만든다. 엑셀에서도 열리도록 BOM을 붙인다. */
-    public static byte[] template(File zip) throws IOException {
-        StringBuilder sb = new StringBuilder("\uFEFF파일명\t한국어 대사\t목소리\t길이(초)\t참고\r\n");
-        try (ZipFile z = open(zip)) {
-            for (ZipEntry e : entries(z)) {
-                if (!isWav(e.getName())) continue;
-                String len = "", note = "";
-                try {
-                    byte[] raw = read(z, e), b = Nis.restore(e.getName(), raw);
-                    Wav w = Wav.parse(b);
-                    len = String.format(Locale.ROOT, "%.2f", w.seconds());
-                    if (b != raw) note = "압축된 게임 음성: 자동으로 풀어서 씀";
-                    else if (Dsp.looksLikeNoise(w.mono)) note = "잡음처럼 보임: 추출이 잘못됐을 수 있음";
-                } catch (IOException x) {
-                    note = x.getMessage();
-                }
-                sb.append(e.getName()).append("\t\t\t").append(len).append('\t').append(note).append("\r\n");
-            }
+    /** ZIP을 한 번 열어 두고 음성을 하나씩 꺼낸다. */
+    public static final class Source implements java.io.Closeable {
+        private final ZipFile z;
+
+        public Source(File zip) throws IOException {
+            z = open(zip);
         }
-        return sb.toString().getBytes(StandardCharsets.UTF_8);
+
+        public Wav wav(String name) throws IOException {
+            ZipEntry e = z.getEntry(name);
+            if (e == null) throw new IOException("ZIP에서 찾을 수 없습니다");
+            return Batch.wav(z, e);
+        }
+
+        @Override
+        public void close() throws IOException {
+            z.close();
+        }
     }
 
     /** 한 대사를 원본 WAV의 규격, 음량, 길이에 맞춘다. */

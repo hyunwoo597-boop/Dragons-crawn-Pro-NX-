@@ -86,7 +86,20 @@ public class CoreTest {
         ok(Arrays.equals(o.get("v/c.wav"), in.get("v/c.wav")) && Arrays.equals(o.get("읽어보기.txt"), in.get("읽어보기.txt")), "실패와 나머지 파일은 원본 그대로");
         ok(Math.abs(Dsp.activeRms(wa.mono, 11000) - 0.283) < 0.03, "원본 음량에 맞춤");
         Map<String, byte[]> bad = new LinkedHashMap<>(); bad.put("../x.wav", new byte[1]);
-        try { Batch.template(tmp(zip(bad))); ok(false, "x"); } catch (IOException e) { ok(true, "위험한 ZIP 거부"); }
+        File dd = java.nio.file.Files.createTempDirectory("d").toFile();
+        try { Draft.open(tmp(zip(bad)), dd); ok(false, "x"); } catch (IOException e) { ok(true, "위험한 ZIP 거부"); }
+
+        Draft df = Draft.open(zf, dd);
+        ok(df.items.size() >= 3 && df.items.get(0).toHear() && df.items.get(0).seconds > 0.5, "ZIP에서 대본 만들기 " + df.items.size());
+        df.items.get(0).en = "\"Halt!\" he said"; ok(df.items.get(0).toTranslate(), "번역할 줄"); df.items.get(0).ko = "멈춰라!\t거기"; df.items.get(1).note = Draft.SILENT; df.items.get(2).voice = "해설"; df.save();
+        Draft d2 = Draft.open(zf, dd);
+        ok(d2.items.get(0).en.equals("\"Halt!\" he said") && d2.items.get(0).ko.equals("멈춰라! 거기") && !d2.items.get(1).toHear() && d2.items.get(2).voice.equals("해설") && d2.items.get(2).toHear(), "대본 이어서 쓰기");
+        ok(Script.parse(d2.toTsv()).lines.size() == 1 && Script.parse(d2.toTsv()).find(d2.items.get(0).file).text.equals("멈춰라! 거기"), "더빙은 채운 줄만");
+        String f1 = d2.items.get(1).file; int filled = d2.fill(("파일명\t한국어 대사\t목소리\t길이(초)\t참고\r\n" + f1.substring(f1.lastIndexOf('/') + 1) + "\t안녕\t\t1.0\t압축된 게임 음성\r\n없는것.wav\tx").getBytes(StandardCharsets.UTF_8));
+        ok(filled == 1 && d2.items.get(1).ko.equals("안녕") && d2.items.get(0).ko.equals("멈춰라! 거기"), "예전 대본 불러오기");
+        d2.items.get(1).ko = "아주아주아주 긴 대사를 짧은 소리에 넣습니다"; ok(d2.items.get(1).tooLong(), "긴 대사 알림");
+        ok(Draft.speech("[Music] (grunts)", .1).isEmpty() && Draft.speech("Thank you.", .6).isEmpty() && Draft.speech("Thank you.", .05).equals("Thank you.") && Draft.speech(" (sighs) Not  yet.", .1).equals("Not yet."), "효과음과 지어낸 말 거르기");
+        ok(Prompt.clean(" \"멈춰라!\" ").equals("멈춰라!") && Prompt.clean("...").isEmpty() && Prompt.head().endsWith("user<|end_header_id|>\n\n"), "번역문 다듬기");
 
         float[] talk = new float[11000 * 30];   // 1.2초 말하고 0.5초 쉬기, 12초부터는 2.5초 쉬고 다시
         for (double p = 0.5; p < 28; p += p > 11 && p < 13 ? 3.7 : 1.7) { float[] y = tone(150, 11000, 1.2, .4); System.arraycopy(y, 0, talk, (int) (p * 11000), y.length); }
@@ -96,9 +109,9 @@ public class CoreTest {
         ok(Phrases.tooLittleText("Hello there", Arrays.copyOf(talk, 110000), 11000, false) && Phrases.hasHangul("a가") && !Phrases.hasHangul("abc"), "짧은 글과 한글 감지");
 
         if (a.length > 0) {
-            String[] rows = new String(Batch.template(new File(a[0])), StandardCharsets.UTF_8).split("\r\n");
-            int nis = 0, noisy = 0; for (String q : rows) { if (q.contains("압축된 게임")) nis++; if (q.contains("잡음처럼")) noisy++; }
-            ok(rows.length == 157 && nis == 77, "실제 게임 ZIP 156개 중 77개 복원 (잡음 표시된 효과음 " + noisy + "개)");
+            Draft g = Draft.open(new File(a[0]), dd);
+            int noisy = 0, broken = 0; for (Draft.Item q : g.items) { if (q.note.equals(Draft.NOISE)) noisy++; if (q.note.startsWith(Draft.BROKEN)) broken++; }
+            ok(g.items.size() == 156 && broken == 0, "실제 게임 ZIP 156개 (잡음 표시 " + noisy + "개)");
             if (a.length > 1) try (ZipFile z = new ZipFile(a[0]); ZipFile w = new ZipFile(a[1])) {
                 int same = 0; Map<String, ZipEntry> m = new HashMap<>(); for (ZipEntry e : Collections.list(w.entries())) m.put(e.getName().substring(e.getName().lastIndexOf('/') + 1), e);
                 for (ZipEntry e : Collections.list(z.entries())) { ZipEntry fz = m.get(e.getName().substring(e.getName().lastIndexOf('/') + 1)); if (fz == null) continue;

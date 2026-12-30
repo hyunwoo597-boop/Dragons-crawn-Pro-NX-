@@ -45,6 +45,20 @@ done
 shot card
 adb shell pidof $P || { echo "앱이 꺼짐"; crash; exit 1; }
 [ $ok = 1 ] || { echo "화면에 받아쓴 글이 안 나옴"; adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | head -40; crash; exit 1; }
+# 번역 시험: 진짜 번역 모델을 넣고 ZIP 하나를 끝까지 해 본다
+if [ -f mt.gguf ]; then
+    timeout 600 "$ADB" push mt.gguf /data/local/tmp/mt.gguf | tail -1
+    timeout 300 "$ADB" shell "cat /data/local/tmp/mt.gguf | run-as $P sh -c 'cat > files/model/Midm-2.0-Mini-Instruct-Q4_K_M.gguf'"
+    adb shell rm /data/local/tmp/mt.gguf; adb shell run-as $P ls -l files/model
+    adb shell input keyevent HOME; sleep 2
+    adb shell am broadcast -n $P/kr.voicecloneai.SelfTest --ez auto true
+    for _ in $(seq 1 200); do sleep 3; adb logcat -d -s VCA_SELFTEST | grep -qE 'AUTO_OK|AUTO_BAD' && break; done
+    adb logcat -d -s VCA_SELFTEST | grep -E 'auto|AUTO' -A6
+    adb logcat -d -s VCA_SELFTEST | grep -q AUTO_OK || { crash; exit 1; }
+    adb shell am start -W -n $P/kr.voicecloneai.MainActivity > /dev/null; sleep 4; shot draft
+    adb shell input tap $((W / 2)) $((H / 9)); sleep 3; shot batch
+    adb shell pidof $P || { echo "앱이 꺼짐"; crash; exit 1; }
+fi
 echo "x86_64 시험 통과"
 # 참고용: 휴대폰용 ARM APK를 가상 기기의 변환기로 켜 본다. 변환기 문제일 수 있어 실패해도 넘어간다.
 if [ -n "${2:-}" ]; then

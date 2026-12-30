@@ -24,20 +24,68 @@ public final class SelfTest extends BroadcastReceiver {
         return x;
     }
 
+    private static byte[] asset(App app, String n) throws java.io.IOException {
+        try (java.io.InputStream is = app.getAssets().open(n)) {
+            java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+            byte[] b = new byte[65536];
+            int k;
+            while ((k = is.read(b)) > 0) o.write(b, 0, k);
+            return o.toByteArray();
+        }
+    }
+
+    /** 실제 번역 모델로 ZIP 하나를 받아쓰기부터 번역까지 해 보고, 그 대본을 화면에 띄울 준비를 한다. */
+    private static void auto(App app) {
+        app.work(() -> {
+            java.io.File z = new java.io.File(app.getCacheDir(), "work.zip");
+            kr.voicecloneai.core.Wav w = kr.voicecloneai.core.Wav.parse(asset(app, "jfk.wav"));
+            float[] low = kr.voicecloneai.core.Dsp.resample(w.mono, w.sampleRate, 11000);
+            try (java.util.zip.ZipOutputStream o = new java.util.zip.ZipOutputStream(new java.io.FileOutputStream(z))) {
+                float[][] x = {low, hum(120, 11000, 1), new float[11000]};
+                String[] n = {"voice/speech.wav", "voice/hum.wav", "voice/silent.wav"};
+                for (int i = 0; i < n.length; i++) {
+                    o.putNextEntry(new java.util.zip.ZipEntry(n[i]));
+                    o.write(kr.voicecloneai.core.Wav.write(x[i], 11000, 8, 1, false));
+                    o.closeEntry();
+                }
+            }
+            java.io.File dir = new java.io.File(app.getFilesDir(), "drafts");
+            kr.voicecloneai.core.Draft d = kr.voicecloneai.core.Draft.open(z, dir);
+            long t0 = System.currentTimeMillis();
+            boolean all = Auto.run(app, z, d, new kr.voicecloneai.core.Batch.Progress() {
+                @Override
+                public void at(int n, int t, String what) { Log.i(TAG, "auto " + n + "/" + t + " " + what); }
+
+                @Override
+                public boolean cancelled() { return false; }
+            });
+            Log.i(TAG, "auto " + (System.currentTimeMillis() - t0) + "ms");
+            d = kr.voicecloneai.core.Draft.open(z, dir);   // 저장한 것을 다시 읽어서 확인
+            for (kr.voicecloneai.core.Draft.Item t : d.items) Log.i(TAG, "auto " + t.file + " | " + t.en + " | " + t.ko + " | " + t.note);
+            if (!all || !kr.voicecloneai.core.Phrases.hasHangul(d.items.get(0).ko) || !d.items.get(2).ko.isEmpty())
+                throw new IllegalStateException("자동 번역 결과가 이상함");
+            Log.i(TAG, "auto short: " + app.mt.korean("Stop! The palace is closed to beggars."));
+            app.mt.close();
+            app.zip = z;
+            app.zipName = "voice.zip";
+            app.draft = d;
+            app.testDraft = true;
+        }, e -> {
+            if (e == null) Log.i(TAG, "AUTO_OK");
+            else Log.e(TAG, "AUTO_BAD", e);
+        });
+    }
+
     @Override
     public void onReceive(Context c, Intent in) {
         App app = (App) c.getApplicationContext();
+        if (in.hasExtra("auto")) {
+            auto(app);
+            return;
+        }
         app.work(() -> {
             Log.i(TAG, "engine " + Engine.version());
-            byte[] wav;
-            try (java.io.InputStream is = app.getAssets().open("jfk.wav")) {
-                java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
-                byte[] b = new byte[65536];
-                int n;
-                while ((n = is.read(b)) > 0) o.write(b, 0, n);
-                wav = o.toByteArray();
-            }
-            kr.voicecloneai.core.Wav w = kr.voicecloneai.core.Wav.parse(wav);
+            kr.voicecloneai.core.Wav w = kr.voicecloneai.core.Wav.parse(asset(app, "jfk.wav"));
             // 게임 음성과 같은 11kHz 대역으로 낮춰서 시험한다
             float[] low = kr.voicecloneai.core.Dsp.resample(w.mono, w.sampleRate, 11000);
             long t0 = System.currentTimeMillis();

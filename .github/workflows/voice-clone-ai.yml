@@ -45,6 +45,15 @@ jobs:
       - name: 받아쓰기 빌드
         if: steps.asr.outputs.cache-hit != 'true'
         run: ABIS=arm64-v8a,x86_64 ANDROID_NDK="$ANDROID_HOME/ndk/28.2.13676358" tools/fetch_asr.sh
+      - name: 번역 캐시
+        id: mt
+        uses: actions/cache@v4
+        with:
+          path: app/mt
+          key: mt-${{ hashFiles('tools/fetch_mt.sh', 'app/src/main/cpp/mt/*') }}
+      - name: 번역 라이브러리 빌드
+        if: steps.mt.outputs.cache-hit != 'true'
+        run: ABIS=arm64-v8a,x86_64 ANDROID_NDK="$ANDROID_HOME/ndk/28.2.13676358" tools/fetch_mt.sh
       - name: 받아쓰기 모델 받기
         run: |
           curl -fsSL --retry 3 -o app/src/main/assets/ggml-small-q5_1.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin
@@ -79,13 +88,15 @@ jobs:
           unzip -l "$APK" | grep -q 'assets/wespeaker.onnx'
           unzip -l "$APK" | grep -q 'assets/ggml-small-q5_1.bin'
           unzip -l "$APK" | grep -q 'lib/arm64-v8a/libvcasr_dot.so'
+          unzip -l "$APK" | grep -q 'lib/arm64-v8a/libvcmt.so'
+          unzip -l "$APK" | grep -q 'lib/arm64-v8a/libvcmt_dot.so'
           unzip -l "$APK" | grep -q 'assets/neutts-data/korean/'
           unzip -o -q "$APK" 'lib/*' -d /tmp/apkx
           for f in /tmp/apkx/lib/arm64-v8a/*.so; do echo "$f"; "$ANDROID_HOME"/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf -d "$f" | grep -E 'NEEDED|SONAME'; done
           "$BT/apksigner" verify "$APK"
           if unzip -l "$APK" | grep -q telemetry; then echo "텔레메트리 파일이 들어 있음"; exit 1; fi
           "$BT/zipalign" -c -P 16 4 "$APK"
-          cp "$APK" VoiceCloneAI-0.3.0-test.apk
+          cp "$APK" VoiceCloneAI-0.4.0-test.apk
           gradle --no-daemon -q -Pabi=x86_64 assembleDebug
           mkdir -p emu && cp app/build/outputs/apk/debug/*.apk emu/emulator-x86_64.apk
       - uses: actions/upload-artifact@v4
@@ -95,20 +106,24 @@ jobs:
           retention-days: 1
       - uses: actions/upload-artifact@v4
         with:
-          name: VoiceCloneAI-0.3.0
-          path: VoiceCloneAI-0.3.0-test.apk
+          name: VoiceCloneAI-0.4.0
+          path: VoiceCloneAI-0.4.0-test.apk
   smoke:
     needs: apk
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: VoiceCloneAI-0.3.0
+          name: VoiceCloneAI-0.4.0
       - uses: actions/download-artifact@v4
         with:
           name: emulator-only
+      - name: 번역 모델 받기
+        run: |
+          curl -fsSL --retry 3 -o mt.gguf https://huggingface.co/mykor/Midm-2.0-Mini-Instruct-gguf/resolve/152690816d5f03763fa32869c651c99a6d7c300f/Midm-2.0-Mini-Instruct-Q4_K_M.gguf
+          echo "7a945a20ceae202ab7a96d461fa9c3710e62deaffd6654c2106ab5e813fd8225  mt.gguf" | sha256sum -c
       - name: KVM 켜기
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -121,7 +136,8 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_5
-          ram-size: 4096M
+          ram-size: 5120M
+          disk-size: 10G
           cores: 4
           disable-animations: true
-          script: tools/smoke.sh emulator-x86_64.apk VoiceCloneAI-0.3.0-test.apk
+          script: tools/smoke.sh emulator-x86_64.apk VoiceCloneAI-0.4.0-test.apk

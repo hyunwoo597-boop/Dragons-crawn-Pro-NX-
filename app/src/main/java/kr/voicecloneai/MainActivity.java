@@ -37,6 +37,7 @@ import java.util.Locale;
 import java.util.Map;
 
 import kr.voicecloneai.core.Batch;
+import kr.voicecloneai.core.Draft;
 import kr.voicecloneai.core.Dsp;
 import kr.voicecloneai.core.Phrases;
 import kr.voicecloneai.core.Script;
@@ -74,13 +75,16 @@ public final class MainActivity extends Activity {
     private int rangeAt;
     /** 자동 받아쓰기를 한 구간. 구간을 바꾸면 다시 받아쓰라고 알린다. */
     private double heardFrom = -1, heardTo = -1;
+    /** 받아쓴 글의 한국어 뜻. 글을 고치면 지운다. */
+    private String meaning = "";
     // 말하기
     private String say = "";
     private long seed;
     private float[] spoken;
     private double likeness;
     // 일괄
-    private Uri zip, script;
+    private int draftPage;
+    private boolean draftOpen;
     private boolean exact = true, keep = true;
     private String batchResult = "";
     // 저장 대기
@@ -129,6 +133,7 @@ public final class MainActivity extends Activity {
             cancelled = true;
             Engine.cancel(true);
             Asr.cancel();
+            Mt.cancel();
             status("취소하는 중…", Ui.MUTED);
         });
         cancel.setVisibility(View.GONE);
@@ -167,6 +172,17 @@ public final class MainActivity extends Activity {
             app.testClip = null;
             use(k);
         }
+        if (BuildConfig.DEBUG && app.testDraft) {
+            app.testDraft = false;
+            draftOpen = true;
+            show(2);
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        saveDraft();
     }
 
     @Override
@@ -419,10 +435,26 @@ public final class MainActivity extends Activity {
         ui.add(c, ui.note("고른 구간에서 말한 내용. 들어 보고 틀린 단어만 고쳐 주세요."), 16);
         EditText tx = ui.field("‘자동 받아쓰기’를 누르거나 들은 그대로 적어 주세요", 2);
         tx.setText(newText);
-        watch(tx, s -> newText = s);
+        TextView mean = ui.text("뜻: " + meaning, 15, Ui.OK);
+        mean.setVisibility(meaning.isEmpty() ? View.GONE : View.VISIBLE);
+        watch(tx, s -> {
+            if (!s.equals(newText)) { meaning = ""; mean.setVisibility(View.GONE); }
+            newText = s;
+        });
         ui.add(c, tx, 6);
+        ui.add(c, mean, 6);
         ui.add(c, stale, 6);
         ui.add(c, ui.button("자동 받아쓰기", newText.trim().isEmpty(), v -> hear(LANGS[newLang])), 8);
+        if (newLang == 1 && !newText.trim().isEmpty()) ui.add(c, ui.button("한국어 뜻 보기", false, v -> {
+            final String en = newText.trim();
+            if (en.isEmpty()) return;
+            translate(en, ko -> {
+                if (!en.equals(newText.trim())) return;
+                meaning = ko;
+                if (say.trim().isEmpty()) say = ko;   // 말하기 화면에서 바로 써 볼 수 있게
+                if (tab == 0) show(0);
+            });
+        }), 8);
         EditText nm = ui.field("목소리 이름 (예: 내 목소리)", 1);
         nm.setText(newName);
         watch(nm, s -> newName = s);
@@ -469,12 +501,13 @@ public final class MainActivity extends Activity {
         VoiceStore.Voice nv = app.voices.draft(name, text, LANGS[newLang]);
         work("목소리의 음색을 분석하는 중…", false, () -> {
             app.asr.close();   // 메모리를 비우고 음색 분석을 시작한다
+            app.mt.close();
             nv.sourceRate = k.sourceRate;
             nv.warnings = app.engine.createVoice(k.x, k.rate, text, nv.lang, nv.file());
             app.voices.save(nv, k.x, k.rate);
         }, () -> {
             clip = null;
-            newName = newText = "";
+            newName = newText = meaning = "";
             heardFrom = heardTo = -1;
             prefs.edit().putString("voice", nv.id).apply();
             show(0);
@@ -516,7 +549,7 @@ public final class MainActivity extends Activity {
 
     private void use(AudioIn.Clip k) {
         clip = k;
-        newText = "";
+        newText = meaning = "";
         heardFrom = heardTo = -1;
         ranges = k.seconds() < 1 ? new ArrayList<>() : Phrases.candidates(k.x, k.rate);
         rangeAt = 0;
@@ -532,7 +565,7 @@ public final class MainActivity extends Activity {
         Phrases.Range r = ranges.get(rangeAt);
         cutFrom = Math.round(r.from * 10) / 10.0;
         cutTo = Math.min(clip.seconds(), Math.round(r.to * 10) / 10.0);
-        newText = "";
+        newText = meaning = "";
         heardFrom = heardTo = -1;
     }
 
@@ -549,6 +582,7 @@ public final class MainActivity extends Activity {
         work("말한 내용을 받아쓰는 중…", true, () -> t[0] = app.asr.run(k.x, k.rate, lang), () -> {
             if (clip != whole) return;
             newText = t[0].text;
+            meaning = "";
             heardFrom = from;
             heardTo = to;
             String l = t[0].lang;
@@ -605,11 +639,16 @@ public final class MainActivity extends Activity {
         if (needModel()) return;
         LinearLayout c = ui.card(page);
         if (!voicePicker(c)) return;
-        EditText t = ui.field("이 목소리로 말할 한국어 문장", 4);
+        EditText t = ui.field("이 목소리로 말할 문장. 영어로 적으면 번역할 수 있어요", 4);
         t.setText(say);
         watch(t, s -> say = s);
         ui.add(c, t, 12);
-        ui.add(c, ui.button("음성 만들기", true, v -> { seed = 0; speak(); }), 12);
+        ui.add(c, ui.button("영어를 한국어로 번역", false, v -> {
+            String en = say.trim();
+            if (en.isEmpty() || !en.matches("(?s).*[A-Za-z].*")) { status("번역할 영어 문장을 적어 주세요", Ui.WARN); return; }
+            translate(en, ko -> { say = ko; if (tab == 1) show(1); });
+        }), 10);
+        ui.add(c, ui.button("음성 만들기", true, v -> { seed = 0; speak(); }), 8);
         if (spoken == null) return;
 
         LinearLayout r = ui.card(page);
@@ -635,6 +674,34 @@ public final class MainActivity extends Activity {
         ui.add(r, ui.note("원본 WAV를 고르면 같은 음질 규격, 음량, 길이로 맞춰 저장합니다."), 6);
     }
 
+    private interface Got {
+        void ko(String s);
+    }
+
+    private boolean needTranslator() {
+        if (app.mt.installed()) return false;
+        new AlertDialog.Builder(this).setTitle("번역 모델이 필요해요")
+                .setMessage("번역 모델 파일(1.4GB)을 한 번만 설치하면 인터넷 없이 번역합니다. 와이파이에서 받아 주세요.")
+                .setNegativeButton("나중에", null).setPositiveButton("설정으로 가기", (d, w) -> show(3)).show();
+        return true;
+    }
+
+    private void translate(String en, Got g) {
+        if (needTranslator()) return;
+        final String[] ko = {""};
+        work("번역하는 중…", true, () -> {
+            app.asr.close();
+            app.engine.close();
+            ko[0] = app.mt.korean(en);
+        }, () -> {
+            if (ko[0].isEmpty()) status("번역하지 못했습니다. 문장을 나누어 다시 해 보세요", Ui.WARN);
+            else {
+                g.ko(ko[0]);
+                status("번역했습니다. 어색하면 고쳐 주세요", Ui.OK);
+            }
+        });
+    }
+
     private void speak() {
         String text = say.trim();
         VoiceStore.Voice v = chosen();
@@ -645,6 +712,7 @@ public final class MainActivity extends Activity {
         final double[] like = {Double.NaN};
         final long s = seed;
         work("음성을 만드는 중…", true, () -> {
+            app.mt.close();
             out[0] = app.engine.speak(v, text, s);
             like[0] = app.similarity.score(v, out[0], Engine.RATE);
         }, () -> {
@@ -657,34 +725,57 @@ public final class MainActivity extends Activity {
 
     // ---- 일괄 더빙 ----
 
+    private static final int ROWS = 12;
+
     private void batchPage() {
         if (needModel()) return;
-        LinearLayout c = ui.card(page);
-        if (!voicePicker(c)) return;
-        ui.add(c, ui.note("대본에 목소리 이름을 적은 줄은 그 목소리로, 비워 둔 줄은 위의 목소리로 만듭니다."), 6);
-
+        final Draft d = app.draft;
+        if (d != null && draftOpen) {
+            draftPage(d);
+            return;
+        }
         LinearLayout f = ui.card(page);
         f.addView(ui.title("1. 음성 ZIP"));
-        ui.add(f, ui.button(zip == null ? "ZIP 고르기" : Files.name(this, zip), false, v -> pick(PICK_ZIP, "*/*", false)), 10);
-        if (zip != null) {
-            ui.add(f, ui.button("빈 대본 만들기", false, v -> template()), 8);
-            ui.add(f, ui.note("ZIP 안의 WAV 목록이 든 표를 저장합니다. ‘한국어 대사’ 칸을 채워 주세요."), 6);
+        ui.add(f, ui.button(d == null ? "ZIP 고르기" : app.zipName, false, v -> pick(PICK_ZIP, "*/*", false)), 10);
+        ui.add(f, ui.note(d == null ? "영어 WAV가 든 ZIP을 골라 주세요." : "WAV " + d.items.size() + "개"), 6);
+        if (d == null) return;
+
+        int hear = 0, tr = 0, ko = 0, silent = 0;
+        for (Draft.Item t : d.items) {
+            if (t.toHear()) hear++;
+            else if (t.toTranslate()) tr++;
+            if (!t.ko.isEmpty()) ko++;
+            else if (t.note.equals(Draft.SILENT)) silent++;
         }
         LinearLayout s = ui.card(page);
-        s.addView(ui.title("2. 대본"));
-        ui.add(s, ui.button(script == null ? "대본 고르기 (TSV, CSV)" : Files.name(this, script), false,
-                v -> pick(PICK_SCRIPT, "*/*", false)), 10);
+        s.addView(ui.title("2. 한국어 대본"));
+        ui.add(s, ui.note("한국어 대사 " + ko + "개" + (silent > 0 ? " · 말소리 없음 " + silent + "개" : "")
+                + (hear + tr > 0 ? " · 남은 것 " + (hear + tr) + "개" : "")), 6);
+        if (hear + tr > 0) {
+            ui.add(s, ui.button(ko > 0 ? "이어서 자동 번역" : "영어 듣고 자동 번역", true, v -> auto()), 10);
+            ui.add(s, ui.note("영어를 받아쓰고 한국어로 옮겨 대본을 채웁니다. 취소해도 다시 누르면 이어집니다. 하는 동안 앱을 켜 두세요."), 6);
+        }
+        ui.add(s, ui.button("대사 보고 고치기", hear + tr == 0, v -> { draftOpen = true; draftPage = 0; show(2); }), 8);
+        LinearLayout sr = ui.row();
+        ui.cell(sr, ui.button("대본 불러오기", false, v -> pick(PICK_SCRIPT, "*/*", false)), 1);
+        ui.cell(sr, ui.button("대본 저장", false, v -> {
+            pending = d.toTsv();
+            saveAs(SAVE, "대본.tsv", "text/tab-separated-values");
+        }), 1);
+        ui.add(s, sr, 8);
 
         LinearLayout o = ui.card(page);
-        o.addView(ui.title("3. 만들기"));
+        o.addView(ui.title("3. 더빙"));
+        if (!voicePicker(o)) return;
+        ui.add(o, ui.note("대본에서 목소리를 따로 고른 줄은 그 목소리로 만듭니다."), 6);
         CheckBox ex = ui.check("원본과 똑같은 길이로 맞추기", exact);
         ex.setOnCheckedChangeListener((b, on) -> exact = on);
         ui.add(o, ex, 6);
         CheckBox kp = ui.check("대사가 없는 파일은 원본 그대로 넣기", keep);
         kp.setOnCheckedChangeListener((b, on) -> keep = on);
         ui.add(o, kp, 0);
-        TextView go = ui.button("더빙 시작", true, v -> saveAs(SAVE_BATCH, "더빙_" + Files.name(this, zip), "application/zip"));
-        Ui.enable(go, zip != null && script != null);
+        TextView go = ui.button("더빙 시작", hear + tr == 0, v -> saveAs(SAVE_BATCH, "더빙_" + app.zipName, "application/zip"));
+        Ui.enable(go, ko > 0);
         ui.add(o, go, 10);
         ui.add(o, ui.note("도중에 취소하거나 앱이 꺼져도, 같은 ZIP과 대본으로 다시 시작하면 이어서 합니다. 하는 동안 앱을 켜 두세요."), 8);
         if (!batchResult.isEmpty()) {
@@ -694,27 +785,127 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void template() {
-        final byte[][] b = new byte[1][];
-        final Uri u = zip;
-        work("ZIP을 살펴보는 중…", false, () -> {
-            File z = new File(getCacheDir(), "template.zip");
-            Files.copy(this, u, z);
-            try {
-                b[0] = Batch.template(z);
-            } finally {
-                z.delete();
+    /** 대사를 한 화면에 몇 개씩 보며 고친다. */
+    private void draftPage(Draft d) {
+        int pages = (d.items.size() + ROWS - 1) / ROWS;
+        draftPage = Math.max(0, Math.min(draftPage, pages - 1));
+        ui.add(page, ui.button("‹ 일괄 더빙으로", false, v -> { saveDraft(); draftOpen = false; show(2); }), 8);
+        ui.add(page, ui.note("비워 둔 줄은 더빙하지 않고 원본을 그대로 씁니다."), 10);
+        List<VoiceStore.Voice> voices = app.voices.list();
+        for (int i = draftPage * ROWS; i < Math.min(d.items.size(), (draftPage + 1) * ROWS); i++) {
+            final Draft.Item t = d.items.get(i);
+            LinearLayout c = ui.card(page);
+            c.addView(ui.text(t.file + (t.seconds > 0 ? String.format(Locale.ROOT, " · %.1f초", t.seconds) : ""), 14, Ui.MUTED));
+            if (!t.en.isEmpty()) ui.add(c, ui.text(t.en, 15, Ui.TEXT), 6);
+            else if (!t.note.isEmpty()) ui.add(c, ui.text(t.note, 14, Ui.WARN), 6);
+            EditText e = ui.field("한국어 대사", 2);
+            e.setText(t.ko);
+            TextView big = ui.text("원본보다 길어요. 줄이면 더 자연스러워요.", 14, Ui.WARN);
+            big.setVisibility(t.tooLong() ? View.VISIBLE : View.GONE);
+            watch(e, x -> { t.ko = x.replaceAll("\\s+", " ").trim(); big.setVisibility(t.tooLong() ? View.VISIBLE : View.GONE); });
+            ui.add(c, e, 8);
+            ui.add(c, big, 6);
+            LinearLayout r = ui.row();
+            ui.cell(r, ui.button("원본 듣기", false, v -> playOriginal(t.file)), 1);
+            if (voices.size() > 1) ui.cell(r, ui.button((t.voice.isEmpty() ? "기본 목소리" : t.voice) + "  ▾", false, v -> {
+                String[] n = new String[voices.size() + 1];
+                n[0] = "기본 목소리";
+                for (int k = 1; k < n.length; k++) n[k] = voices.get(k - 1).name;
+                new AlertDialog.Builder(this).setTitle("이 대사의 목소리").setItems(n, (x, k) -> {
+                    t.voice = k == 0 ? "" : n[k];
+                    ((TextView) v).setText(n[k] + "  ▾");
+                }).show();
+            }), 1);
+            ui.add(c, r, 8);
+        }
+        LinearLayout r = ui.row();
+        TextView back = ui.button("이전", false, v -> turn(-1)), next = ui.button("다음", false, v -> turn(1));
+        Ui.enable(back, draftPage > 0);
+        Ui.enable(next, draftPage < pages - 1);
+        ui.cell(r, back, 1);
+        TextView at = ui.note((draftPage + 1) + " / " + pages);
+        at.setGravity(Gravity.CENTER);
+        ui.cell(r, at, 1);
+        ui.cell(r, next, 1);
+        ui.add(page, r, 14);
+    }
+
+    private void turn(int by) {
+        saveDraft();
+        draftPage += by;
+        show(2);
+        ((ScrollView) page.getParent()).scrollTo(0, 0);
+    }
+
+    private void saveDraft() {
+        final Draft d = app.draft;
+        if (d == null || busy) return;
+        try {
+            d.save();
+        } catch (IOException e) {
+            status(why(e), Ui.WARN);
+        }
+    }
+
+    private void playOriginal(String file) {
+        final File z = app.zip;
+        final Wav[] w = new Wav[1];
+        player.stop();
+        work("소리를 꺼내는 중…", false, () -> {
+            if (!z.isFile()) throw new IOException("임시 파일이 지워졌습니다. ZIP을 다시 골라 주세요");
+            try (Batch.Source s = new Batch.Source(z)) {
+                w[0] = s.wav(file);
             }
+        }, () -> player.play(w[0].mono, w[0].sampleRate));
+    }
+
+    private void openZip(Uri u) {
+        final Draft[] d = new Draft[1];
+        final String name = Files.name(this, u);
+        final File z = new File(getCacheDir(), "work.zip");
+        work("ZIP을 살펴보는 중…", false, () -> {
+            app.draft = null;
+            Files.copy(this, u, z);
+            d[0] = Draft.open(z, new File(getFilesDir(), "drafts"));
         }, () -> {
-            pending = b[0];
-            saveAs(SAVE, "대본.tsv", "text/tab-separated-values");
+            app.zip = z;
+            app.zipName = name;
+            app.draft = d[0];
+            batchResult = "";
+            draftOpen = false;
+            show(2);
+        });
+    }
+
+    private void auto() {
+        if (needTranslator()) return;
+        final Draft d = app.draft;
+        final File z = app.zip;
+        final boolean[] all = new boolean[1];
+        player.stop();
+        work("준비하는 중…", true, () -> {
+            if (!z.isFile()) throw new IOException("임시 파일이 지워졌습니다. ZIP을 다시 골라 주세요");
+            all[0] = Auto.run(app, z, d, new Batch.Progress() {
+                @Override
+                public void at(int n, int t, String what) { progress(n, t, what); }
+
+                @Override
+                public boolean cancelled() { return cancelled; }
+            });
+        }, () -> {
+            draftOpen = all[0];
+            draftPage = 0;
+            if (tab == 2) show(2);
+            if (all[0]) status("번역이 끝났습니다. 들어 보며 어색한 대사를 고쳐 주세요", Ui.OK);
+            else status("멈췄습니다. ‘이어서 자동 번역’을 누르면 이어집니다", Ui.WARN);
         });
     }
 
     private void batch(Uri out) {
-        final Uri z = zip, s = script;
+        final File copy = app.zip;
+        final Draft d = app.draft;
         final VoiceStore.Voice base = chosen();
-        if (z == null || s == null || base == null) return;
+        if (copy == null || d == null || base == null) return;
         final Batch.Options o = new Batch.Options();
         o.exactLength = exact;
         o.keepOthers = keep;
@@ -722,14 +913,16 @@ public final class MainActivity extends Activity {
         final Script[] sc = new Script[1];
         batchResult = "";
         work("준비하는 중…", true, () -> {
-            sc[0] = Script.parse(Files.read(this, s, 16L << 20));
+            if (!copy.isFile()) throw new IOException("임시 파일이 지워졌습니다. ZIP을 다시 골라 주세요");
+            app.asr.close();
+            app.mt.close();
+            sc[0] = Script.parse(d.toTsv());
             if (sc[0].lines.isEmpty()) throw new IOException("대본에 한국어 대사가 적힌 줄이 없습니다");
             Map<String, VoiceStore.Voice> names = new HashMap<>();
             for (VoiceStore.Voice v : app.voices.list()) names.put(v.name.toLowerCase(Locale.ROOT), v);
-            File copy = new File(getCacheDir(), "batch.zip"), result = new File(getCacheDir(), "batch-out.zip");
+            File result = new File(getCacheDir(), "batch-out.zip");
             File done = new File(getFilesDir(), "batch");
             try {
-                Files.copy(this, z, copy);
                 Batch.Synth syn = new Batch.Synth() {
                     private VoiceStore.Voice of(String n) {
                         return n.isEmpty() ? base : names.get(n.toLowerCase(Locale.ROOT));
@@ -769,7 +962,6 @@ public final class MainActivity extends Activity {
                 File[] old = done.listFiles();
                 if (old != null) for (File f : old) f.delete();
             } finally {
-                copy.delete();
                 result.delete();
             }
         }, () -> {
@@ -808,6 +1000,14 @@ public final class MainActivity extends Activity {
         }
         ui.add(c, ui.text("3. 받은 파일을 앱에 넣습니다. 여러 개를 한 번에 고를 수 있습니다.", 15, Ui.TEXT), 14);
         ui.add(c, ui.button("받은 파일 고르기", !ok, v -> pick(PICK_MODEL, "*/*", true)), 8);
+
+        LinearLayout m = ui.card(page);
+        boolean mt = app.mt.installed();
+        m.addView(ui.title(mt ? "번역 모델 설치됨" : "번역 모델 설치 (영어 → 한국어)"));
+        ui.add(m, ui.note("파일 하나(1.4GB)라 와이파이에서 받아 주세요. 로그인은 필요 없습니다. 메모리 6GB 이상인 휴대폰을 권합니다."), 6);
+        ui.add(m, ui.button((mt ? "✓ " : "") + "번역 모델 받기", false, v -> open(Mt.URL)), 10);
+        ui.add(m, ui.button("받은 파일 고르기", ok && !mt, v -> pick(PICK_MODEL, "*/*", true)), 8);
+        if (mt) ui.add(m, ui.note("내려받기 폴더에 남은 파일은 지워도 됩니다."), 6);
 
         LinearLayout i = ui.card(page);
         i.addView(ui.title("앱 정보"));
@@ -872,13 +1072,15 @@ public final class MainActivity extends Activity {
 
     private void installModel(List<Uri> us) {
         final List<String> done = new ArrayList<>(), skipped = new ArrayList<>();
-        work("모델을 설치하는 중…", false, () -> {
+        work("모델을 설치하는 중… 큰 파일은 몇 분 걸려요", false, () -> {
             app.engine.close();
+            app.mt.close();
             for (Uri u : us) {
                 String n = Files.name(this, u), hit = null;
                 // 같은 파일을 다시 받으면 브라우저가 이름에 (1)을 붙인다
                 for (String f : Engine.MODEL_FILES)
                     if (n.replaceAll("\\s*\\(\\d+\\)", "").equalsIgnoreCase(f)) hit = f;
+                if (n.replaceAll("\\s*\\(\\d+\\)", "").equalsIgnoreCase(Mt.FILE)) hit = Mt.FILE;
                 if (hit == null) {
                     skipped.add(n);
                     continue;
@@ -888,12 +1090,20 @@ public final class MainActivity extends Activity {
                     if (in == null || in.read(h) != 4 || h[0] != 'G' || h[1] != 'G' || h[2] != 'U' || h[3] != 'F')
                         throw new IOException(n + "은(는) 모델 파일이 아닙니다. 로그인하고 조건에 동의한 뒤 다시 받아 주세요");
                 }
-                Files.copy(this, u, new File(app.engine.modelDir(), hit));
+                File to = new File(app.engine.modelDir(), hit);
+                if (hit.equals(Mt.FILE) && app.engine.modelDir().getUsableSpace() < Mt.SIZE + (200L << 20))
+                    throw new IOException("저장 공간이 부족합니다. 1.7GB 이상 비워 주세요");
+                Files.copy(this, u, to);
+                if (hit.equals(Mt.FILE) && !app.mt.installed()) {
+                    to.delete();
+                    throw new IOException("번역 모델이 끝까지 받아지지 않았습니다. 다시 받아 주세요");
+                }
                 done.add(hit);
             }
         }, () -> {
             show(3);
             if (!skipped.isEmpty()) status("모델 파일이 아니라서 건너뜀: " + android.text.TextUtils.join(", ", skipped), Ui.WARN);
+            else if (done.contains(Mt.FILE)) status("번역 모델 설치가 끝났습니다", Ui.OK);
             else if (app.engine.installed()) status("모델 설치가 끝났습니다. 이제 목소리를 만들 수 있어요", Ui.OK);
             else status(done.size() + "개를 넣었습니다. 나머지도 넣어 주세요", Ui.MUTED);
         });
@@ -950,13 +1160,20 @@ public final class MainActivity extends Activity {
                 saveAs(SAVE, Files.name(this, u), "audio/x-wav");
             });
         } else if (code == PICK_ZIP) {
-            zip = u;
-            batchResult = "";
-            show(2);
+            openZip(u);
         } else if (code == PICK_SCRIPT) {
-            script = u;
-            batchResult = "";
-            show(2);
+            final Draft dr = app.draft;
+            if (dr == null) return;
+            final int[] n = new int[1];
+            work("대본을 읽는 중…", false, () -> {
+                n[0] = dr.fill(Files.read(this, u, 16L << 20));
+                if (n[0] == 0) throw new IOException("ZIP에 있는 파일 이름이 대본에 없습니다");
+                dr.save();
+            }, () -> {
+                batchResult = "";
+                show(2);
+                status("대본 " + n[0] + "줄을 불러왔습니다", Ui.OK);
+            });
         } else if (code == SAVE) {
             final byte[] b = pending;
             pending = null;

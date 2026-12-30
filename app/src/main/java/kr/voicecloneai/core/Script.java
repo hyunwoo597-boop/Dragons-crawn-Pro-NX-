@@ -77,7 +77,7 @@ public final class Script {
         return l;
     }
 
-    private static List<List<String>> rows(String t) {
+    static List<List<String>> rows(String t) {
         String first = t.split("\r?\n", 2)[0];
         char sep = first.indexOf('\t') >= 0 || t.indexOf('\t') >= 0 ? '\t' : ',';
         List<List<String>> out = new ArrayList<>();

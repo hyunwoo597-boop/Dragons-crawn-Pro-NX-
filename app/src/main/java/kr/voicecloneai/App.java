@@ -19,8 +19,14 @@ public final class App extends Application {
     VoiceStore voices;
     Similarity similarity;
     Asr asr;
+    Mt mt;
+    /** 일괄 더빙에서 고른 ZIP의 사본과 대본. */
+    java.io.File zip;
+    String zipName;
+    kr.voicecloneai.core.Draft draft;
     /** 자동 시험이 화면에 넣어 보는 소리. debug 빌드에서만 쓴다. */
     AudioIn.Clip testClip;
+    boolean testDraft;
     final AudioIn audioIn = new AudioIn();
 
     @Override
@@ -30,6 +36,7 @@ public final class App extends Application {
         voices = new VoiceStore(this);
         similarity = new Similarity(this);
         asr = new Asr(this);
+        mt = new Mt(this);
     }
 
     void work(Job j, java.util.function.Consumer<Throwable> done) {
@@ -52,6 +59,7 @@ public final class App extends Application {
             engine.close();
             similarity.close();
             asr.close();
+            mt.close();
         }, e -> { });
     }
 }

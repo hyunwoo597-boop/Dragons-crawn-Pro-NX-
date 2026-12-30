@@ -56,7 +56,7 @@ JNIEXPORT void JNICALL Java_kr_voicecloneai_Asr_nClose(JNIEnv *, jclass, jlong c
 
 JNIEXPORT void JNICALL Java_kr_voicecloneai_Asr_nCancel(JNIEnv *, jclass, jboolean on) { g_cancel = on == JNI_TRUE; }
 
-// 16kHz mono. "언어\n받아쓴 글"을 UTF-8 바이트로 돌려준다. 취소나 실패는 null. lang이 null이면 언어를 스스로 고른다.
+// 16kHz mono. "언어\n말이 없을 확률\n받아쓴 글"을 UTF-8 바이트로 돌려준다. 취소나 실패는 null. lang이 null이면 언어를 스스로 고른다.
 JNIEXPORT jbyteArray JNICALL Java_kr_voicecloneai_Asr_nRun(JNIEnv * env, jclass, jlong h, jfloatArray pcm, jstring lang,
                                                           jint threads) {
     whisper_context * c = reinterpret_cast<whisper_context *>(h);
@@ -85,7 +85,8 @@ JNIEXPORT jbyteArray JNICALL Java_kr_voicecloneai_Asr_nRun(JNIEnv * env, jclass,
     env->ReleaseFloatArrayElements(pcm, x, JNI_ABORT);
     if (st != 0 || g_cancel.load()) return nullptr;
     const char * code = whisper_lang_str(whisper_full_lang_id(c));
-    std::string out = std::string(code ? code : "") + "\n";
+    const float quiet_p = whisper_full_n_segments(c) > 0 ? whisper_full_get_segment_no_speech_prob(c, 0) : 1.0f;
+    std::string out = std::string(code ? code : "") + "\n" + std::to_string((int) (quiet_p * 1000)) + "\n";
     for (int i = 0; i < whisper_full_n_segments(c); ++i) out += whisper_full_get_segment_text(c, i);
     jbyteArray b = env->NewByteArray((jsize) out.size());
     if (b) env->SetByteArrayRegion(b, 0, (jsize) out.size(), reinterpret_cast<const jbyte *>(out.data()));
