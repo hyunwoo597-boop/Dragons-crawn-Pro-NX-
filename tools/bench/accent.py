@@ -2,7 +2,6 @@
 import csv,random,torch,pyworld
 from common import *
 who=int(sys.argv[1]);stage=sys.argv[2]
-if stage=="gen":
 P=None if stage!='gen' else subprocess.Popen(['java','-Dfile.encoding=UTF-8','-Dstdout.encoding=UTF-8','-cp','o','HqTool',os.path.abspath('h/libvchq.so'),'t.gguf','c.gguf'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
 def cmd(*c):
     P.stdin.write('\t'.join(map(str,c))+'\n');P.stdin.flush();r=P.stdout.readline().strip()

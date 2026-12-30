@@ -22,7 +22,7 @@ if which=='chatter':
 elif which=='open':
     sys.path.insert(0,'OpenVoice')
     from openvoice.api import ToneColorConverter
-    m=ToneColorConverter('ov/config.json',device='cpu',enable_watermark=False) if 0 else ToneColorConverter('ov/config.json',device='cpu');m.watermark_model=None;m.load_ckpt('ov/checkpoint.pth')
+    m=ToneColorConverter('ov/config.json',device='cpu');m.watermark_model=None;m.load_ckpt('ov/checkpoint.pth')
     g=m.extract_se(['ref.wav'])
     for l in S:
         m.convert(l[4],m.extract_se([l[4]]),g,output_path='x.wav',tau=0.3);y,r=sf.read('x.wav');put('OV',l,y,r)
