@@ -1,0 +1,42 @@
+name: 번역 모델 비교
+on:
+  push:
+    branches: [voice-clone-ai]
+    paths: ['tools/bench/**', '.github/workflows/translate-bench.yml']
+permissions:
+  contents: read
+jobs:
+  llm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {n: midm-mini, u: "mykor/Midm-2.0-Mini-Instruct-gguf/resolve/main/Midm-2.0-Mini-Instruct-Q4_K_M.gguf"}
+          - {n: kanana-2.1b, u: "DevQuasar-17/kakaocorp.kanana-1.5-2.1b-instruct-2505-GGUF/resolve/main/kakaocorp.kanana-1.5-2.1b-instruct-2505.Q4_K_M.gguf"}
+          - {n: qwen3.5-2b, u: "unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf"}
+          - {n: qwen3.5-4b, u: "unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf"}
+          - {n: gemma4-e2b-q2, u: "unsloth/gemma-4-E2B-it-qat-mobile-GGUF/resolve/main/gemma-4-E2B-it-qat-UD-Q2_K_XL.gguf"}
+          - {n: gemma4-e2b-q4, u: "unsloth/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_K_M.gguf"}
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          T=$(gh api repos/ggml-org/llama.cpp/releases --jq '[.[]|select(any(.assets[];.name|test("bin-ubuntu-x64\\.(zip|tar\\.gz)$")))][0].tag_name')
+          echo "llama.cpp $T $(gh api repos/ggml-org/llama.cpp/commits/$T --jq .sha)"
+          mkdir a llama; gh release download "$T" -R ggml-org/llama.cpp -D a -p 'llama-*-bin-ubuntu-x64.*'
+          cd a; for f in *; do case $f in *.zip) unzip -q $f;; *.tar.gz) tar xzf $f;; esac; done; cd ..
+          cp -a "$(dirname "$(find a -name llama-server -type f | head -1)")"/. llama/
+          python3 tools/bench/bench.py ${{ matrix.n }} https://huggingface.co/${{ matrix.u }}
+  firefox:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.10'}
+      - run: |
+          sudo apt-get install -y -qq zstd >/dev/null; pip install -q bergamot
+          python tools/bench/fx.py
