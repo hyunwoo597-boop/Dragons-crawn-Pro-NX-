@@ -127,6 +127,24 @@ public class CoreTest {
             Draft g = Draft.open(new File(a[0]), dd);
             int noisy = 0, broken = 0; for (Draft.Item q : g.items) { if (q.note.equals(Draft.NOISE)) noisy++; if (q.note.startsWith(Draft.BROKEN)) broken++; }
             ok(g.items.size() == 156 && broken == 0, "실제 게임 ZIP 156개 (잡음 표시 " + noisy + "개)");
+            // 게임 파일 다시 만들기: 풀어서 다시 압축해 넣은 뒤, 다시 풀어 원래 샘플과 견준다
+            Map<String, byte[]> gz = unzip(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(a[0]))); byte[] dat = gz.get("NISDIGI.DAT");
+            Map<Integer, byte[]> snd = new HashMap<>(); long was = 0, is = 0;
+            for (String q : gz.keySet()) if (q.contains("NIS_")) { byte[] w = Nis.restore(q, gz.get(q)); byte[] pcm = Arrays.copyOfRange(w, 44, w.length); snd.put(Integer.parseInt(q.replaceAll(".*NIS_|\\.wav", "")), pcm); byte[] enc = NisDat.encode(pcm); was += gz.get(q).length - 51; is += enc.length; }
+            byte[] w0 = gz.get("voice_wav/NIS_27001.wav"), e0 = NisDat.encode(snd.get(27001)); ok(e0.length <= w0.length - 51, "한 개 압축 " + e0.length + " / " + (w0.length - 51));
+            ok(snd.size() == 71 && is <= was, "게임 압축 다시 하기: 원래 " + was + "바이트, 새로 " + is + "바이트");
+            Map<Integer, byte[]> one = new HashMap<>(); one.put(27001, snd.get(27001)); byte[] nd = NisDat.rebuild(dat, one);
+            Map<Integer, byte[]> loud = new HashMap<>(); Random rn = new Random(1); byte[] ns = new byte[snd.get(27005).length]; for (int i = 0; i < ns.length; i++) ns[i] = (byte) (128 + 90 * Math.sin(i * .3) + 20 * rn.nextGaussian()); loud.put(27005, ns);
+            for (byte[] gd : new byte[][]{dat, NisDat.rebuild(dat, snd), nd, NisDat.rebuild(dat, loud)}) {
+                int ix = le(gd, 0, 4), pp = ix + le(gd, ix + 6, 2), cnt = le(gd, pp, 2), good = 0, close = 0; pp += 2;
+                for (int k = 0; k < cnt; k++, pp += 11) {
+                    int id = le(gd, pp, 2), off = le(gd, pp + 2, 4), len = le(gd, pp + 6, 2), sum = 0; for (int i = 0; i <= len; i++) sum += gd[off + i];
+                    byte[] w = new byte[44 + len - 6]; byte[] h = Wav.write(new float[1], 11000, 8, 1, false); System.arraycopy(h, 0, w, 0, 44); System.arraycopy(gd, off + 7, w, 44, len - 6);
+                    byte[] back = Nis.restore("NIS_" + id + ".wav", w); if ((sum & 255) != 255 || back == w) continue; good++;
+                    byte[] want = snd.get(id); int off1 = 0; if (back.length - 44 == want.length) { for (int i = 0; i < want.length; i++) if (Math.abs((back[44 + i] & 255) - (want[i] & 255)) > 1) off1++; if (off1 == 0) close++; }
+                }
+                ok(ix + le(gd, 4, 2) == gd.length && cnt == 71 && good == 71 && close >= 70, "NISDIGI.DAT 다시 만들기: " + good + "개 모두 풀림, 원래 소리와 같음 " + close + ", " + gd.length + "바이트");
+            }
             if (a.length > 1) try (ZipFile z = new ZipFile(a[0]); ZipFile w = new ZipFile(a[1])) {
                 int same = 0; Map<String, ZipEntry> m = new HashMap<>(); for (ZipEntry e : Collections.list(w.entries())) m.put(e.getName().substring(e.getName().lastIndexOf('/') + 1), e);
                 for (ZipEntry e : Collections.list(z.entries())) { ZipEntry fz = m.get(e.getName().substring(e.getName().lastIndexOf('/') + 1)); if (fz == null) continue;
@@ -138,4 +156,6 @@ public class CoreTest {
         }
         System.out.println(n + "개 시험 통과");
     }
+
+    static int le(byte[] b, int at, int n) { int v = 0; for (int i = 0; i < n; i++) v |= (b[at + i] & 255) << 8 * i; return v; }
 }

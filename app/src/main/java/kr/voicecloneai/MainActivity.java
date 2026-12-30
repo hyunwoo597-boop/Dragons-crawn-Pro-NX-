@@ -1160,6 +1160,8 @@ public final class MainActivity extends Activity {
             if (r.scored > 0) t.append(String.format(Locale.ROOT, "\n닮은 정도 평균 %.2f", r.sum / r.scored));
             if (r.low > 0) t.append("\n다른 목소리에 가까운 파일 ").append(r.low).append("개");
             if (r.cut > 0) t.append("\n끝이 잘린 파일 ").append(r.cut).append("개: 대사를 줄여 보세요");
+            if (r.inGame > 0) t.append("\n게임 파일 NISDIGI.DAT에 한국어 음성 ").append(r.inGame).append("개를 넣었습니다. 결과 ZIP에서 꺼내 게임 폴더에 덮어쓰세요(원본은 따로 보관)");
+            if (r.inGame < 0) t.append("\nNISDIGI.DAT에는 넣지 못했습니다: ").append(r.gameNote);
             if (r.failed > 0) t.append("\n실패 ").append(r.failed).append("개: 원본을 넣었습니다");
             if (!r.unused.isEmpty()) t.append("\nZIP에서 못 찾은 대본 줄 ").append(r.unused.size()).append("개");
             t.append("\n자세한 내용은 ZIP 안의 ‘더빙_결과.txt’에 있습니다.");

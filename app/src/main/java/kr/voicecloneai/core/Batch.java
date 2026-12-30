@@ -52,6 +52,9 @@ public final class Batch {
 
     public static final class Report {
         public int made, reused, copied, cut, failed;
+        /** 게임 파일(NISDIGI.DAT)에 넣은 음성 수. -1이면 넣지 못함. */
+        public int inGame;
+        public String gameNote = "";
         public boolean cancelled;
         /** 닮은 정도를 잰 파일 수와 합계, 그리고 0.40보다 낮은 파일 수. */
         public int scored, low;
@@ -249,14 +252,15 @@ public final class Batch {
             try (ZipOutputStream zo = new ZipOutputStream(out, StandardCharsets.UTF_8)) {
                 for (ZipEntry e : all) {
                     File f = ready.get(e.getName());
-                    if (f == null && !o.keepOthers) continue;
-                    byte[] b = f != null ? load(f) : read(z, e);
+                    byte[] game = f == null && !ready.isEmpty() && NisDat.matches(e.getName()) ? intoGame(read(z, e), ready, rep) : null;
+                    if (f == null && game == null && !o.keepOthers) continue;
+                    byte[] b = f != null ? load(f) : game != null ? game : read(z, e);
                     total += b.length;
                     if (total > MAX_TOTAL) throw new IOException("결과가 너무 큽니다");
                     zo.putNextEntry(new ZipEntry(e.getName()));
                     zo.write(b);
                     zo.closeEntry();
-                    if (f == null) rep.copied++;
+                    if (f == null && game == null) rep.copied++;
                 }
                 String name = "더빙_결과.txt";
                 boolean clash = false;
@@ -271,9 +275,36 @@ public final class Batch {
         return rep;
     }
 
+    private static final java.util.regex.Pattern NIS = java.util.regex.Pattern.compile("(?i)(?:.*/)?NIS_(\\d{1,5})\\.wav");
+
+    /** 더빙한 NIS_번호.wav를 게임 파일에 넣는다. 못 넣으면 이유를 적고 null. */
+    private static byte[] intoGame(byte[] dat, java.util.Map<String, File> ready, Report rep) throws IOException {
+        java.util.Map<Integer, byte[]> m = new java.util.HashMap<>();
+        for (java.util.Map.Entry<String, File> e : ready.entrySet()) {
+            java.util.regex.Matcher k = NIS.matcher(e.getKey().replace('\\', '/'));
+            if (!k.matches()) continue;
+            float[] x = Wav.parse(load(e.getValue())).mono;
+            byte[] b = new byte[x.length];
+            for (int i = 0; i < b.length; i++) b[i] = (byte) Math.max(0, Math.min(255, Math.round(x[i] * 128 + 128)));
+            m.put(Integer.parseInt(k.group(1)), b);
+        }
+        if (m.isEmpty()) return null;
+        try {
+            byte[] r = NisDat.rebuild(dat, m);
+            rep.inGame = m.size();
+            return r;
+        } catch (IOException x) {
+            rep.inGame = -1;
+            rep.gameNote = String.valueOf(x.getMessage());
+            return null;
+        }
+    }
+
     static String reportText(Report r) {
         StringBuilder sb = new StringBuilder("\uFEFF새로 만듦 " + r.made + ", 이어서 사용 " + r.reused + ", 끝이 잘림 " + r.cut
-                + ", 실패 " + r.failed + ", 원본 그대로 " + r.copied + "\r\n\r\n파일명\t상태\t닮은 정도(1에 가까울수록 닮음)\t참고\r\n");
+                + ", 실패 " + r.failed + ", 원본 그대로 " + r.copied
+                + (r.inGame > 0 ? ", NISDIGI.DAT에 넣음 " + r.inGame : r.inGame < 0 ? ", NISDIGI.DAT에 넣지 못함: " + r.gameNote : "")
+                + "\r\n\r\n파일명\t상태\t닮은 정도(1에 가까울수록 닮음)\t참고\r\n");
         for (String s : r.rows) sb.append(s).append("\r\n");
         for (String s : r.unused) sb.append(s).append("\tZIP에 없음\t\t\r\n");
         return sb.toString();
