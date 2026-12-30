@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- 자동 시험용. DUMP 권한이 있는 adb만 부를 수 있고 판매용(release) 빌드에는 들어가지 않는다. -->
+        <receiver android:name=".SelfTest" android:exported="true" android:permission="android.permission.DUMP" />
+    </application>
+</manifest>

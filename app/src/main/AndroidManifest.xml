@@ -5,6 +5,7 @@
     <!-- 인터넷 권한은 일부러 넣지 않는다: 녹음과 문장이 휴대폰 밖으로 나갈 수 없다. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <application
