@@ -1,0 +1,889 @@
+package kr.voicecloneai;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.res.AssetManager;
+import android.net.Uri;
+import android.os.Bundle;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.WindowManager;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+import kr.voicecloneai.core.Batch;
+import kr.voicecloneai.core.Dsp;
+import kr.voicecloneai.core.Script;
+import kr.voicecloneai.core.Wav;
+
+public final class MainActivity extends Activity {
+    private static final int PICK_MODEL = 1, PICK_SOUND = 2, PICK_ORIGINAL = 3, PICK_ZIP = 4, PICK_SCRIPT = 5, SAVE = 6,
+            SAVE_BATCH = 7, ASK_MIC = 8;
+    private static final String[] TABS = {"목소리", "말하기", "일괄 더빙", "설정"};
+    private static final String[] LANGS = {"ko", "en"}, LANG_NAMES = {"한국어", "영어"};
+    /** 엔진 2.1.0과 짝이 맞는 모델 판. */
+    private static final String MODEL_URL =
+            "https://huggingface.co/neuphonic/neutts-mini-1/resolve/0d00c58515ae2063ef41a9781a64005a0bab6ed0/";
+    private static final String MODEL_PAGE = "https://huggingface.co/neuphonic/neutts-mini-1";
+
+    private App app;
+    private Ui ui;
+    private SharedPreferences prefs;
+    private final Player player = new Player();
+    private LinearLayout page, tabs;
+    private TextView status;
+    private ProgressBar bar;
+    private TextView cancel;
+    private int tab;
+    private boolean busy;
+    private volatile boolean cancelled;
+
+    // 새 목소리
+    private AudioIn.Clip clip;
+    private String newName = "", newText = "";
+    private int newLang;
+    private double cutFrom, cutTo;
+    // 말하기
+    private String say = "";
+    private long seed;
+    private float[] spoken;
+    private double likeness;
+    // 일괄
+    private Uri zip, script;
+    private boolean exact = true, keep = true;
+    private String batchResult = "";
+    // 저장 대기
+    private byte[] pending;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        app = (App) getApplication();
+        ui = new Ui(this);
+        prefs = getSharedPreferences("app", MODE_PRIVATE);
+        say = prefs.getString("say", "");
+
+        LinearLayout root = ui.column();
+        root.setBackgroundColor(Ui.BG);
+        root.setOnApplyWindowInsetsListener((v, in) -> {
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets i = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime()
+                        | WindowInsets.Type.displayCutout());
+                v.setPadding(i.left, i.top, i.right, i.bottom);
+            } else v.setPadding(in.getSystemWindowInsetLeft(), in.getSystemWindowInsetTop(), in.getSystemWindowInsetRight(),
+                    in.getSystemWindowInsetBottom());
+            return in;
+        });
+        ScrollView sv = new ScrollView(this);
+        sv.setFillViewport(true);
+        page = ui.column();
+        page.setPadding(ui.px(16), ui.px(8), ui.px(16), ui.px(24));
+        sv.addView(page);
+        root.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+
+        LinearLayout st = ui.row();
+        st.setPadding(ui.px(16), ui.px(6), ui.px(8), ui.px(6));
+        LinearLayout sc = ui.column();
+        status = ui.text("", 14, Ui.MUTED);
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        status.setMaxLines(3);
+        sc.addView(status);
+        bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        bar.setProgressTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
+        bar.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
+        bar.setVisibility(View.GONE);
+        sc.addView(bar);
+        ui.cell(st, sc, 1);
+        cancel = ui.button("취소", false, v -> {
+            cancelled = true;
+            Engine.cancel(true);
+            status("취소하는 중…", Ui.MUTED);
+        });
+        cancel.setVisibility(View.GONE);
+        ui.cell(st, cancel, 0);
+        root.addView(st);
+
+        tabs = ui.row();
+        tabs.setBackgroundColor(Ui.CARD);
+        tabs.setPadding(ui.px(6), ui.px(4), ui.px(6), ui.px(4));
+        for (int i = 0; i < TABS.length; i++) {
+            final int k = i;
+            TextView t = ui.button(TABS[i], false, v -> show(k));
+            t.setBackground(ui.box(Ui.CARD, 12));
+            t.setPadding(0, ui.px(8), 0, ui.px(8));
+            t.setTextSize(14);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, ui.px(50), 1);
+            tabs.addView(t, p);
+        }
+        root.addView(tabs);
+        setContentView(root);
+        show(app.engine.installed() ? (app.voices.list().isEmpty() ? 0 : 1) : 3);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        app.audioIn.stop();
+        prefs.edit().putString("say", say).apply();
+    }
+
+    @Override
+    protected void onDestroy() {
+        player.stop();
+        super.onDestroy();
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        if (busy) moveTaskToBack(true);
+        else super.onBackPressed();
+    }
+
+    // ---- 공통 ----
+
+    private void show(int t) {
+        tab = t;
+        for (int i = 0; i < tabs.getChildCount(); i++) {
+            TextView v = (TextView) tabs.getChildAt(i);
+            v.setTextColor(i == t ? Ui.ACCENT : Ui.MUTED);
+            v.setSelected(i == t);
+        }
+        page.removeAllViews();
+        if (t == 0) voicesPage();
+        else if (t == 1) speakPage();
+        else if (t == 2) batchPage();
+        else settingsPage();
+    }
+
+    private void status(String s, int color) {
+        status.setText(s);
+        status.setTextColor(color);
+    }
+
+    private void toast(String s) {
+        Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
+    }
+
+    private static String why(Throwable e) {
+        if (e instanceof OutOfMemoryError) return "메모리가 부족합니다. 다른 앱을 닫고 다시 해 보세요";
+        if (e instanceof LinkageError) return "이 기기에서는 엔진을 쓸 수 없습니다(64비트 ARM 필요)";
+        String m = e.getMessage();
+        return m == null || m.isEmpty() ? e.getClass().getSimpleName() : m;
+    }
+
+    /** 오래 걸리는 일을 뒤에서 한다. 끝나면 화면을 새로 그린다. */
+    private void work(String doing, boolean canCancel, App.Job job, Runnable ok) {
+        if (busy) {
+            toast("앞의 작업이 끝난 뒤에 해 주세요");
+            return;
+        }
+        busy = true;
+        cancelled = false;
+        status(doing, Ui.MUTED);
+        bar.setIndeterminate(true);
+        bar.setVisibility(View.VISIBLE);
+        cancel.setVisibility(canCancel ? View.VISIBLE : View.GONE);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        app.work(() -> {
+            if (canCancel) Engine.cancel(cancelled);
+            job.run();
+        }, e -> {
+            busy = false;
+            bar.setVisibility(View.GONE);
+            cancel.setVisibility(View.GONE);
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            if (isDestroyed()) return;
+            if (e == null) {
+                status("", Ui.MUTED);
+                ok.run();
+            } else status(why(e), Ui.WARN);
+        });
+    }
+
+    private void progress(int done, int total, String what) {
+        app.ui.post(() -> {
+            if (cancelled || !busy) return;
+            bar.setIndeterminate(false);
+            bar.setMax(Math.max(1, total));
+            bar.setProgress(done);
+            status(done + " / " + total + "  " + what, Ui.MUTED);
+        });
+    }
+
+    private void pick(int code, String type, boolean many) {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type)
+                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, many);
+        start(i, code);
+    }
+
+    private void saveAs(int code, String name, String type) {
+        start(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type)
+                .putExtra(Intent.EXTRA_TITLE, name), code);
+    }
+
+    @SuppressWarnings("deprecation")
+    private void start(Intent i, int code) {
+        try {
+            startActivityForResult(i, code);
+        } catch (ActivityNotFoundException e) {
+            toast("이 작업을 할 수 있는 앱이 없습니다");
+        }
+    }
+
+    private void open(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (ActivityNotFoundException e) {
+            toast("브라우저를 열 수 없습니다");
+        }
+    }
+
+    private boolean needModel() {
+        if (app.engine.installed()) return false;
+        LinearLayout c = ui.card(page);
+        c.addView(ui.title("모델 설치가 먼저예요"));
+        ui.add(c, ui.note("음성 AI 모델 파일 3개(약 130MB)를 한 번만 설치하면 그 뒤로는 인터넷 없이 됩니다."), 6);
+        ui.add(c, ui.button("설정으로 가기", true, v -> show(3)), 12);
+        return true;
+    }
+
+    private interface Text {
+        void set(String s);
+    }
+
+    private static void watch(EditText e, Text t) {
+        e.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+
+            public void onTextChanged(CharSequence s, int a, int b, int c) { }
+
+            public void afterTextChanged(android.text.Editable s) { t.set(s.toString()); }
+        });
+    }
+
+    // ---- 목소리 ----
+
+    private void voicesPage() {
+        if (needModel()) return;
+        newVoiceCard();
+        List<VoiceStore.Voice> l = app.voices.list();
+        ui.add(page, ui.title("내 목소리 " + l.size() + "개"), 22);
+        if (l.isEmpty()) ui.add(page, ui.note("아직 없습니다. 위에서 첫 목소리를 만들어 보세요."), 6);
+        for (VoiceStore.Voice v : l) {
+            LinearLayout c = ui.card(page);
+            c.addView(ui.title(v.name));
+            ui.add(c, ui.note((v.lang.equals("ko") ? "한국어" : v.lang.equals("en") ? "영어" : v.lang) + " 녹음 · “" + v.transcript + "”"), 4);
+            if (v.warnings != 0) ui.add(c, ui.text(warnings(v.warnings), 14, Ui.WARN), 6);
+            LinearLayout r = ui.row();
+            ui.cell(r, ui.button("원본 듣기", false, x -> playReference(v)), 1);
+            ui.cell(r, ui.button("이 목소리로 말하기", false, x -> {
+                prefs.edit().putString("voice", v.id).apply();
+                show(1);
+            }), 1.4f);
+            ui.add(c, r, 12);
+            LinearLayout r2 = ui.row();
+            ui.cell(r2, ui.button("삭제", false, x -> confirmDelete(v)), 1);
+            ui.add(c, r2, 8);
+        }
+    }
+
+    private void confirmDelete(VoiceStore.Voice v) {
+        new AlertDialog.Builder(this).setTitle("‘" + v.name + "’ 목소리를 삭제할까요?")
+                .setMessage("목소리 파일과 원본 녹음이 함께 지워지고 되돌릴 수 없습니다.")
+                .setNegativeButton("그만두기", null)
+                .setPositiveButton("삭제", (d, w) -> work("삭제하는 중…", false, () -> {
+                    app.engine.forgetVoice(v.id);
+                    app.voices.delete(v);
+                }, () -> show(tab))).show();
+    }
+
+    static String warnings(int w) {
+        StringBuilder s = new StringBuilder();
+        String[] m = {"말한 시간이 3초보다 짧아 덜 닮을 수 있어요", "15초보다 길어 만드는 속도가 느려져요", "앞이나 뒤에 다른 소리가 섞인 것 같아요",
+                "단어 위치가 조금 어긋날 수 있어요", "적은 내용이 녹음과 다른 것 같아요. 들은 그대로 적었는지 확인하세요", "잡음이 있어 만든 목소리에도 들려요",
+                "전화 음질이라 만든 목소리도 비슷하게 들려요", "울림이 커서 만든 목소리도 울려요"};
+        for (int i = 0; i < m.length; i++) if ((w >> i & 1) != 0) s.append(s.length() > 0 ? "\n" : "").append("• ").append(m[i]);
+        return s.toString();
+    }
+
+    private void playReference(VoiceStore.Voice v) {
+        try {
+            Wav w = Wav.parse(VoiceStore.readFile(v.reference()));
+            player.play(w.mono, w.sampleRate);
+        } catch (IOException e) {
+            status(why(e), Ui.WARN);
+        }
+    }
+
+    private void newVoiceCard() {
+        LinearLayout c = ui.card(page);
+        c.addView(ui.title("새 목소리 만들기"));
+        ui.add(c, ui.note("한 사람이 조용한 곳에서 5~8초 말한 소리가 가장 잘 닮습니다. 같은 사람의 짧은 파일은 여러 개를 함께 고르면 이름순으로 이어집니다."), 6);
+        LinearLayout r = ui.row();
+        ui.cell(r, ui.button(app.audioIn.isRecording() ? "녹음 끝내기" : "녹음하기", app.audioIn.isRecording(), v -> toggleRecord()), 1);
+        ui.cell(r, ui.button("파일 고르기", false, v -> pick(PICK_SOUND, "*/*", true)), 1);
+        ui.add(c, r, 12);
+        if (clip == null) return;
+
+        WaveView wv = new WaveView(this, Ui.ACCENT, 0xFF4A505B);
+        wv.setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.px(64)));
+        ui.add(c, wv, 14);
+        wv.show(clip.x);
+        TextView len = ui.note("");
+        Runnable upd = () -> {
+            double d = cutTo - cutFrom;
+            wv.range(cutFrom / clip.seconds(), cutTo / clip.seconds());
+            len.setText(String.format(Locale.ROOT, "전체 %.1f초 중 %.1f초 사용%s", clip.seconds(), Math.max(0, d),
+                    d > 20 ? " · 20초 이하로 줄여 주세요" : ""));
+            len.setTextColor(d > 20 || d <= 0 ? Ui.WARN : Ui.MUTED);
+        };
+        LinearLayout t = ui.row();
+        EditText a = seconds(cutFrom), b = seconds(cutTo);
+        ui.cell(t, ui.note("시작(초)"), 0);
+        ui.cell(t, a, 1);
+        ui.cell(t, ui.note("끝(초)"), 0);
+        ui.cell(t, b, 1);
+        watch(a, s -> { cutFrom = number(s, 0); upd.run(); });
+        watch(b, s -> { cutTo = number(s, clip.seconds()); upd.run(); });
+        ui.add(c, t, 8);
+        ui.add(c, len, 6);
+        upd.run();
+        if (Dsp.looksLikeNoise(clip.x))
+            ui.add(c, ui.text("말소리가 아니라 잡음처럼 보입니다. 게임에서 꺼낸 파일이면 압축이 덜 풀렸을 수 있어요.", 14, Ui.WARN), 6);
+        ui.add(c, ui.button("듣기", false, v -> {
+            AudioIn.Clip k = clip.cut(cutFrom, cutTo);
+            player.play(k.x, k.rate);
+        }), 8);
+
+        ui.add(c, ui.note("녹음에서 말한 언어"), 16);
+        LinearLayout lr = ui.row();
+        for (int i = 0; i < LANGS.length; i++) {
+            final int k = i;
+            ui.cell(lr, ui.button(LANG_NAMES[i], newLang == i, v -> { newLang = k; show(0); }), 1);
+        }
+        ui.add(c, lr, 6);
+        if (newLang == 1) ui.add(c, ui.note("영어 녹음으로도 한국어를 말하게 할 수 있지만, 한국어 녹음보다 발음이 불안정할 수 있어요."), 6);
+        EditText tx = ui.field("녹음에서 말한 내용을 들은 그대로 적어 주세요", 2);
+        tx.setText(newText);
+        watch(tx, s -> newText = s);
+        ui.add(c, tx, 10);
+        EditText nm = ui.field("목소리 이름 (예: 내 목소리)", 1);
+        nm.setText(newName);
+        watch(nm, s -> newName = s);
+        ui.add(c, nm, 10);
+        CheckBox own = ui.check("내 목소리이거나, 목소리 주인에게 사용 허락을 받았습니다", false);
+        ui.add(c, own, 8);
+        ui.add(c, ui.button("목소리 만들기", true, v -> {
+            if (!own.isChecked()) status("목소리 사용 허락 여부를 확인해 주세요", Ui.WARN);
+            else createVoice();
+        }), 8);
+    }
+
+    private EditText seconds(double v) {
+        EditText e = ui.field("", 1);
+        e.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        e.setText(String.format(Locale.ROOT, "%.1f", v));
+        return e;
+    }
+
+    private static double number(String s, double other) {
+        try {
+            return Double.parseDouble(s.trim());
+        } catch (NumberFormatException e) {
+            return other;
+        }
+    }
+
+    private void createVoice() {
+        String name = newName.trim(), text = newText.trim().replaceAll("\\s+", " ");
+        if (text.isEmpty()) { status("녹음에서 말한 내용을 적어 주세요", Ui.WARN); return; }
+        if (name.isEmpty()) { status("목소리 이름을 적어 주세요", Ui.WARN); return; }
+        if (app.voices.byName(name) != null) { status("같은 이름의 목소리가 이미 있습니다", Ui.WARN); return; }
+        AudioIn.Clip k = clip.cut(cutFrom, cutTo);
+        if (k.seconds() > 20.05) { status("20초 이하로 줄여 주세요", Ui.WARN); return; }
+        if (k.seconds() < 1) { status("소리가 너무 짧습니다", Ui.WARN); return; }
+        VoiceStore.Voice nv = app.voices.draft(name, text, LANGS[newLang]);
+        work("목소리의 음색을 분석하는 중…", false, () -> {
+            nv.sourceRate = k.sourceRate;
+            nv.warnings = app.engine.createVoice(k.x, k.rate, text, nv.lang, nv.file());
+            app.voices.save(nv, k.x, k.rate);
+        }, () -> {
+            clip = null;
+            newName = newText = "";
+            prefs.edit().putString("voice", nv.id).apply();
+            show(0);
+            status("‘" + name + "’ 목소리를 만들었습니다", Ui.OK);
+        });
+    }
+
+    private void toggleRecord() {
+        if (app.audioIn.isRecording()) {
+            app.audioIn.stop();
+            return;
+        }
+        if (busy) { toast("앞의 작업이 끝난 뒤에 해 주세요"); return; }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, ASK_MIC);
+            return;
+        }
+        player.stop();
+        busy = true;
+        final AudioIn.Clip[] got = new AudioIn.Clip[1];
+        app.work(() -> {
+            app.ui.postDelayed(() -> { if (tab == 0) show(0); }, 150);
+            got[0] = app.audioIn.record(20, (s, p) -> app.ui.post(() -> {
+                if (app.audioIn.isRecording()) status(String.format(Locale.ROOT, "녹음 중 %.1f초 %s", s,
+                        p > 0.98 ? "· 소리가 너무 커요" : p < 0.02 ? "· 소리가 작아요" : ""), p > 0.98 ? Ui.WARN : Ui.ACCENT);
+            }));
+        }, e -> {
+            busy = false;
+            if (isDestroyed()) return;
+            if (e != null) status(why(e), Ui.WARN);
+            else {
+                status("", Ui.MUTED);
+                use(got[0]);
+            }
+            if (tab == 0) show(0);
+        });
+    }
+
+    private void use(AudioIn.Clip k) {
+        clip = k;
+        cutFrom = 0;
+        cutTo = Math.min(k.seconds(), 20);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] p, int[] r) {
+        super.onRequestPermissionsResult(code, p, r);
+        if (code != ASK_MIC) return;
+        if (r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED) toggleRecord();
+        else status("녹음하려면 휴대폰 설정에서 마이크 권한을 허용해 주세요. 파일 고르기는 권한 없이 됩니다", Ui.WARN);
+    }
+
+    // ---- 말하기 ----
+
+    private VoiceStore.Voice chosen() {
+        String id = prefs.getString("voice", "");
+        List<VoiceStore.Voice> l = app.voices.list();
+        for (VoiceStore.Voice v : l) if (v.id.equals(id)) return v;
+        return l.isEmpty() ? null : l.get(0);
+    }
+
+    /** 목소리 고르기 단추. 목소리가 없으면 만들라고 안내하고 false. */
+    private boolean voicePicker(LinearLayout c) {
+        VoiceStore.Voice v = chosen();
+        if (v == null) {
+            c.addView(ui.title("목소리를 먼저 만들어 주세요"));
+            ui.add(c, ui.button("목소리 만들기", true, x -> show(0)), 12);
+            return false;
+        }
+        c.addView(ui.note("목소리"));
+        ui.add(c, ui.button(v.name + "  ▾", false, x -> {
+            List<VoiceStore.Voice> l = app.voices.list();
+            String[] n = new String[l.size()];
+            for (int i = 0; i < n.length; i++) n[i] = l.get(i).name;
+            new AlertDialog.Builder(this).setTitle("목소리 고르기").setItems(n, (d, i) -> {
+                prefs.edit().putString("voice", l.get(i).id).apply();
+                spoken = null;
+                show(tab);
+            }).show();
+        }), 6);
+        return true;
+    }
+
+    private void speakPage() {
+        if (needModel()) return;
+        LinearLayout c = ui.card(page);
+        if (!voicePicker(c)) return;
+        EditText t = ui.field("이 목소리로 말할 한국어 문장", 4);
+        t.setText(say);
+        watch(t, s -> say = s);
+        ui.add(c, t, 12);
+        ui.add(c, ui.button("음성 만들기", true, v -> { seed = 0; speak(); }), 12);
+        if (spoken == null) return;
+
+        LinearLayout r = ui.card(page);
+        r.addView(ui.title("결과"));
+        WaveView wv = new WaveView(this, Ui.OK, 0xFF4A505B);
+        wv.setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.px(64)));
+        ui.add(r, wv, 8);
+        wv.show(spoken);
+        ui.add(r, ui.text(Similarity.text(likeness), 16, Double.isNaN(likeness) ? Ui.MUTED : likeness >= Similarity.CLOSE ? Ui.OK
+                : likeness >= Similarity.FAIR ? Ui.TEXT : Ui.WARN), 8);
+        ui.add(r, ui.note(String.format(Locale.ROOT, "%.1f초 · 24kHz", spoken.length / (double) Engine.RATE)), 4);
+        LinearLayout p = ui.row();
+        VoiceStore.Voice v = chosen();
+        ui.cell(p, ui.button("만든 음성", true, x -> player.play(spoken, Engine.RATE)), 1);
+        ui.cell(p, ui.button("원본 녹음", false, x -> playReference(v)), 1);
+        ui.add(r, p, 10);
+        ui.add(r, ui.button("다른 느낌으로 다시 만들기", false, x -> { seed++; speak(); }), 8);
+        ui.add(r, ui.button("WAV로 저장", false, x -> {
+            pending = Wav.write(spoken, Engine.RATE, 16, 1, false);
+            saveAs(SAVE, "voice.wav", "audio/x-wav");
+        }), 8);
+        ui.add(r, ui.button("게임 원본 WAV에 맞춰 저장", false, x -> pick(PICK_ORIGINAL, "*/*", false)), 8);
+        ui.add(r, ui.note("원본 WAV를 고르면 같은 음질 규격, 음량, 길이로 맞춰 저장합니다."), 6);
+    }
+
+    private void speak() {
+        String text = say.trim();
+        VoiceStore.Voice v = chosen();
+        if (text.isEmpty()) { status("말할 문장을 적어 주세요", Ui.WARN); return; }
+        if (v == null) return;
+        player.stop();
+        final float[][] out = new float[1][];
+        final double[] like = {Double.NaN};
+        final long s = seed;
+        work("음성을 만드는 중…", true, () -> {
+            out[0] = app.engine.speak(v, text, s);
+            like[0] = app.similarity.score(v, out[0], Engine.RATE);
+        }, () -> {
+            spoken = out[0];
+            likeness = like[0];
+            if (tab == 1) show(1);
+            player.play(spoken, Engine.RATE);
+        });
+    }
+
+    // ---- 일괄 더빙 ----
+
+    private void batchPage() {
+        if (needModel()) return;
+        LinearLayout c = ui.card(page);
+        if (!voicePicker(c)) return;
+        ui.add(c, ui.note("대본에 목소리 이름을 적은 줄은 그 목소리로, 비워 둔 줄은 위의 목소리로 만듭니다."), 6);
+
+        LinearLayout f = ui.card(page);
+        f.addView(ui.title("1. 음성 ZIP"));
+        ui.add(f, ui.button(zip == null ? "ZIP 고르기" : Files.name(this, zip), false, v -> pick(PICK_ZIP, "*/*", false)), 10);
+        if (zip != null) {
+            ui.add(f, ui.button("빈 대본 만들기", false, v -> template()), 8);
+            ui.add(f, ui.note("ZIP 안의 WAV 목록이 든 표를 저장합니다. ‘한국어 대사’ 칸을 채워 주세요."), 6);
+        }
+        LinearLayout s = ui.card(page);
+        s.addView(ui.title("2. 대본"));
+        ui.add(s, ui.button(script == null ? "대본 고르기 (TSV, CSV)" : Files.name(this, script), false,
+                v -> pick(PICK_SCRIPT, "*/*", false)), 10);
+
+        LinearLayout o = ui.card(page);
+        o.addView(ui.title("3. 만들기"));
+        CheckBox ex = ui.check("원본과 똑같은 길이로 맞추기", exact);
+        ex.setOnCheckedChangeListener((b, on) -> exact = on);
+        ui.add(o, ex, 6);
+        CheckBox kp = ui.check("대사가 없는 파일은 원본 그대로 넣기", keep);
+        kp.setOnCheckedChangeListener((b, on) -> keep = on);
+        ui.add(o, kp, 0);
+        TextView go = ui.button("더빙 시작", true, v -> saveAs(SAVE_BATCH, "더빙_" + Files.name(this, zip), "application/zip"));
+        Ui.enable(go, zip != null && script != null);
+        ui.add(o, go, 10);
+        ui.add(o, ui.note("도중에 취소하거나 앱이 꺼져도, 같은 ZIP과 대본으로 다시 시작하면 이어서 합니다. 하는 동안 앱을 켜 두세요."), 8);
+        if (!batchResult.isEmpty()) {
+            LinearLayout r = ui.card(page);
+            r.addView(ui.title("결과"));
+            ui.add(r, ui.text(batchResult, 15, Ui.TEXT), 6);
+        }
+    }
+
+    private void template() {
+        final byte[][] b = new byte[1][];
+        final Uri u = zip;
+        work("ZIP을 살펴보는 중…", false, () -> {
+            File z = new File(getCacheDir(), "template.zip");
+            Files.copy(this, u, z);
+            try {
+                b[0] = Batch.template(z);
+            } finally {
+                z.delete();
+            }
+        }, () -> {
+            pending = b[0];
+            saveAs(SAVE, "대본.tsv", "text/tab-separated-values");
+        });
+    }
+
+    private void batch(Uri out) {
+        final Uri z = zip, s = script;
+        final VoiceStore.Voice base = chosen();
+        if (z == null || s == null || base == null) return;
+        final Batch.Options o = new Batch.Options();
+        o.exactLength = exact;
+        o.keepOthers = keep;
+        final Batch.Report[] rep = new Batch.Report[1];
+        final Script[] sc = new Script[1];
+        batchResult = "";
+        work("준비하는 중…", true, () -> {
+            sc[0] = Script.parse(Files.read(this, s, 16L << 20));
+            if (sc[0].lines.isEmpty()) throw new IOException("대본에 한국어 대사가 적힌 줄이 없습니다");
+            Map<String, VoiceStore.Voice> names = new HashMap<>();
+            for (VoiceStore.Voice v : app.voices.list()) names.put(v.name.toLowerCase(Locale.ROOT), v);
+            File copy = new File(getCacheDir(), "batch.zip"), result = new File(getCacheDir(), "batch-out.zip");
+            File done = new File(getFilesDir(), "batch");
+            try {
+                Files.copy(this, z, copy);
+                Batch.Synth syn = new Batch.Synth() {
+                    private VoiceStore.Voice of(String n) {
+                        return n.isEmpty() ? base : names.get(n.toLowerCase(Locale.ROOT));
+                    }
+
+                    @Override
+                    public float[] speak(String text, String voice) throws Exception {
+                        return app.engine.speak(of(voice), text, 0);
+                    }
+
+                    @Override
+                    public String voiceId(String voice) {
+                        VoiceStore.Voice v = of(voice);
+                        return v == null ? null : v.id;
+                    }
+
+                    @Override
+                    public double similarity(float[] speech, String voice) throws Exception {
+                        return app.similarity.score(of(voice), speech, Engine.RATE);
+                    }
+                };
+                try (OutputStream w = new java.io.FileOutputStream(result)) {
+                    rep[0] = Batch.run(copy, sc[0], syn, o, done, w, new Batch.Progress() {
+                        @Override
+                        public void at(int d, int t, String file) { progress(d, t, file); }
+
+                        @Override
+                        public boolean cancelled() { return cancelled; }
+                    });
+                }
+                if (rep[0].cancelled) return;
+                try (InputStream in = new java.io.FileInputStream(result); OutputStream w = Files.create(this, out)) {
+                    byte[] b = new byte[1 << 17];
+                    int n;
+                    while ((n = in.read(b)) > 0) w.write(b, 0, n);
+                }
+                File[] old = done.listFiles();
+                if (old != null) for (File f : old) f.delete();
+            } finally {
+                copy.delete();
+                result.delete();
+            }
+        }, () -> {
+            Batch.Report r = rep[0];
+            if (r.cancelled) {
+                status("취소했습니다. 만든 " + (r.made + r.reused) + "개는 남겨 두었으니 다시 시작하면 이어집니다", Ui.WARN);
+                return;
+            }
+            StringBuilder t = new StringBuilder("더빙 " + (r.made + r.reused) + "개, 원본 그대로 " + r.copied + "개");
+            if (r.scored > 0) t.append(String.format(Locale.ROOT, "\n닮은 정도 평균 %.2f", r.sum / r.scored));
+            if (r.low > 0) t.append("\n다른 목소리에 가까운 파일 ").append(r.low).append("개");
+            if (r.cut > 0) t.append("\n끝이 잘린 파일 ").append(r.cut).append("개: 대사를 줄여 보세요");
+            if (r.failed > 0) t.append("\n실패 ").append(r.failed).append("개: 원본을 넣었습니다");
+            if (!r.unused.isEmpty()) t.append("\nZIP에서 못 찾은 대본 줄 ").append(r.unused.size()).append("개");
+            t.append("\n자세한 내용은 ZIP 안의 ‘더빙_결과.txt’에 있습니다.");
+            for (String p : sc[0].problems) t.append("\n").append(p);
+            batchResult = t.toString();
+            show(2);
+            status("더빙 ZIP을 저장했습니다", Ui.OK);
+        });
+    }
+
+    // ---- 설정 ----
+
+    private void settingsPage() {
+        LinearLayout c = ui.card(page);
+        boolean ok = app.engine.installed();
+        c.addView(ui.title(ok ? "음성 AI 모델 설치됨" : "음성 AI 모델 설치"));
+        ui.add(c, ui.note("이 앱은 인터넷 권한이 없습니다. 모델은 브라우저로 받아서 앱에 넣어 주세요. 한 번만 하면 됩니다."), 6);
+        ui.add(c, ui.text("1. 허깅페이스에 로그인하고 모델 사용 조건에 동의합니다.", 15, Ui.TEXT), 12);
+        ui.add(c, ui.button("모델 페이지 열기", false, v -> open(MODEL_PAGE)), 8);
+        ui.add(c, ui.text("2. 파일 3개를 받습니다(모두 약 130MB).", 15, Ui.TEXT), 14);
+        for (String f : Engine.MODEL_FILES) {
+            boolean have = new File(app.engine.modelDir(), f).isFile();
+            ui.add(c, ui.button((have ? "✓ " : "") + f, false, v -> open(MODEL_URL + f + "?download=true")), 8);
+        }
+        ui.add(c, ui.text("3. 받은 파일을 앱에 넣습니다. 여러 개를 한 번에 고를 수 있습니다.", 15, Ui.TEXT), 14);
+        ui.add(c, ui.button("받은 파일 고르기", !ok, v -> pick(PICK_MODEL, "*/*", true)), 8);
+
+        LinearLayout i = ui.card(page);
+        i.addView(ui.title("앱 정보"));
+        String ev;
+        try {
+            ev = Engine.version();
+        } catch (LinkageError e) {
+            ev = "불러오지 못함";
+        }
+        ui.add(i, ui.note("Voice Clone AI " + BuildConfig.VERSION_NAME + " · NeuTTS 엔진 " + ev
+                + "\n녹음과 문장은 휴대폰 밖으로 나가지 않습니다. 만든 음성은 AI 음성이라고 밝혀 주세요."), 6);
+        ui.add(i, ui.button("오픈소스 라이선스", false, v -> licences()), 12);
+    }
+
+    private void licences() {
+        try {
+            AssetManager am = getAssets();
+            List<String> l = new ArrayList<>();
+            l.add("LICENSE");
+            l.add("THIRD_PARTY_NOTICES.md");
+            String[] more = am.list("neutts-licenses/licenses");
+            if (more != null) for (String s : more) l.add("licenses/" + s);
+            String[] names = l.toArray(new String[0]);
+            String[] shown = names.clone();
+            shown[0] = "NeuTTS Open License 1.1";
+            for (int i = 0; i < names.length; i++) names[i] = "neutts-licenses/" + names[i];
+            String[] own = am.list("app-licenses");
+            if (own != null) {
+                int n = names.length;
+                names = java.util.Arrays.copyOf(names, n + own.length);
+                shown = java.util.Arrays.copyOf(shown, n + own.length);
+                for (int i = 0; i < own.length; i++) {
+                    names[n + i] = "app-licenses/" + own[i];
+                    shown[n + i] = own[i];
+                }
+            }
+            final String[] path = names, title = shown;
+            new AlertDialog.Builder(this).setTitle("오픈소스 라이선스").setItems(title, (d, i) -> {
+                String t;
+                try (InputStream in = am.open(path[i])) {
+                    java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+                    byte[] b = new byte[8192];
+                    int n;
+                    while ((n = in.read(b)) > 0) o.write(b, 0, n);
+                    t = new String(o.toByteArray(), StandardCharsets.UTF_8);
+                } catch (IOException e) {
+                    t = why(e);
+                }
+                ScrollView sv = new ScrollView(this);
+                TextView tv = new TextView(this);
+                tv.setText(t);
+                tv.setTextSize(12);
+                tv.setGravity(Gravity.START);
+                tv.setPadding(ui.px(20), ui.px(12), ui.px(20), ui.px(12));
+                sv.addView(tv);
+                new AlertDialog.Builder(this).setTitle(title[i]).setView(sv).setPositiveButton("닫기", null).show();
+            }).show();
+        } catch (IOException e) {
+            status(why(e), Ui.WARN);
+        }
+    }
+
+    private void installModel(List<Uri> us) {
+        final List<String> done = new ArrayList<>(), skipped = new ArrayList<>();
+        work("모델을 설치하는 중…", false, () -> {
+            app.engine.close();
+            for (Uri u : us) {
+                String n = Files.name(this, u), hit = null;
+                // 같은 파일을 다시 받으면 브라우저가 이름에 (1)을 붙인다
+                for (String f : Engine.MODEL_FILES)
+                    if (n.replaceAll("\\s*\\(\\d+\\)", "").equalsIgnoreCase(f)) hit = f;
+                if (hit == null) {
+                    skipped.add(n);
+                    continue;
+                }
+                try (InputStream in = getContentResolver().openInputStream(u)) {
+                    byte[] h = new byte[4];
+                    if (in == null || in.read(h) != 4 || h[0] != 'G' || h[1] != 'G' || h[2] != 'U' || h[3] != 'F')
+                        throw new IOException(n + "은(는) 모델 파일이 아닙니다. 로그인하고 조건에 동의한 뒤 다시 받아 주세요");
+                }
+                Files.copy(this, u, new File(app.engine.modelDir(), hit));
+                done.add(hit);
+            }
+        }, () -> {
+            show(3);
+            if (!skipped.isEmpty()) status("모델 파일이 아니라서 건너뜀: " + android.text.TextUtils.join(", ", skipped), Ui.WARN);
+            else if (app.engine.installed()) status("모델 설치가 끝났습니다. 이제 목소리를 만들 수 있어요", Ui.OK);
+            else status(done.size() + "개를 넣었습니다. 나머지도 넣어 주세요", Ui.MUTED);
+        });
+    }
+
+    // ---- 파일 선택 결과 ----
+
+    @Override
+    @SuppressWarnings("deprecation")
+    protected void onActivityResult(int code, int result, Intent d) {
+        super.onActivityResult(code, result, d);
+        if (result != RESULT_OK || d == null) return;
+        Uri u = d.getData();
+        if (code == PICK_MODEL) {
+            List<Uri> l = new ArrayList<>();
+            ClipData cd = d.getClipData();
+            if (cd != null) for (int i = 0; i < cd.getItemCount(); i++) l.add(cd.getItemAt(i).getUri());
+            else if (u != null) l.add(u);
+            installModel(l);
+            return;
+        }
+        if (code == PICK_SOUND) {
+            final List<Uri> l = new ArrayList<>();
+            ClipData cd = d.getClipData();
+            if (cd != null) for (int i = 0; i < cd.getItemCount(); i++) l.add(cd.getItemAt(i).getUri());
+            else if (u != null) l.add(u);
+            if (l.isEmpty()) return;
+            final AudioIn.Clip[] k = new AudioIn.Clip[1];
+            work("소리를 읽는 중…", false, () -> {
+                if (l.size() > 10) throw new IOException("한 번에 10개까지 고를 수 있습니다");
+                l.sort((a, b) -> Files.name(this, a).compareToIgnoreCase(Files.name(this, b)));
+                List<AudioIn.Clip> c = new ArrayList<>();
+                for (Uri x : l) c.add(AudioIn.load(this, x));
+                k[0] = AudioIn.Clip.join(c);
+            }, () -> {
+                use(k[0]);
+                show(0);
+            });
+            return;
+        }
+        if (u == null) return;
+        if (code == PICK_ORIGINAL) {
+            final float[] x = spoken;
+            if (x == null) return;
+            final byte[][] b = new byte[1][];
+            final boolean[] cut = new boolean[1];
+            final Wav[] w = new Wav[1];
+            work("원본에 맞추는 중…", false, () -> {
+                w[0] = Wav.parse(kr.voicecloneai.core.Nis.restore(Files.name(this, u), Files.read(this, u, 64L << 20)));
+                b[0] = Batch.conform(x, w[0], new Batch.Options(), cut);
+            }, () -> {
+                pending = b[0];
+                status(w[0].describe() + "에 맞췄습니다" + (cut[0] ? ". 원본보다 길어 끝이 잘렸으니 문장을 줄여 보세요" : ""),
+                        cut[0] ? Ui.WARN : Ui.OK);
+                saveAs(SAVE, Files.name(this, u), "audio/x-wav");
+            });
+        } else if (code == PICK_ZIP) {
+            zip = u;
+            batchResult = "";
+            show(2);
+        } else if (code == PICK_SCRIPT) {
+            script = u;
+            batchResult = "";
+            show(2);
+        } else if (code == SAVE) {
+            final byte[] b = pending;
+            pending = null;
+            if (b == null) return;
+            work("저장하는 중…", false, () -> {
+                try (OutputStream o = Files.create(this, u)) {
+                    o.write(b);
+                }
+            }, () -> status("저장했습니다", Ui.OK));
+        } else if (code == SAVE_BATCH) batch(u);
+    }
+}

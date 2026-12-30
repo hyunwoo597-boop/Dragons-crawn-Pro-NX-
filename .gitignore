@@ -1,0 +1,12 @@
+build/
+.gradle/
+.cxx/
+local.properties
+app/engine/
+.engine-src/
+*.jks
+*.keystore
+*.gguf
+*.wav
+*.apk
+app/src/main/assets/wespeaker.onnx

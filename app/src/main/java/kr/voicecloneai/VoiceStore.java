@@ -1,0 +1,113 @@
+package kr.voicecloneai;
+
+import android.content.Context;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+
+import kr.voicecloneai.core.Wav;
+
+/** 만든 목소리 목록. 목소리마다 .mtv(음색), .json(정보), .wav(원본 녹음)를 앱 전용 폴더에 둔다. */
+final class VoiceStore {
+    final class Voice {
+        String id, name, transcript, lang;
+        int warnings, sourceRate;
+        long made;
+
+        File file() { return new File(dir, id + ".mtv"); }
+
+        File reference() { return new File(dir, id + ".wav"); }
+
+        File info() { return new File(dir, id + ".json"); }
+    }
+
+    private final File dir;
+
+    VoiceStore(Context c) {
+        dir = new File(c.getFilesDir(), "voices");
+        dir.mkdirs();
+    }
+
+    List<Voice> list() {
+        List<Voice> l = new ArrayList<>();
+        File[] fs = dir.listFiles((d, n) -> n.endsWith(".json"));
+        if (fs == null) return l;
+        for (File f : fs) {
+            try {
+                JSONObject o = new JSONObject(new String(readFile(f), StandardCharsets.UTF_8));
+                Voice v = new Voice();
+                v.id = f.getName().substring(0, f.getName().length() - 5);
+                v.name = o.getString("name");
+                v.transcript = o.getString("transcript");
+                v.lang = o.getString("lang");
+                v.warnings = o.optInt("warnings");
+                v.made = o.optLong("made");
+                v.sourceRate = o.optInt("rate");
+                if (v.file().isFile()) l.add(v);
+            } catch (IOException | JSONException ignored) {
+                // 손상된 항목은 목록에서 뺀다
+            }
+        }
+        l.sort((a, b) -> Long.compare(b.made, a.made));
+        return l;
+    }
+
+    Voice byName(String name) {
+        for (Voice v : list()) if (v.name.equalsIgnoreCase(name.trim())) return v;
+        return null;
+    }
+
+    Voice draft(String name, String transcript, String lang) {
+        Voice v = new Voice();
+        v.made = System.currentTimeMillis();
+        v.id = "v" + v.made;
+        v.name = name;
+        v.transcript = transcript;
+        v.lang = lang;
+        return v;
+    }
+
+    void save(Voice v, float[] ref, int rate) throws IOException {
+        write(v.reference(), Wav.write(ref, rate, 16, 1, false));
+        try {
+            JSONObject o = new JSONObject();
+            o.put("name", v.name).put("transcript", v.transcript).put("lang", v.lang).put("warnings", v.warnings)
+                    .put("made", v.made).put("rate", v.sourceRate).put("engine", Engine.version());
+            write(v.info(), o.toString().getBytes(StandardCharsets.UTF_8));
+        } catch (JSONException e) {
+            throw new IOException(e);
+        }
+    }
+
+    void delete(Voice v) {
+        v.info().delete();
+        v.file().delete();
+        v.reference().delete();
+    }
+
+    static byte[] readFile(File f) throws IOException {
+        try (InputStream in = new FileInputStream(f)) {
+            byte[] b = new byte[(int) f.length()];
+            int p = 0, n;
+            while (p < b.length && (n = in.read(b, p, b.length - p)) > 0) p += n;
+            return b;
+        }
+    }
+
+    private static void write(File f, byte[] b) throws IOException {
+        File t = new File(f.getPath() + ".part");
+        try (FileOutputStream o = new FileOutputStream(t)) {
+            o.write(b);
+        }
+        if (!t.renameTo(f)) throw new IOException("저장하지 못했습니다");
+    }
+}

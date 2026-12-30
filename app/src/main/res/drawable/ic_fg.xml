@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 하나의 목소리(왼쪽)가 같은 모양의 다른 목소리(오른쪽)로 이어지는 파형 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:strokeColor="#F3F1EC" android:strokeWidth="5" android:strokeLineCap="round"
+        android:pathData="M30,48V60 M38,40V68 M46,46V62" />
+    <path android:strokeColor="#FF7F5C" android:strokeWidth="5" android:strokeLineCap="round"
+        android:pathData="M62,48V60 M70,40V68 M78,46V62 M54,52V56" />
+</vector>

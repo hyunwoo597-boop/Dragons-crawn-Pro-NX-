@@ -1,0 +1,61 @@
+plugins {
+    id "com.android.application"
+}
+
+// 판매용 서명 키는 저장소에 넣지 않는다. 환경 변수로 줄 때만 release 서명을 한다.
+def keyFile = System.getenv("SIGN_KEYSTORE")
+
+android {
+    namespace "kr.voicecloneai"
+    compileSdk 35
+    ndkVersion "28.2.13676358"
+
+    defaultConfig {
+        applicationId "kr.voicecloneai"
+        minSdk 26
+        targetSdk 35
+        versionCode 2
+        versionName "0.2.0"
+        ndk { abiFilters "arm64-v8a" }
+        externalNativeBuild { cmake { arguments "-DANDROID_STL=c++_static" } }
+    }
+    buildFeatures { buildConfig true }
+    externalNativeBuild {
+        cmake {
+            path "src/main/cpp/CMakeLists.txt"
+            version "3.22.1"
+        }
+    }
+    sourceSets {
+        main {
+            assets.srcDirs += ["engine/assets"]
+            jniLibs.srcDirs += ["engine/jniLibs"]
+        }
+    }
+    signingConfigs {
+        if (keyFile) {
+            store {
+                storeFile file(keyFile)
+                storePassword System.getenv("SIGN_STORE_PASSWORD")
+                keyAlias System.getenv("SIGN_KEY_ALIAS")
+                keyPassword System.getenv("SIGN_KEY_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        debug { applicationIdSuffix ".test" }
+        release {
+            minifyEnabled false
+            if (keyFile) signingConfig signingConfigs.store
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    lint { abortOnError true; disable "MissingTranslation", "SetTextI18n" }
+}
+
+dependencies {
+    implementation "com.microsoft.onnxruntime:onnxruntime-android:1.32.0"
+}

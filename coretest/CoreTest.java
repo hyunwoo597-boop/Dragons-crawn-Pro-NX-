@@ -1,0 +1,106 @@
+import kr.voicecloneai.core.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.zip.*;
+
+public class CoreTest {
+    static int n;
+    static void ok(boolean c, String m) { n++; if (!c) throw new AssertionError(m); System.out.println("ok  " + m); }
+    static float[] tone(double hz, int rate, double sec, double amp) {
+        float[] x = new float[(int) (rate * sec)];
+        for (int i = 0; i < x.length; i++) x[i] = (float) (amp * Math.sin(2 * Math.PI * hz * i / rate));
+        return x;
+    }
+    static double pitch(float[] x, int rate) {
+        int a = x.length / 4, w = Math.min(rate / 5, x.length / 2), lo = rate / 500, hi = rate / 60;
+        double[] c = new double[hi]; double top = 0;
+        for (int l = lo; l < hi; l++) { for (int i = 0; i < w; i++) c[l] += x[a + i] * x[a + i + l]; top = Math.max(top, c[l]); }
+        for (int l = lo + 1; l < hi - 1; l++) if (c[l] > 0.9 * top && c[l] >= c[l - 1] && c[l] >= c[l + 1]) return (double) rate / l;
+        return 0;
+    }
+    static byte[] zip(Map<String, byte[]> m) throws IOException {
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        try (ZipOutputStream z = new ZipOutputStream(b)) { for (Map.Entry<String, byte[]> e : m.entrySet()) { z.putNextEntry(new ZipEntry(e.getKey())); z.write(e.getValue()); z.closeEntry(); } }
+        return b.toByteArray();
+    }
+    static File tmp(byte[] b) throws IOException { File f = File.createTempFile("coretest", ".zip"); try (FileOutputStream o = new FileOutputStream(f)) { o.write(b); } f.deleteOnExit(); return f; }
+    static Map<String, byte[]> unzip(byte[] b) throws IOException {
+        Map<String, byte[]> m = new LinkedHashMap<>(); ZipInputStream z = new ZipInputStream(new ByteArrayInputStream(b)); ZipEntry e;
+        while ((e = z.getNextEntry()) != null) m.put(e.getName(), z.readAllBytes()); return m;
+    }
+
+    public static void main(String[] a) throws Exception {
+        for (int bits : new int[]{8, 16, 24, 32}) for (int ch : new int[]{1, 2}) {
+            float[] x = tone(300, 11000, 0.5, 0.5);
+            Wav w = Wav.parse(Wav.write(x, 11000, bits, ch, false));
+            double e = 0; for (int i = 0; i < x.length; i++) e = Math.max(e, Math.abs(w.mono[i] - x[i]));
+            ok(w.bits == bits && w.channels == ch && w.mono.length == x.length && e < (bits == 8 ? 0.02 : 0.001), "WAV 왕복 " + bits + "bit " + ch + "ch");
+        }
+        ok(Wav.parse(Wav.write(new float[]{0, .5f, -1}, 24000, 32, 1, true)).isFloat, "float WAV");
+        ok(Wav.write(new float[3], 11000, 8, 1, false).length == 48, "홀수 길이 8bit는 짝수로 채움");
+        try { Wav.parse(new byte[50]); ok(false, "x"); } catch (IOException e) { ok(true, "잘못된 WAV 거부"); }
+
+        float[] t = tone(200, 24000, 1, 0.5), d = Dsp.resample(t, 24000, 11000);
+        ok(d.length == 11000 && Math.abs(pitch(d, 11000) - 200) < 3 && Math.abs(Dsp.rms(d) - Dsp.rms(t)) < 0.01, "24k→11k 음높이와 음량 유지");
+        ok(Dsp.rms(Dsp.resample(tone(9000, 24000, 1, 0.5), 24000, 11000)) < 0.01, "접힘 잡음 차단");
+        float[] s = Dsp.stretch(tone(150, 24000, 2, 0.5), 24000, 1.5);
+        ok(Math.abs(s.length - 32000) < 5 && Math.abs(pitch(s, 24000) - 150) < 3 && Dsp.rms(s) > 0.3, "1.5배속에서 음높이 유지");
+        Dsp.Fit f = Dsp.fitLength(tone(150, 11000, 2, .5), 11000, 15000, 1.6);
+        ok(f.samples.length == 15000 && !f.cut && f.speed > 1.4, "빠르게 해서 정확한 길이");
+        f = Dsp.fitLength(tone(150, 11000, 4, .5), 11000, 11000, 1.6);
+        ok(f.samples.length == 11000 && f.cut, "너무 길면 잘림 표시");
+        f = Dsp.fitLength(tone(150, 11000, 1, .5), 11000, 22000, 1.6);
+        ok(f.samples.length == 22000 && !f.cut && f.samples[21000] == 0, "짧으면 무음 채움");
+
+        String tsv = "\uFEFF파일명\t한국어 대사\t목소리\r\nvoice\\A.WAV\t안녕, 왕자여.\t재파\r\nb.wav\t\t\r\nc.wav\t\"따옴표 \"\"안\"\"\"\r\n";
+        Script sc = Script.parse(tsv.getBytes(StandardCharsets.UTF_8));
+        ok(sc.lines.size() == 2 && sc.find("voice/a.wav").voice.equals("재파") && sc.find("x/c.wav").text.equals("따옴표 \"안\""), "대본 읽기");
+        ok(Script.parse("a.wav,\"네, 알겠습니다\"".getBytes("x-windows-949")).find("a.wav").text.equals("네, 알겠습니다"), "CP949 CSV 대본");
+        ok(!Batch.safeName("../a") && !Batch.safeName("a/../../b") && !Batch.safeName("/etc") && !Batch.safeName("C:\\x") && Batch.safeName("소리/가.wav"), "경로 탈출 차단");
+
+        Map<String, byte[]> in = new LinkedHashMap<>();
+        in.put("v/a.wav", Wav.write(tone(180, 11000, 1, .4), 11000, 8, 1, false));
+        in.put("v/b.wav", Wav.write(tone(180, 22050, .5, .4), 22050, 16, 2, false));
+        in.put("v/c.wav", Wav.write(tone(180, 11000, 1, .4), 11000, 8, 1, false));
+        in.put("읽어보기.txt", "hi".getBytes());
+        File zf = tmp(zip(in)), cache = java.nio.file.Files.createTempDirectory("cache").toFile();
+        Script job = Script.parse("v/a.wav\t가\nv/b.wav\t나나\nv/c.wav\t다\t없는목소리\nz.wav\t라".getBytes(StandardCharsets.UTF_8));
+        int[] calls = {0}; boolean[] stop = {false};
+        Batch.Synth syn = new Batch.Synth() {
+            public float[] speak(String x, String v) { calls[0]++; return tone(150, 24000, x.length() * 1.0, .2); }
+            public double similarity(float[] y, String v) { return 0.3; }
+            public String voiceId(String v) { return v.isEmpty() ? "기본" : null; }
+        };
+        Batch.Progress pr = new Batch.Progress() { public void at(int i, int c, String m) {} public boolean cancelled() { return stop[0] && calls[0] >= 1; } };
+        stop[0] = true;
+        Batch.Report r = Batch.run(zf, job, syn, new Batch.Options(), cache, new ByteArrayOutputStream(), pr);
+        ok(r.cancelled && calls[0] == 1, "취소");
+        stop[0] = false;
+        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        r = Batch.run(zf, job, syn, new Batch.Options(), cache, bo, pr);
+        ok(r.reused == 1 && r.made == 1 && r.failed == 1 && r.cut == 1 && r.low == 2 && calls[0] == 2 && r.unused.size() == 1, "이어하기, 실패와 잘림 기록");
+        Map<String, byte[]> o = unzip(bo.toByteArray());
+        Wav wa = Wav.parse(o.get("v/a.wav")), wb = Wav.parse(o.get("v/b.wav"));
+        ok(wa.sampleRate == 11000 && wa.bits == 8 && wa.mono.length == 11000 && wb.sampleRate == 22050 && wb.channels == 2 && wb.bits == 16 && wb.mono.length == 11025, "원본 규격과 샘플 수 유지");
+        ok(Arrays.equals(o.get("v/c.wav"), in.get("v/c.wav")) && Arrays.equals(o.get("읽어보기.txt"), in.get("읽어보기.txt")), "실패와 나머지 파일은 원본 그대로");
+        ok(Math.abs(Dsp.activeRms(wa.mono, 11000) - 0.283) < 0.03, "원본 음량에 맞춤");
+        Map<String, byte[]> bad = new LinkedHashMap<>(); bad.put("../x.wav", new byte[1]);
+        try { Batch.template(tmp(zip(bad))); ok(false, "x"); } catch (IOException e) { ok(true, "위험한 ZIP 거부"); }
+
+        if (a.length > 0) {
+            String[] rows = new String(Batch.template(new File(a[0])), StandardCharsets.UTF_8).split("\r\n");
+            int nis = 0, noisy = 0; for (String q : rows) { if (q.contains("압축된 게임")) nis++; if (q.contains("잡음처럼")) noisy++; }
+            ok(rows.length == 157 && nis == 77, "실제 게임 ZIP 156개 중 77개 복원 (잡음 표시된 효과음 " + noisy + "개)");
+            if (a.length > 1) try (ZipFile z = new ZipFile(a[0]); ZipFile w = new ZipFile(a[1])) {
+                int same = 0; Map<String, ZipEntry> m = new HashMap<>(); for (ZipEntry e : Collections.list(w.entries())) m.put(e.getName().substring(e.getName().lastIndexOf('/') + 1), e);
+                for (ZipEntry e : Collections.list(z.entries())) { ZipEntry fz = m.get(e.getName().substring(e.getName().lastIndexOf('/') + 1)); if (fz == null) continue;
+                    Wav p = Wav.parse(Nis.restore(e.getName(), z.getInputStream(e).readAllBytes())), q = Wav.parse(w.getInputStream(fz).readAllBytes()); if (p.sampleRate == q.sampleRate && Arrays.equals(p.mono, q.mono)) same++; }
+                ok(same == 77, "다른 구현으로 푼 결과와 일치 " + same + "개");
+                Wav v = Wav.parse(w.getInputStream(m.get("NIS_27001.wav")).readAllBytes()); float[] fb = Fbank.compute(Dsp.resample(v.mono, 11000, 16000));
+                try (DataOutputStream o2 = new DataOutputStream(new FileOutputStream("/tmp/fb.bin"))) { for (float q : fb) o2.writeFloat(q); }
+            }
+        }
+        System.out.println(n + "개 시험 통과");
+    }
+}
