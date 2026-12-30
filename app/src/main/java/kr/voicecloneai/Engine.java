@@ -123,7 +123,8 @@ final class Engine {
         return w;
     }
 
-    float[] speak(VoiceStore.Voice v, String text, long seed) throws IOException, Cancelled {
+    /** strength: 원본 목소리를 따르는 세기. 모델의 기본값은 0.5. */
+    float[] speak(VoiceStore.Voice v, String text, long seed, double strength) throws IOException, Cancelled {
         open();
         String key = v.id;
         if (!key.equals(voiceKey)) {
@@ -133,6 +134,7 @@ final class Engine {
             voice = nOpenVoice(model, u(v.file().getPath()), u(v.transcript), u(v.lang));
             voiceKey = key;
         }
+        nStrength(model, strength);
         float[] pcm = nSpeak(model, voice, u(text), u("ko"), seed);
         if (pcm == null) throw new Cancelled();
         if (pcm.length == 0) throw new IOException("소리가 만들어지지 않았습니다");
@@ -186,5 +188,6 @@ final class Engine {
     private static native long nOpenVoice(long m, byte[] path, byte[] text, byte[] lang);
     private static native void nCloseVoice(long v);
     private static native void nCancel(boolean on);
+    private static native void nStrength(long m, double strength);
     private static native float[] nSpeak(long m, long v, byte[] text, byte[] lang, long seed);
 }

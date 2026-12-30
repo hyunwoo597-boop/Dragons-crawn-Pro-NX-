@@ -21,11 +21,16 @@ final class VoiceStore {
     final class Voice {
         String id, name, transcript, lang;
         int warnings, sourceRate;
+        /** 시험해 보고 고른 세기. 0이면 아직 고르지 않음. */
+        double strength, like;
         long made;
 
         File file() { return new File(dir, id + ".mtv"); }
 
         File reference() { return new File(dir, id + ".wav"); }
+
+        /** 고른 구간뿐 아니라 받은 소리 전체에서 뽑은 목소리 특징. 0.5.0 전에 만든 목소리에는 없다. */
+        File print() { return new File(dir, id + ".spk"); }
 
         File info() { return new File(dir, id + ".json"); }
     }
@@ -52,6 +57,8 @@ final class VoiceStore {
                 v.warnings = o.optInt("warnings");
                 v.made = o.optLong("made");
                 v.sourceRate = o.optInt("rate");
+                v.strength = o.optDouble("strength", 0);
+                v.like = o.optDouble("like", 0);
                 if (v.file().isFile()) l.add(v);
             } catch (IOException | JSONException ignored) {
                 // 손상된 항목은 목록에서 뺀다
@@ -78,10 +85,15 @@ final class VoiceStore {
 
     void save(Voice v, float[] ref, int rate) throws IOException {
         write(v.reference(), Wav.write(ref, rate, 16, 1, false));
+        saveInfo(v);
+    }
+
+    void saveInfo(Voice v) throws IOException {
         try {
             JSONObject o = new JSONObject();
             o.put("name", v.name).put("transcript", v.transcript).put("lang", v.lang).put("warnings", v.warnings)
-                    .put("made", v.made).put("rate", v.sourceRate).put("engine", Engine.version());
+                    .put("made", v.made).put("rate", v.sourceRate).put("strength", v.strength)
+                    .put("like", Double.isNaN(v.like) ? 0 : v.like).put("engine", Engine.version());
             write(v.info(), o.toString().getBytes(StandardCharsets.UTF_8));
         } catch (JSONException e) {
             throw new IOException(e);
@@ -92,6 +104,7 @@ final class VoiceStore {
         v.info().delete();
         v.file().delete();
         v.reference().delete();
+        v.print().delete();
     }
 
     static byte[] readFile(File f) throws IOException {
@@ -103,7 +116,7 @@ final class VoiceStore {
         }
     }
 
-    private static void write(File f, byte[] b) throws IOException {
+    static void write(File f, byte[] b) throws IOException {
         File t = new File(f.getPath() + ".part");
         try (FileOutputStream o = new FileOutputStream(t)) {
             o.write(b);

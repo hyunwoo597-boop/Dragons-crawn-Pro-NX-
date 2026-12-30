@@ -89,6 +89,10 @@ JNIEXPORT void JNICALL Java_kr_voicecloneai_Engine_nCloseVoice(JNIEnv *, jclass,
 
 JNIEXPORT void JNICALL Java_kr_voicecloneai_Engine_nCancel(JNIEnv *, jclass, jboolean on) { g_cancel = on == JNI_TRUE; }
 
+JNIEXPORT void JNICALL Java_kr_voicecloneai_Engine_nStrength(JNIEnv *, jclass, jlong m, jdouble strength) {
+    neutts_model_voice_strength(reinterpret_cast<neutts_model *>(m), strength);
+}
+
 // 취소되면 null을 돌려준다.
 JNIEXPORT jfloatArray JNICALL Java_kr_voicecloneai_Engine_nSpeak(JNIEnv * env, jclass, jlong m, jlong v, jbyteArray text,
                                                                  jbyteArray lang, jlong seed) {

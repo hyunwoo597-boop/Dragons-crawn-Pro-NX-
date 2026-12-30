@@ -14,8 +14,8 @@ android {
         applicationId "kr.voicecloneai"
         minSdk 26
         targetSdk 35
-        versionCode 4
-        versionName "0.4.0"
+        versionCode 5
+        versionName "0.5.0"
         // 휴대폰용은 arm64만. -Pabi=x86_64는 가상 기기 시험용.
         ndk { abiFilters project.findProperty("abi") ?: "arm64-v8a" }
         externalNativeBuild { cmake { arguments "-DANDROID_STL=c++_static" } }

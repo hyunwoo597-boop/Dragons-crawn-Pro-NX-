@@ -102,6 +102,20 @@ public class CoreTest {
         ok(Draft.speech("Oh, oh, oh!", .1).isEmpty() && Draft.speech("Ha ha ha! Ugh... Argh!", .1).isEmpty() && !Draft.speech("Oh no!", .1).isEmpty() && !Draft.speech("Ha! Fool.", .1).isEmpty() && !Draft.speech("Help me", .1).isEmpty(), "비명과 웃음은 원본 그대로");
         ok(Prompt.clean(" \"멈춰라!\" ").equals("멈춰라!") && Prompt.clean("...").isEmpty() && Prompt.head().endsWith("user<|end_header_id|>\n\n"), "번역문 다듬기");
 
+        final double[][] plan = {{.56, .1}, {.74, .6}, {.70, .1}, {.60, 0}, {.90, 0}}; final int[] spoke = {0}, heard = {0}; final int[] stopAt = {99};
+        Closest.Maker mk = new Closest.Maker() {
+            public float[] speak(double st, long seed) { return spoke[0] >= stopAt[0] ? null : new float[]{spoke[0]++}; }
+            public double like(float[] p) { return plan[(int) p[0]][0]; }
+            public double miss(float[] p) { heard[0]++; return plan[(int) p[0]][1]; }
+            public void at(int i, int n, double b) { }
+            public boolean cancelled() { return false; }
+        };
+        Closest.Take tk = Closest.find(mk, new double[]{.5, 1, 1.5, .7}, 0, .8);
+        ok(tk.pcm[0] == 2 && tk.like == .70 && tk.strength == 1.5 && tk.first == .56 && tk.tried == 4 && heard[0] == 3, "뭉개진 것은 빼고 가장 닮은 것");
+        spoke[0] = 0; ok(Closest.find(mk, new double[]{.5, 1, 1.5, .7, 1}, 0, .69).tried == 3, "충분히 닮으면 멈춤");
+        spoke[0] = 0; stopAt[0] = 1; ok(Closest.find(mk, new double[]{.5, 1}, 0, .8).pcm[0] == 0, "취소하면 지금까지의 최고"); stopAt[0] = 0; spoke[0] = 0; ok(Closest.find(mk, new double[]{.5}, 0, .8) == null, "처음에 취소");
+        ok(Closest.miss("멈춰라! 거기 누구냐?", "멈춰라 거기 누구냐") == 0 && Closest.miss("멈춰라 거기 누구냐", "멈춰라 거기 누구야") < .2 && Closest.miss("멈춰라 거기 누구냐", "감사합니다") > .6, "발음 확인");
+
         float[] talk = new float[11000 * 30];   // 1.2초 말하고 0.5초 쉬기, 12초부터는 2.5초 쉬고 다시
         for (double p = 0.5; p < 28; p += p > 11 && p < 13 ? 3.7 : 1.7) { float[] y = tone(150, 11000, 1.2, .4); System.arraycopy(y, 0, talk, (int) (p * 11000), y.length); }
         List<Phrases.Range> rs = Phrases.candidates(talk, 11000);

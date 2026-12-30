@@ -10,6 +10,7 @@ OUT="$ROOT/app/engine"
 if [[ ! -d "$SRC/.git" ]]; then git init -q "$SRC"; git -C "$SRC" remote add origin https://github.com/neuphonic/neutts.git; fi
 git -C "$SRC" fetch -q --depth 1 origin "$COMMIT"
 git -C "$SRC" checkout -q --force FETCH_HEAD
+git -C "$SRC" apply "$ROOT/tools/neutts_voice_strength.patch"   # 목소리를 따르는 세기를 앱에서 정할 수 있게
 git -C "$SRC" submodule update -q --init --depth 1 runtime/third_party/ggml
 
 NEUTTS_TELEMETRY_DEFAULT=-1 NEUTTS_TELEMETRY_URL="" \

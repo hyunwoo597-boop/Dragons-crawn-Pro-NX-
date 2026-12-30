@@ -37,6 +37,7 @@ import java.util.Locale;
 import java.util.Map;
 
 import kr.voicecloneai.core.Batch;
+import kr.voicecloneai.core.Closest;
 import kr.voicecloneai.core.Draft;
 import kr.voicecloneai.core.Dsp;
 import kr.voicecloneai.core.Phrases;
@@ -82,6 +83,9 @@ public final class MainActivity extends Activity {
     private long seed;
     private float[] spoken;
     private double likeness;
+    private String picked = "";
+    /** 여러 번 만들어 고르기: 새 목소리, 말하기, 일괄 더빙. */
+    private boolean manyVoice = true, manySpeak = true, manyBatch = true;
     // 일괄
     private int draftPage;
     private boolean draftOpen;
@@ -332,6 +336,8 @@ public final class MainActivity extends Activity {
             LinearLayout c = ui.card(page);
             c.addView(ui.title(v.name));
             ui.add(c, ui.note((v.lang.equals("ko") ? "한국어" : v.lang.equals("en") ? "영어" : v.lang) + " 녹음 · “" + v.transcript + "”"), 4);
+            if (v.like > 0) ui.add(c, ui.note(String.format(Locale.ROOT, "시험 문장의 닮은 정도 %.2f", v.like)), 4);
+            else if (!v.print().isFile()) ui.add(c, ui.note("같은 녹음으로 다시 만들면 더 닮을 수 있어요."), 4);
             if (v.warnings != 0) ui.add(c, ui.text(warnings(v.warnings), 14, Ui.WARN), 6);
             LinearLayout r = ui.row();
             ui.cell(r, ui.button("원본 듣기", false, x -> playReference(v)), 1);
@@ -461,6 +467,9 @@ public final class MainActivity extends Activity {
         ui.add(c, nm, 10);
         CheckBox own = ui.check("내 목소리이거나, 목소리 주인에게 사용 허락을 받았습니다", false);
         ui.add(c, own, 8);
+        CheckBox many = ui.check("여러 구간으로 만들어 보고 가장 닮은 것 고르기 (몇 분 걸려요)", manyVoice);
+        many.setOnCheckedChangeListener((b0, on) -> manyVoice = on);
+        ui.add(c, many, 0);
         ui.add(c, ui.button("목소리 만들기", true, v -> {
             if (!own.isChecked()) status("목소리 사용 허락 여부를 확인해 주세요", Ui.WARN);
             else createVoice();
@@ -498,21 +507,123 @@ public final class MainActivity extends Activity {
             status("적은 글이 소리보다 짧습니다. 고른 구간의 말을 모두 적거나 ‘자동 받아쓰기’를 눌러 주세요", Ui.WARN);
             return;
         }
-        VoiceStore.Voice nv = app.voices.draft(name, text, LANGS[newLang]);
-        work("목소리의 음색을 분석하는 중…", false, () -> {
-            app.asr.close();   // 메모리를 비우고 음색 분석을 시작한다
+        final AudioIn.Clip whole = clip;
+        final String lang = LANGS[newLang];
+        final boolean many = manyVoice;
+        final List<Phrases.Range> spots = new ArrayList<>();
+        spots.add(new Phrases.Range(cutFrom, cutTo));
+        if (many) for (Phrases.Range r : ranges) {
+            double over = Math.min(r.to, cutTo) - Math.max(r.from, cutFrom);
+            if (spots.size() < 4 && over < 0.5 * r.seconds()) spots.add(r);
+        }
+        final VoiceStore.Voice[] got = new VoiceStore.Voice[1];
+        final int[] made = new int[1];
+        player.stop();
+        work("목소리의 음색을 분석하는 중…", many, () -> {
             app.mt.close();
-            nv.sourceRate = k.sourceRate;
-            nv.warnings = app.engine.createVoice(k.x, k.rate, text, nv.lang, nv.file());
-            app.voices.save(nv, k.x, k.rate);
+            if (!many) app.asr.close();
+            final float[] print = app.similarity.print(whole, k);
+            Exception why = null;
+            double top = Double.NEGATIVE_INFINITY;
+            for (int i = 0; i < spots.size() && !cancelled; i++) {
+                if (many) progress(i, spots.size() + 1, "구간 비교 중" + (got[0] != null && got[0].like > 0
+                        ? String.format(Locale.ROOT, " · 지금 최고 %.2f", got[0].like) : ""));
+                AudioIn.Clip c = i == 0 ? k : whole.cut(spots.get(i).from, spots.get(i).to);
+                VoiceStore.Voice v = null;
+                try {
+                    String t = i == 0 ? text : app.asr.run(c.x, c.rate, lang).text;
+                    if (t.isEmpty() || i > 0 && (Phrases.tooLittleText(t, c.x, c.rate, lang.equals("ko"))
+                            || lang.equals("en") && Phrases.hasHangul(t))) continue;
+                    v = app.voices.draft(name, t, lang);
+                    v.id += "_" + i;
+                    v.sourceRate = c.sourceRate;
+                    v.warnings = app.engine.createVoice(c.x, c.rate, t, lang, v.file());
+                    VoiceStore.write(v.reference(), Wav.write(c.x, c.rate, 16, 1, false));   // 정보 파일은 고른 뒤에 저장한다
+                    if (print != null) VoiceStore.write(v.print(), Similarity.pack(print));
+                    made[0]++;
+                    Closest.Take a = many ? Closest.find(maker(v, TEST, null), new double[]{0.5, 1.0}, 0, 9) : null;
+                    double value = a == null || Double.isNaN(a.like) ? -1 : a.value;
+                    if (a != null) {
+                        v.like = a.like;
+                        v.strength = a.strength;
+                    }
+                    if (got[0] == null || value > top) {
+                        if (got[0] != null) drop(got[0]);
+                        got[0] = v;
+                        top = value;
+                    } else drop(v);
+                } catch (IOException | Engine.Cancelled e) {
+                    if (why == null) why = e;
+                    if (v != null && v != got[0]) drop(v);
+                }
+            }
+            if (got[0] == null) throw why != null ? why : new Engine.Cancelled();
+            VoiceStore.Voice v = got[0];
+            if (many && !cancelled && v.like > 0) {   // 고른 구간에서 더 세게도 해 본다
+                progress(spots.size(), spots.size() + 1, String.format(Locale.ROOT, "세기 맞추는 중 · 지금 최고 %.2f", v.like));
+                Closest.Take a = Closest.find(maker(v, TEST, null), new double[]{0.75, 1.5}, 7, 9);
+                if (a != null && a.value > top) {
+                    v.like = a.like;
+                    v.strength = a.strength;
+                }
+            }
+            app.asr.close();
+            app.voices.saveInfo(v);
         }, () -> {
             clip = null;
             newName = newText = meaning = "";
             heardFrom = heardTo = -1;
-            prefs.edit().putString("voice", nv.id).apply();
+            prefs.edit().putString("voice", got[0].id).apply();
             show(0);
-            status("‘" + name + "’ 목소리를 만들었습니다", Ui.OK);
+            status("‘" + name + "’ 목소리를 만들었습니다" + (got[0].like > 0 ? String.format(Locale.ROOT, " · 닮은 정도 %.2f", got[0].like) : "")
+                    + (made[0] > 1 ? " (" + made[0] + "곳 중 가장 닮은 구간)" : ""), Ui.OK);
         });
+    }
+
+    private static final String TEST = "어둠이 내리면 성문이 닫힌다. 그 전에 반드시 돌아와야 한다.";
+
+    private void drop(VoiceStore.Voice v) {
+        app.engine.forgetVoice(v.id);
+        app.voices.delete(v);
+    }
+
+    /** 이 목소리로 만들어 보고, 닮은 정도와 또렷함을 재는 일. what이 null이면 진행률을 따로 알리지 않는다. */
+    private Closest.Maker maker(VoiceStore.Voice v, String text, String what) {
+        return new Closest.Maker() {
+            @Override
+            public float[] speak(double strength, long seed) throws Exception {
+                try {
+                    return app.engine.speak(v, text, seed, strength);
+                } catch (Engine.Cancelled e) {
+                    return null;
+                }
+            }
+
+            @Override
+            public double like(float[] pcm) throws Exception { return app.similarity.score(v, pcm, Engine.RATE); }
+
+            @Override
+            public double miss(float[] pcm) throws Exception {
+                return Closest.miss(text, app.asr.run(pcm, Engine.RATE, "ko").text);
+            }
+
+            @Override
+            public void at(int i, int n, double best) {
+                if (what != null && n > 1) progress(i, n, what + (Double.isNaN(best) ? "" : String.format(Locale.ROOT, " · 지금 최고 %.2f", best)));
+            }
+
+            @Override
+            public boolean cancelled() { return cancelled; }
+        };
+    }
+
+    /** 만들어 볼 세기들. 목소리를 만들 때 고른 세기를 중심으로 한다. */
+    private static double[] strengths(VoiceStore.Voice v, int n) {
+        double b = v.strength > 0 ? v.strength : 0.5;
+        if (n == 1) return new double[]{b};
+        double[] all = v.strength > 0 ? new double[]{b, b, Math.min(2, b * 1.4), b, Math.max(0.5, b * 0.75), Math.min(2, b * 1.4)}
+                : new double[]{0.5, 1.0, 1.5, 0.75, 1.0, 1.5};
+        return java.util.Arrays.copyOf(all, Math.min(n, all.length));
     }
 
     private void toggleRecord() {
@@ -648,7 +759,10 @@ public final class MainActivity extends Activity {
             if (en.isEmpty() || !en.matches("(?s).*[A-Za-z].*")) { status("번역할 영어 문장을 적어 주세요", Ui.WARN); return; }
             translate(en, ko -> { say = ko; if (tab == 1) show(1); });
         }), 10);
-        ui.add(c, ui.button("음성 만들기", true, v -> { seed = 0; speak(); }), 8);
+        CheckBox many = ui.check("6번까지 만들어 가장 닮은 것 고르기", manySpeak);
+        many.setOnCheckedChangeListener((b, on) -> manySpeak = on);
+        ui.add(c, many, 6);
+        ui.add(c, ui.button("음성 만들기", true, v -> { seed = 0; speak(); }), 4);
         if (spoken == null) return;
 
         LinearLayout r = ui.card(page);
@@ -659,13 +773,14 @@ public final class MainActivity extends Activity {
         wv.show(spoken);
         ui.add(r, ui.text(Similarity.text(likeness), 16, Double.isNaN(likeness) ? Ui.MUTED : likeness >= Similarity.CLOSE ? Ui.OK
                 : likeness >= Similarity.FAIR ? Ui.TEXT : Ui.WARN), 8);
+        if (!picked.isEmpty()) ui.add(r, ui.note(picked), 4);
         ui.add(r, ui.note(String.format(Locale.ROOT, "%.1f초 · 24kHz", spoken.length / (double) Engine.RATE)), 4);
         LinearLayout p = ui.row();
         VoiceStore.Voice v = chosen();
         ui.cell(p, ui.button("만든 음성", true, x -> player.play(spoken, Engine.RATE)), 1);
         ui.cell(p, ui.button("원본 녹음", false, x -> playReference(v)), 1);
         ui.add(r, p, 10);
-        ui.add(r, ui.button("다른 느낌으로 다시 만들기", false, x -> { seed++; speak(); }), 8);
+        ui.add(r, ui.button("다른 느낌으로 다시 만들기", false, x -> { seed += 100; speak(); }), 8);
         ui.add(r, ui.button("WAV로 저장", false, x -> {
             pending = Wav.write(spoken, Engine.RATE, 16, 1, false);
             saveAs(SAVE, "voice.wav", "audio/x-wav");
@@ -708,16 +823,17 @@ public final class MainActivity extends Activity {
         if (text.isEmpty()) { status("말할 문장을 적어 주세요", Ui.WARN); return; }
         if (v == null) return;
         player.stop();
-        final float[][] out = new float[1][];
-        final double[] like = {Double.NaN};
+        final Closest.Take[] got = new Closest.Take[1];
+        final double[] st = strengths(v, manySpeak ? 6 : 1);
         final long s = seed;
         work("음성을 만드는 중…", true, () -> {
             app.mt.close();
-            out[0] = app.engine.speak(v, text, s);
-            like[0] = app.similarity.score(v, out[0], Engine.RATE);
+            got[0] = Closest.find(maker(v, text, "가장 닮은 것을 찾는 중"), st, s, 0.80);
+            if (got[0] == null) throw new Engine.Cancelled();
         }, () -> {
-            spoken = out[0];
-            likeness = like[0];
+            spoken = got[0].pcm;
+            likeness = got[0].like;
+            picked = got[0].tried > 1 ? String.format(Locale.ROOT, "%d번 만들어 골랐어요 · 첫 번째는 %.2f", got[0].tried, got[0].first) : "";
             if (tab == 1) show(1);
             player.play(spoken, Engine.RATE);
         });
@@ -774,6 +890,9 @@ public final class MainActivity extends Activity {
         CheckBox kp = ui.check("대사가 없는 파일은 원본 그대로 넣기", keep);
         kp.setOnCheckedChangeListener((b, on) -> keep = on);
         ui.add(o, kp, 0);
+        CheckBox mb = ui.check("대사마다 3번까지 만들어 가장 닮은 것 고르기 (느림)", manyBatch);
+        mb.setOnCheckedChangeListener((b, on) -> manyBatch = on);
+        ui.add(o, mb, 0);
         TextView go = ui.button("더빙 시작", hear + tr == 0, v -> saveAs(SAVE_BATCH, "더빙_" + app.zipName, "application/zip"));
         Ui.enable(go, ko > 0);
         ui.add(o, go, 10);
@@ -909,6 +1028,7 @@ public final class MainActivity extends Activity {
         final Batch.Options o = new Batch.Options();
         o.exactLength = exact;
         o.keepOthers = keep;
+        o.tries = manyBatch ? 3 : 1;
         final Batch.Report[] rep = new Batch.Report[1];
         final Script[] sc = new Script[1];
         batchResult = "";
@@ -930,7 +1050,10 @@ public final class MainActivity extends Activity {
 
                     @Override
                     public float[] speak(String text, String voice) throws Exception {
-                        return app.engine.speak(of(voice), text, 0);
+                        VoiceStore.Voice v = of(voice);
+                        Closest.Take t = Closest.find(maker(v, text, null), strengths(v, o.tries), 0, Similarity.VERY);
+                        if (t == null || cancelled) throw new Engine.Cancelled();
+                        return t.pcm;
                     }
 
                     @Override

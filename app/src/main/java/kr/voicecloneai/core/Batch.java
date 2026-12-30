@@ -45,6 +45,8 @@ public final class Batch {
     public static final class Options {
         public boolean exactLength = true;
         public double maxSpeed = 1.6;
+        /** 한 대사를 몇 번까지 만들어 보고 고를지. */
+        public int tries = 1;
         public boolean keepOthers = true;
     }
 
@@ -201,7 +203,7 @@ public final class Batch {
                 try {
                     String id = synth.voiceId(l.voice);
                     if (id == null) throw new IOException("목소리를 찾을 수 없음: " + l.voice);
-                    String h = hash(e.getName(), e.getCrc(), e.getSize(), l.text, id, o.exactLength, o.maxSpeed);
+                    String h = hash(e.getName(), e.getCrc(), e.getSize(), l.text, id, o.exactLength, o.maxSpeed, o.tries);
                     File ok = new File(cache, h + ".wav"), cutMark = new File(cache, h + ".cut"), sim = new File(cache, h + ".sim");
                     if (ok.isFile()) rep.reused++;
                     else {

@@ -1,4 +1,4 @@
-# Voice Clone AI 0.4.0 (시험판)
+# Voice Clone AI 0.5.0 (시험판)
 
 짧은 녹음에서 음색을 복제해, 그 목소리로 한국어를 말하게 하는 안드로이드 앱. 모든 처리는 휴대폰 안에서 한다.
 
@@ -9,6 +9,7 @@
 - 말하기: 한국어 문장을 복제한 목소리로 만들기, 원본과 비교해 듣기, WAV 저장, 게임 원본 규격에 맞춰 저장
 - 일괄 더빙: 음성 ZIP과 대본으로 한꺼번에 만들기. 파일명, 폴더, 샘플레이트, 비트, 채널, 샘플 수 유지. 중단 뒤 이어하기
 - 페르시아의 왕자 2 압축 음성(NIS_*, DIG_* 일부) 자동 복원
+- 여러 구간과 여러 번의 결과를 비교해 가장 닮은 것을 고름. 뭉개진 발음은 받아쓰기로 걸러 냄. NeuTTS 엔진에는 목소리를 따르는 세기를 정하는 함수 하나를 더했다(`tools/neutts_voice_strength.patch`)
 - 만든 음성마다 원본과 닮은 정도를 별도 모델(WeSpeaker)로 측정. 0.55 이상이면 많이 닮음, 0.40 미만이면 다른 목소리에 가까움(게임 대사 47개로 정한 경험칙)
 - 인터넷 권한 없음, 엔진의 사용량 보고 기능 제외
 
@@ -18,7 +19,7 @@
 - 화면을 끈 상태에서의 일괄 작업
 
 ## 빌드
-`voice-clone-ai` 브랜치에 올리면 GitHub Actions가 엔진과 APK를 빌드한다(Actions 결과의 VoiceCloneAI-0.4.0).
+`voice-clone-ai` 브랜치에 올리면 GitHub Actions가 엔진과 APK를 빌드한다(Actions 결과의 VoiceCloneAI-0.5.0).
 직접 하려면 `ANDROID_NDK=... ANDROID_HOME=... tools/fetch_engine.sh` 다음 `gradle assembleDebug`.
 핵심 코드 시험은 `coretest/CoreTest.java`.
 

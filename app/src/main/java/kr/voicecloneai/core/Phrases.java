@@ -8,7 +8,7 @@ public final class Phrases {
     public static final class Range {
         public final double from, to;
 
-        Range(double from, double to) {
+        public Range(double from, double to) {
             this.from = from;
             this.to = to;
         }

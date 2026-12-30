@@ -102,11 +102,20 @@ public final class SelfTest extends BroadcastReceiver {
             v.sourceRate = 11000;
             app.voices.save(v, hum(120, 11000, 1), 11000);
             double same = app.similarity.score(v, hum(120, 24000, 2), 24000), other = app.similarity.score(v, hum(260, 24000, 3), 24000);
+            // 여러 녹음을 이은 소리에서 뽑은 특징: 다른 사람(다른 높이의 소리)이 섞여도 고른 목소리를 따라야 한다
+            AudioIn.Clip mine = new AudioIn.Clip(hum(120, 11000, 4), 11000);
+            AudioIn.Clip mixed = AudioIn.Clip.join(java.util.Arrays.asList(mine, new AudioIn.Clip(hum(120, 11000, 5), 11000), new AudioIn.Clip(hum(260, 11000, 6), 11000)));
+            float[] print = app.similarity.print(mixed, mine);
+            VoiceStore.write(v.print(), Similarity.pack(print));
+            app.similarity.forget();
+            double same2 = app.similarity.score(v, hum(120, 24000, 2), 24000), other2 = app.similarity.score(v, hum(260, 24000, 3), 24000);
+            Log.i(TAG, "print same " + same2 + " other " + other2);
+            if (!(same2 > other2 + 0.2)) throw new IllegalStateException("목소리 특징이 이상함");
             app.voices.delete(v);
             Log.i(TAG, "similarity same " + same + " other " + other);
             if (Double.isNaN(same) || Double.isNaN(other) || same <= other) throw new IllegalStateException("유사도 순서가 이상함");
             try {
-                app.engine.speak(v, "가", 0);
+                app.engine.speak(v, "가", 0, 0.5);
                 throw new IllegalStateException("모델 없이 소리가 나옴");
             } catch (java.io.IOException e) {
                 Log.i(TAG, "no model: " + e.getMessage());

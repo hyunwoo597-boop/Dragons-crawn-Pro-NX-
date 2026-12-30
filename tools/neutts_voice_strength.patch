@@ -1,0 +1,62 @@
+diff --git a/runtime/include/neutts.h b/runtime/include/neutts.h
+index 869fd37..7e57e7f 100644
+--- a/runtime/include/neutts.h
++++ b/runtime/include/neutts.h
+@@ -92,6 +92,10 @@ typedef enum {
+ /* What the next synthesis runs on. Safe to call while the model is speaking. */
+ NEUTTS_API neutts_compute neutts_model_compute(const neutts_model * model);
+ 
++/* Changed for Voice Clone AI (not part of NeuTTS): how strongly the next syntheses follow the voice.
++ * Over 0 and up to 4; the model file's own value is 0.5. */
++NEUTTS_API void neutts_model_voice_strength(neutts_model * model, double strength);
++
+ /* Call it when you expect a synthesis soon, for example as the user starts to talk to an assistant: after an idle spell,
+  * its first audio can then come sooner on the Neural Engine. It wakes the Neural Engine's models and keeps the CPU cores
+  * of the synthesis busy until one starts, for at most half a second, in the background: the call returns at once. The
+diff --git a/runtime/src/engine/neutts_mini.cpp b/runtime/src/engine/neutts_mini.cpp
+index 000254a..b08f72b 100644
+--- a/runtime/src/engine/neutts_mini.cpp
++++ b/runtime/src/engine/neutts_mini.cpp
+@@ -1189,6 +1189,13 @@ void mtts_engine_close(mtts_engine * engine) { delete engine; }
+ int mtts_engine_threads(const mtts_engine * engine) { return engine ? engine->gen->compute().threads() : 0; }
+ int mtts_engine_gen_threads(const mtts_engine * engine) { return engine ? engine->gen->gen_threads() : 0; }
+ 
++// Changed for Voice Clone AI (not part of NeuTTS).
++void mtts_engine_voice_strength(mtts_engine * e, double strength) {
++    if (!e || !(strength > 0) || strength > 4) return;
++    std::lock_guard<std::mutex> lk(e->mu);
++    e->model->settings.voice = strength;
++}
++
+ mtts_coreml_state mtts_engine_coreml(const mtts_engine * engine) {
+     return engine ? (mtts_coreml_state) engine->coreml.load() : MTTS_COREML_NONE;
+ }
+diff --git a/runtime/src/engine/neutts_mini.h b/runtime/src/engine/neutts_mini.h
+index 68bdc0e..2657ef7 100644
+--- a/runtime/src/engine/neutts_mini.h
++++ b/runtime/src/engine/neutts_mini.h
+@@ -93,6 +93,8 @@ typedef enum {
+     MTTS_COREML_IN_USE = 2,
+ } mtts_coreml_state;
+ 
++/* Changed for Voice Clone AI (not part of NeuTTS): how strongly speech follows the voice, instead of the model file's own value. */
++void mtts_engine_voice_strength(mtts_engine * engine, double strength);
+ MTTS_API mtts_coreml_state mtts_engine_coreml(const mtts_engine * engine);
+ 
+ MTTS_API mtts_status mtts_engine_prepare(mtts_engine * engine);
+diff --git a/runtime/src/neutts.cpp b/runtime/src/neutts.cpp
+index 9c4c1be..6e5cf21 100644
+--- a/runtime/src/neutts.cpp
++++ b/runtime/src/neutts.cpp
+@@ -482,6 +482,11 @@ void neutts_model_close(neutts_model * model) {
+     delete model;
+ }
+ 
++// Changed for Voice Clone AI (not part of NeuTTS).
++void neutts_model_voice_strength(neutts_model * model, double strength) {
++    if (model) mtts_engine_voice_strength(model->engine, strength);
++}
++
+ neutts_compute neutts_model_compute(const neutts_model * model) {
+     switch (model ? mtts_engine_coreml(model->engine) : MTTS_COREML_NONE) {
+         case MTTS_COREML_LOADING: return NEUTTS_COMPUTE_CPU_LOADING;
