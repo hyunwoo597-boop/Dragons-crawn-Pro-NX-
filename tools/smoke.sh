@@ -7,6 +7,8 @@ adb install -r "$1" || exit 1
 adb logcat -c
 adb shell am start -W -n $P/kr.voicecloneai.MainActivity || exit 1
 sleep 8
+crash() { adb logcat -d -b crash,main,system | grep -E 'AndroidRuntime|FATAL|DEBUG  *:|libc  *:|linker|kr\.voicecloneai|ANR in' | tail -90; }
+adb shell pidof $P || { echo '켜지자마자 꺼짐'; crash; exit 1; }
 shot() { adb exec-out screencap -p > "$1.png"; convert "$1.png" -resize 360x -quality 60 "$1.jpg"; echo "SHOT_BEGIN $1"; base64 -w 0 "$1.jpg"; echo; echo "SHOT_END $1"; }
 read -r W H < <(adb shell wm size | tail -1 | sed 's/.*: //' | tr 'x' ' ' | tr -d '\r')
 shot settings
@@ -20,7 +22,7 @@ for t in ('목소리','말하기','일괄 더빙'):
 cat taps.txt
 i=0
 while read -r x y; do adb shell input tap "$x" "$y" < /dev/null; sleep 2; i=$((i+1)); [ $i = 1 ] && shot voices < /dev/null; done < taps.txt
-[ "$i" = 3 ] || { echo "화면 단추를 찾지 못함"; exit 1; }
+[ "$i" = 3 ] || { echo "화면 단추를 찾지 못함"; crash; exit 1; }
 adb shell am broadcast -n $P/kr.voicecloneai.SelfTest
 for _ in $(seq 1 45); do sleep 2; adb logcat -d -s VCA_SELFTEST | grep -qE 'PASS|FAIL' && break; done
 adb logcat -d -s VCA_SELFTEST
