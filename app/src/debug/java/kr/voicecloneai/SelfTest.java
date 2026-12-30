@@ -85,6 +85,8 @@ public final class SelfTest extends BroadcastReceiver {
             v.sourceRate = 11000;
             app.voices.save(v, low, 11000);
             VoiceStore.write(v.whole(), kr.voicecloneai.core.Wav.write(low, 11000, 16, 1, false));
+            VoiceStore.write(v.more(), kr.voicecloneai.core.Wav.write(low, 11000, 16, 1, false));   // 함께 들려줄 구간
+            v.moreText = v.transcript;
             String text = "어둠이 내리면 성문이 닫힌다. 그 전에 반드시 돌아와야 한다.";
             double best = 1;
             for (int seed = 0; seed < 2; seed++) {

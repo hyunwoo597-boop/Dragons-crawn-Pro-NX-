@@ -20,6 +20,8 @@ import kr.voicecloneai.core.Wav;
 final class VoiceStore {
     final class Voice {
         String id, name, transcript, lang;
+        /** 고품질 모델에 함께 들려줄 다른 구간에서 말한 내용. */
+        String moreText = "";
         int warnings, sourceRate;
         /** 시험해 보고 고른 세기. 0이면 아직 고르지 않음. */
         double strength, like;
@@ -34,6 +36,9 @@ final class VoiceStore {
 
         /** 받은 소리 전체(1분까지). */
         File whole() { return new File(dir, id + ".all.wav"); }
+
+        /** 고품질 모델에 함께 들려줄 다른 구간들. 고른 구간과 합쳐 20초쯤. */
+        File more() { return new File(dir, id + ".more.wav"); }
 
         /** 고품질 모델이 뽑아 둔 목소리. */
         File hq() { return new File(dir, id + ".hq"); }
@@ -60,6 +65,7 @@ final class VoiceStore {
                 v.name = o.getString("name");
                 v.transcript = o.getString("transcript");
                 v.lang = o.getString("lang");
+                v.moreText = o.optString("more");
                 v.warnings = o.optInt("warnings");
                 v.made = o.optLong("made");
                 v.sourceRate = o.optInt("rate");
@@ -98,7 +104,7 @@ final class VoiceStore {
         try {
             JSONObject o = new JSONObject();
             o.put("name", v.name).put("transcript", v.transcript).put("lang", v.lang).put("warnings", v.warnings)
-                    .put("made", v.made).put("rate", v.sourceRate).put("strength", v.strength)
+                    .put("made", v.made).put("rate", v.sourceRate).put("strength", v.strength).put("more", v.moreText)
                     .put("like", Double.isNaN(v.like) ? 0 : v.like).put("engine", Engine.version());
             write(v.info(), o.toString().getBytes(StandardCharsets.UTF_8));
         } catch (JSONException e) {
@@ -112,6 +118,7 @@ final class VoiceStore {
         v.reference().delete();
         v.print().delete();
         v.whole().delete();
+        v.more().delete();
         v.hq().delete();
     }
 

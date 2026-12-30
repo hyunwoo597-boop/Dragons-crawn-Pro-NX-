@@ -338,7 +338,7 @@ public final class MainActivity extends Activity {
             c.addView(ui.title(v.name));
             ui.add(c, ui.note((v.lang.equals("ko") ? "한국어" : v.lang.equals("en") ? "영어" : v.lang) + " 녹음 · “" + v.transcript + "”"), 4);
             if (v.like > 0) ui.add(c, ui.note(String.format(Locale.ROOT, "시험 문장의 닮은 정도 %.2f", v.like)), 4);
-            else if (!v.print().isFile()) ui.add(c, ui.note("같은 녹음으로 다시 만들면 더 닮을 수 있어요."), 4);
+            if (v.moreText.isEmpty()) ui.add(c, ui.note("같은 사람의 녹음 5~10개로 다시 만들면 고품질 모델에서 더 닮아요."), 4);
             if (v.warnings != 0) ui.add(c, ui.text(warnings(v.warnings), 14, Ui.WARN), 6);
             LinearLayout r = ui.row();
             ui.cell(r, ui.button("원본 듣기", false, x -> playReference(v)), 1);
@@ -527,6 +527,8 @@ public final class MainActivity extends Activity {
             final float[] print = app.similarity.print(whole, k);
             Exception why = null;
             double top = Double.NEGATIVE_INFINITY;
+            final List<AudioIn.Clip> heard = new ArrayList<>();   // 받아쓴 구간과 그 글, 만든 목소리 번호
+            final List<String> said = new ArrayList<>(), owner = new ArrayList<>();
             for (int i = 0; i < spots.size() && !cancelled; i++) {
                 if (many) progress(i, spots.size() + 1, "구간 비교 중" + (got[0] != null && got[0].like > 0
                         ? String.format(Locale.ROOT, " · 지금 최고 %.2f", got[0].like) : ""));
@@ -538,6 +540,12 @@ public final class MainActivity extends Activity {
                             || lang.equals("en") && Phrases.hasHangul(t))) continue;
                     v = app.voices.draft(name, t, lang);
                     v.id += "_" + i;
+                    double same = print == null || i == 0 ? 1 : app.similarity.score(print, c.sourceRate, c.x, c.rate);
+                    if (same >= 0.5) {   // 다른 사람이 말한 구간은 함께 들려주지 않는다
+                        heard.add(c);
+                        said.add(t);
+                        owner.add(v.id);
+                    }
                     v.sourceRate = c.sourceRate;
                     v.warnings = app.engine.createVoice(c.x, c.rate, t, lang, v.file());
                     VoiceStore.write(v.reference(), Wav.write(c.x, c.rate, 16, 1, false));   // 정보 파일은 고른 뒤에 저장한다
@@ -570,6 +578,23 @@ public final class MainActivity extends Activity {
                 }
             }
             app.asr.close();
+            // 고품질 모델에는 다른 구간도 함께 들려준다. 모두 합쳐 21초까지
+            List<AudioIn.Clip> more = new ArrayList<>();
+            StringBuilder words = new StringBuilder();
+            double total = Wav.parse(VoiceStore.readFile(v.reference())).seconds();
+            for (int i = 0; i < heard.size(); i++) {
+                AudioIn.Clip c = heard.get(i);
+                if (owner.get(i).equals(v.id) || total + c.seconds() > 21) continue;
+                total += c.seconds() + 0.25;
+                more.add(c);
+                String t = said.get(i);
+                words.append(words.length() > 0 ? " " : "").append(t).append(t.matches("(?s).*[.!?…]$") ? "" : ".");
+            }
+            if (!more.isEmpty()) {
+                AudioIn.Clip c = AudioIn.Clip.join(more);
+                VoiceStore.write(v.more(), Wav.write(c.x, c.rate, 16, 1, false));
+                v.moreText = words.toString();
+            }
             // 고품질 모델이 음색을 뽑을 때 쓴다. 1분이면 충분하다
             AudioIn.Clip most = whole.cut(0, 60);
             VoiceStore.write(v.whole(), Wav.write(most.x, most.rate, 16, 1, false));

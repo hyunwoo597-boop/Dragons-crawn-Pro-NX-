@@ -16,7 +16,7 @@ final class Hq {
     static final int RATE = 24000;
     static final String[] FILES = {"qwen-talker-0.6b-base-Q8_0.gguf", "qwen-tokenizer-12hz-Q8_0.gguf"};
     static final long[] SIZES = {992615488L, 291150624L};
-    static final String URL = "https://huggingface.co/Serveurperso/Qwen3-TTS-GGUF/resolve/main/";
+    static final String URL = "https://huggingface.co/Serveurperso/Qwen3-TTS-GGUF/resolve/b7ee2e8c7459c3bea99da23e3d178125a7d1713c/";
 
     private static boolean loaded;
     private final App app;
@@ -52,6 +52,10 @@ final class Hq {
         ctx = HqNative.open(u(file(0).getPath()), u(file(1).getPath()));
     }
 
+    private static boolean more(VoiceStore.Voice v) {
+        return !v.moreText.isEmpty() && v.more().isFile();
+    }
+
     /** 목소리마다 한 번만 뽑아 두고 다시 쓴다. */
     private void load(VoiceStore.Voice v) throws IOException {
         if (v.id.equals(voiceId)) return;
@@ -63,6 +67,13 @@ final class Hq {
         } else {
             Wav w = Wav.parse(VoiceStore.readFile(v.reference()));
             float[] x = Dsp.resample(w.mono, w.sampleRate, RATE);
+            if (more(v)) {   // 20초쯤 들려주면 한 구간만 들려줄 때보다 더 닮는다
+                Wav m = Wav.parse(VoiceStore.readFile(v.more()));
+                float[] y = Dsp.resample(m.mono, m.sampleRate, RATE);
+                int at = x.length + RATE / 4;
+                x = Arrays.copyOf(x, at + y.length);
+                System.arraycopy(y, 0, x, at, y.length);
+            }
             voice = HqNative.extract(ctx, Arrays.copyOf(x, x.length + RATE / 2));   // 끝에 쉼을 붙여 다음 말과 섞이지 않게
             if (v.whole().isFile()) average(voice, Wav.parse(VoiceStore.readFile(v.whole())));
             ByteBuffer b = ByteBuffer.allocate(voice.length * 4);
@@ -92,6 +103,7 @@ final class Hq {
         HqNative.cancel(false);
         load(v);
         String t = text.trim(), said = v.transcript.trim();
+        if (more(v)) said += " " + v.moreText;
         if (!said.matches("(?s).*[.!?…]$")) said += ".";
         if (!t.matches("(?s).*[.!?…]$")) t += ".";
         int n = 0;
