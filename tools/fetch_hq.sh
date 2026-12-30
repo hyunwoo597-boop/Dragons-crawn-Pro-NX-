@@ -9,7 +9,10 @@ mkdir -p "$SRC"
 [[ -d "$SRC/.git" ]] || { git init -q "$SRC"; git -C "$SRC" remote add origin https://github.com/ServeurpersoCom/qwentts.cpp.git; }
 git -C "$SRC" fetch -q --depth 1 origin "$COMMIT"
 git -C "$SRC" checkout -q --force FETCH_HEAD
-git -C "$SRC" submodule update -q --init --depth 1 ggml
+git -C "$SRC" submodule update -q --init --force --depth 1 ggml
+# 휴대폰 CPU에서 빠르게, 메모리를 적게 쓰게 고친 부분
+git -C "$SRC" apply "$ROOT/tools/qwentts_phone.patch"
+git -C "$SRC/ggml" apply "$ROOT/tools/qwentts_ggml_phone.patch"
 rm -rf "$OUT"
 one() {   # one <abi> <이름> [CMake 옵션]
     local abi="$1" name="$2" dir="$ROOT/.engine-src/hq-$1-$2"; shift 2

@@ -74,7 +74,7 @@ final class Hq {
                 x = Arrays.copyOf(x, at + y.length);
                 System.arraycopy(y, 0, x, at, y.length);
             }
-            voice = HqNative.extract(ctx, Arrays.copyOf(x, x.length + RATE / 2));   // 끝에 쉼을 붙여 다음 말과 섞이지 않게
+            voice = HqNative.extract(ctx, Arrays.copyOf(x, x.length + RATE / 2), false);   // 끝에 쉼을 붙여 다음 말과 섞이지 않게
             if (v.whole().isFile()) average(voice, Wav.parse(VoiceStore.readFile(v.whole())));
             ByteBuffer b = ByteBuffer.allocate(voice.length * 4);
             b.asIntBuffer().put(voice);
@@ -92,7 +92,7 @@ final class Hq {
         for (int i = 0; i < dim; i++) sum[i] = Float.intBitsToFloat(voice[3 + i]);
         for (int k = 0; k < n; k++) {
             int at = (int) ((long) x.length * k / n);
-            int[] e = HqNative.extract(ctx, Arrays.copyOfRange(x, at, Math.min(at + 7 * RATE, at + x.length / n)));
+            int[] e = HqNative.extract(ctx, Arrays.copyOfRange(x, at, Math.min(at + 7 * RATE, at + x.length / n)), true);
             for (int i = 0; i < dim; i++) sum[i] += Float.intBitsToFloat(e[3 + i]);
         }
         for (int i = 0; i < dim; i++) voice[3 + i] = Float.floatToRawIntBits((float) (sum[i] / (n + 1)));

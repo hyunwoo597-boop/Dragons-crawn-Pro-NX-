@@ -9,8 +9,8 @@ public final class HqNative {
     public static native long open(byte[] talker, byte[] codec) throws IOException;
     public static native void close(long h);
     public static native void cancel(boolean on);
-    /** {음색 길이, 부호 줄 수, 부호 칸 수, 음색(실수의 비트)..., 부호...} */
-    public static native int[] extract(long h, float[] pcm) throws IOException;
+    /** {음색 길이, 부호 줄 수, 부호 칸 수, 음색(실수의 비트)..., 부호...}. speakerOnly면 음색만 뽑는다(빠름). */
+    public static native int[] extract(long h, float[] pcm, boolean speakerOnly) throws IOException;
     /** 취소하면 null. */
     public static native float[] speak(long h, int[] voice, byte[] said, byte[] text, long seed, int frames) throws IOException;
 }

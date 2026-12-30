@@ -36,7 +36,7 @@ JNIEXPORT jlong JNICALL Java_kr_voicecloneai_HqNative_open(JNIEnv * env, jclass,
     qt_init_default_params(&p);
     p.talker_path = t.c_str();
     p.codec_path = c.c_str();
-    p.codec_chunk_sec = 8.0f;   // 한꺼번에 풀지 않아 메모리를 아낀다
+    p.codec_chunk_sec = 5.0f;   // 한꺼번에 풀지 않아 메모리를 아낀다
     qt_context * q = qt_init(&p);
     if (!q) fail(env);
     return reinterpret_cast<jlong>(q);
@@ -47,18 +47,19 @@ JNIEXPORT void JNICALL Java_kr_voicecloneai_HqNative_close(JNIEnv *, jclass, jlo
 JNIEXPORT void JNICALL Java_kr_voicecloneai_HqNative_cancel(JNIEnv *, jclass, jboolean on) { g_cancel = on == JNI_TRUE; }
 
 // 녹음에서 음색(speaker, 실수)과 소리 부호(codes, 정수)를 뽑는다. int[]{speaker 길이, 부호 줄 수, 부호 칸 수, speaker 비트들..., 부호들...}
-JNIEXPORT jintArray JNICALL Java_kr_voicecloneai_HqNative_extract(JNIEnv * env, jclass, jlong h, jfloatArray pcm) {
+JNIEXPORT jintArray JNICALL Java_kr_voicecloneai_HqNative_extract(JNIEnv * env, jclass, jlong h, jfloatArray pcm, jboolean speaker_only) {
     const jsize n = env->GetArrayLength(pcm);
     std::vector<float> x((size_t) n);
     env->GetFloatArrayRegion(pcm, 0, n, x.data());
     qt_voice_ref r;
     std::memset(&r, 0, sizeof r);
-    if (qt_extract_voice_ref(reinterpret_cast<qt_context *>(h), x.data(), n, &r) != QT_STATUS_OK) { fail(env); return nullptr; }
+    qt_context * q = reinterpret_cast<qt_context *>(h);
+    if ((speaker_only ? qt_extract_speaker(q, x.data(), n, &r) : qt_extract_voice_ref(q, x.data(), n, &r)) != QT_STATUS_OK) { fail(env); return nullptr; }
     const int m = r.num_codebooks * r.ref_T;
     std::vector<jint> o((size_t) (3 + r.ref_spk_dim + m));
     o[0] = r.ref_spk_dim; o[1] = r.num_codebooks; o[2] = r.ref_T;
     std::memcpy(&o[3], r.ref_spk_emb, sizeof(float) * (size_t) r.ref_spk_dim);
-    std::memcpy(&o[(size_t) (3 + r.ref_spk_dim)], r.ref_codes, sizeof(int32_t) * (size_t) m);
+    if (m > 0) std::memcpy(&o[(size_t) (3 + r.ref_spk_dim)], r.ref_codes, sizeof(int32_t) * (size_t) m);
     qt_voice_ref_free(&r);
     jintArray a = env->NewIntArray((jsize) o.size());
     if (a) env->SetIntArrayRegion(a, 0, (jsize) o.size(), o.data());

@@ -18,8 +18,8 @@ public class HqBench {
         float[] one = Dsp.resample(Dsp.resample(w.mono, w.sampleRate, 11000), 11000, 24000), two = Arrays.copyOf(one, one.length * 2 + 12000);
         System.arraycopy(one, 0, two, one.length, one.length);
         String said = "And so, my fellow Americans, ask not what your country can do for you, ask what you can do for your country. ";
-        int[] v1 = HqNative.extract(h, Arrays.copyOf(one, 7 * 24000)); say("7초 분석 " + v1[2] + "칸");
-        int[] v = HqNative.extract(h, two); say("22초 분석 " + v[2] + "칸");
+        int[] v1 = HqNative.extract(h, Arrays.copyOf(one, 7 * 24000), true); say("7초 음색만 " + v1[0] + "/" + v1[2]);
+        int[] v = HqNative.extract(h, two, false); say("22초 분석 " + v[2] + "칸");
         HqNative.close(h); say("닫기"); h = HqNative.open(b(a[1]), b(a[2])); say("다시 열기");
         String[] t = {"어둠이 내리면 성문이 닫힌다. 그 전에 반드시 돌아와야 한다.", "멈춰라! 거기 누구냐?"};
         for (int i = 0; i < t.length; i++) {

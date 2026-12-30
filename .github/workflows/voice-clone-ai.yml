@@ -59,7 +59,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: app/hq
-          key: hq-${{ hashFiles('tools/fetch_hq.sh', 'app/src/main/cpp/hq/*') }}
+          key: hq-${{ hashFiles('tools/fetch_hq.sh', 'tools/qwentts_*.patch', 'app/src/main/cpp/hq/*') }}
       - name: 고품질 엔진 빌드
         if: steps.hq.outputs.cache-hit != 'true'
         run: ABIS=arm64-v8a,x86_64 ANDROID_NDK="$ANDROID_HOME/ndk/28.2.13676358" tools/fetch_hq.sh

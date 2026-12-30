@@ -1,0 +1,118 @@
+diff --git a/src/gguf-weights.h b/src/gguf-weights.h
+index 8f791c1..51b4b4c 100644
+--- a/src/gguf-weights.h
++++ b/src/gguf-weights.h
+@@ -329,6 +329,12 @@ static struct ggml_tensor * gf_load_qkv_fused(WeightCtx *         wctx,
+ }
+ 
+ static struct ggml_tensor * gf_load_conv(WeightCtx * wctx, const GGUFModel & gf, const std::string & name) {
++    // Changed for Voice Clone AI (phone CPU): F16 kernels take the scalar F16 dot on ARM, F32 kernels take
++    // the SIMD matrix product. Every convolution goes through ggml_conv_2d_direct,
++    // which accepts F32 kernels.
++    if (std::getenv("QWEN_F16_CONV") == nullptr) {
++        return gf_load_tensor_f32(wctx, gf, name);
++    }
+     int64_t idx = gguf_find_tensor(gf.gguf, name.c_str());
+     if (idx < 0) {
+         qt_throw("[GGUF] tensor '%s' not found (conv load)", name.c_str());
+diff --git a/src/pipeline-tts.cpp b/src/pipeline-tts.cpp
+index f711e6a..ac6bef8 100644
+--- a/src/pipeline-tts.cpp
++++ b/src/pipeline-tts.cpp
+@@ -256,7 +256,7 @@ bool pipeline_tts_load(PipelineTTS * pt,
+     // max_new_tokens ~ 1500, so 4096 has 60% headroom). Predictor holds
+     // one frame of 16 sub-steps per slot.
+     if (!kv_cache_init(&pt->talker_kv, pt->talker.num_hidden_layers, pt->talker.num_key_value_heads,
+-                       pt->talker.head_dim, 4096, pt->max_batch, kv_type, pt->backend)) {
++                       pt->talker.head_dim, 1024 /* Changed for Voice Clone AI (phone CPU): 4096 takes 896 MB */, pt->max_batch, kv_type, pt->backend)) {
+         ggml_backend_sched_free(pt->sched);
+         pt->sched = NULL;
+         pipeline_codec_free(&pt->codec);
+diff --git a/src/qwen.cpp b/src/qwen.cpp
+index 0974624..dbf756e 100644
+--- a/src/qwen.cpp
++++ b/src/qwen.cpp
+@@ -53,6 +53,7 @@ struct RefJob {
+     qt_status             status;
+     std::string           error;
+     bool                  done;
++    bool                  spk_only = false;  // Changed for Voice Clone AI (phone CPU)
+ };
+ 
+ // Internal definition of the opaque handle. C++ types are fine here
+@@ -309,6 +310,17 @@ static qt_status qt_extract_voice_ref_run(qt_context * q, RefJob * job) {
+             return QT_STATUS_GENERATE_FAILED;
+         }
+ 
++        if (job->spk_only) {
++            job->out->ref_spk_emb = (float *) std::malloc(emb.size() * sizeof(float));
++            if (!job->out->ref_spk_emb) {
++                qt_set_error("qt_extract_speaker: out of memory");
++                return QT_STATUS_OOM;
++            }
++            std::memcpy(job->out->ref_spk_emb, emb.data(), emb.size() * sizeof(float));
++            job->out->ref_spk_dim = (int) emb.size();
++            return QT_STATUS_OK;
++        }
++
+         const int            aligned_n = (job->n_samples / TOKENIZER_HOP_LENGTH) * TOKENIZER_HOP_LENGTH;
+         const int            ref_T     = aligned_n / TOKENIZER_HOP_LENGTH;
+         std::vector<int32_t> codes     = pipeline_codec_encode(&q->pt.codec, job->audio, aligned_n);
+@@ -532,10 +544,32 @@ void qt_voice_ref_free(struct qt_voice_ref * ref) {
+     ref->num_codebooks = 0;
+ }
+ 
++static enum qt_status qt_extract_impl(struct qt_context *   q,
++                                      const float *         ref_audio_24k,
++                                      int                   ref_n_samples,
++                                      struct qt_voice_ref * out,
++                                      bool                  spk_only);
++
+ enum qt_status qt_extract_voice_ref(struct qt_context *   q,
+                                     const float *         ref_audio_24k,
+                                     int                   ref_n_samples,
+                                     struct qt_voice_ref * out) {
++    return qt_extract_impl(q, ref_audio_24k, ref_n_samples, out, false);
++}
++
++// Changed for Voice Clone AI (phone CPU): the speaker embedding alone, without the codec encoder.
++enum qt_status qt_extract_speaker(struct qt_context *   q,
++                                  const float *         ref_audio_24k,
++                                  int                   ref_n_samples,
++                                  struct qt_voice_ref * out) {
++    return qt_extract_impl(q, ref_audio_24k, ref_n_samples, out, true);
++}
++
++static enum qt_status qt_extract_impl(struct qt_context *   q,
++                                      const float *         ref_audio_24k,
++                                      int                   ref_n_samples,
++                                      struct qt_voice_ref * out,
++                                      bool                  spk_only) {
+     if (out) {
+         qt_voice_ref_free(out);
+     }
+@@ -572,6 +606,7 @@ enum qt_status qt_extract_voice_ref(struct qt_context *   q,
+     job.audio     = ref_audio_24k;
+     job.n_samples = ref_n_samples;
+     job.out       = out;
++    job.spk_only  = spk_only;
+     job.status    = QT_STATUS_OK;
+     job.done      = false;
+     {
+diff --git a/src/qwen.h b/src/qwen.h
+index 8dce26d..a73ebc5 100644
+--- a/src/qwen.h
++++ b/src/qwen.h
+@@ -212,6 +212,12 @@ QT_API enum qt_status qt_extract_voice_ref(struct qt_context *   q,
+                                            int                   ref_n_samples,
+                                            struct qt_voice_ref * out);
+ 
++// Changed for Voice Clone AI (phone CPU): only ref_spk_emb and ref_spk_dim are filled in.
++QT_API enum qt_status qt_extract_speaker(struct qt_context *   q,
++                                         const float *         ref_audio_24k,
++                                         int                   ref_n_samples,
++                                         struct qt_voice_ref * out);
++
+ // Release the speaker embedding and RVQ code buffers and reset the
+ // struct to empty. Safe on a zero initialised struct.
+ QT_API void qt_voice_ref_free(struct qt_voice_ref * ref);
