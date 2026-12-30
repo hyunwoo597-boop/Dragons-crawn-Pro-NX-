@@ -34,5 +34,5 @@ jobs:
           P=$!; sleep 16; perf record -F 199 -g -o p.data -p $P -- sleep 25 > /dev/null 2>&1 || echo "OUT perf 없음"; wait $P
           grep -aE "Perf|KVCache|WeightCtx|ms|MB" log.txt | tail -70 | sed 's/^/LOG /'
           perf report -i p.data --no-children --stdio -g none --percent-limit 0.7 2>/dev/null | grep -v '^#' | grep -v '^$' | head -30 | sed 's/^/PERF /' || true
-          pip install -q --break-system-packages openai-whisper 2>&1 | tail -1; sudo apt-get install -y -qq ffmpeg > /dev/null
+          pip install -q --break-system-packages openai-whisper 2>&1 | tail -1
           python3 tools/bench/heard.py r/o0.wav r/o1.wav 2>&1 | tail -4
