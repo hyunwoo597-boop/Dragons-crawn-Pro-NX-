@@ -1,0 +1,35 @@
+name: ARM에서 고품질 엔진 시험
+on:
+  push:
+    branches: [voice-clone-ai]
+    paths: ['tools/bench/HqBench.java', '.github/workflows/arm-hq.yml', 'app/src/main/cpp/hq/**', 'tools/*.patch']
+permissions:
+  contents: read
+jobs:
+  arm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [armv8.2-a+fp16+dotprod, armv8-a]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - run: |
+          sudo apt-get install -y -qq ninja-build clang > /dev/null; lscpu | grep -E "Model name|^CPU\(s\)" | sed 's/^/OUT /'
+          H=https://huggingface.co/Serveurperso/Qwen3-TTS-GGUF/resolve/b7ee2e8c7459c3bea99da23e3d178125a7d1713c
+          curl -fsSL -o t.gguf $H/qwen-talker-0.6b-base-Q8_0.gguf; curl -fsSL -o c.gguf $H/qwen-tokenizer-12hz-Q8_0.gguf
+          curl -fsSL -o jfk.wav https://github.com/ggml-org/whisper.cpp/raw/c331e9ca30b539cb5104150cabd654b6d6cd011c/samples/jfk.wav
+          git init -q l; git -C l fetch -q --depth 1 https://github.com/ServeurpersoCom/qwentts.cpp.git f7e9ad57e01b2fb6a3f55785d683e09a19cc0153; git -C l checkout -q FETCH_HEAD; git -C l submodule update -q --init --depth 1 ggml
+          for p in tools/qwentts_*.patch; do [ -f "$p" ] && git -C l apply "$PWD/$p"; done
+          CC=clang CXX=clang++ cmake -S app/src/main/cpp/hq -B h -G Ninja -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DGGML_CPU_ARM_ARCH=${{ matrix.arch }} -DQWEN_SRC="$PWD/l" > c.log 2>&1 || { tail c.log; exit 1; }
+          cmake --build h --target vchq > b.log 2>&1 || { tail -30 b.log; exit 1; }
+          mkdir o r; javac -encoding UTF-8 -d o app/src/main/java/kr/voicecloneai/HqNative.java app/src/main/java/kr/voicecloneai/core/*.java tools/bench/HqBench.java
+          java -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8 -cp o HqBench "$PWD/h/libvchq.so" t.gguf c.gguf jfk.wav r
+          pip install -q --break-system-packages faster-whisper 2>&1 | tail -1
+          python3 -c "
+          from faster_whisper import WhisperModel
+          m=WhisperModel('small',device='cpu',compute_type='int8')
+          for i in (0,1): print('OUT 들린 말:',''.join(s.text for s in m.transcribe(f'r/o{i}.wav',language='ko')[0]))"
