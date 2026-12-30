@@ -88,6 +88,13 @@ public class CoreTest {
         Map<String, byte[]> bad = new LinkedHashMap<>(); bad.put("../x.wav", new byte[1]);
         try { Batch.template(tmp(zip(bad))); ok(false, "x"); } catch (IOException e) { ok(true, "위험한 ZIP 거부"); }
 
+        float[] talk = new float[11000 * 30];   // 1.2초 말하고 0.5초 쉬기, 12초부터는 2.5초 쉬고 다시
+        for (double p = 0.5; p < 28; p += p > 11 && p < 13 ? 3.7 : 1.7) { float[] y = tone(150, 11000, 1.2, .4); System.arraycopy(y, 0, talk, (int) (p * 11000), y.length); }
+        List<Phrases.Range> rs = Phrases.candidates(talk, 11000);
+        ok(rs.size() >= 2 && rs.get(0).seconds() >= 5 && rs.get(0).seconds() <= 9.6, "좋은 구간 고르기 " + rs.get(0).seconds());
+        for (Phrases.Range q : rs) { int i0 = (int) (q.from * 11000), i1 = Math.min(talk.length - 1, (int) (q.to * 11000)); ok(talk[i0] == 0 && talk[i1] == 0, "말 중간을 자르지 않음"); }
+        ok(Phrases.tooLittleText("Hello there", Arrays.copyOf(talk, 110000), 11000, false) && Phrases.hasHangul("a가") && !Phrases.hasHangul("abc"), "짧은 글과 한글 감지");
+
         if (a.length > 0) {
             String[] rows = new String(Batch.template(new File(a[0])), StandardCharsets.UTF_8).split("\r\n");
             int nis = 0, noisy = 0; for (String q : rows) { if (q.contains("압축된 게임")) nis++; if (q.contains("잡음처럼")) noisy++; }

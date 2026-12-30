@@ -14,8 +14,8 @@ android {
         applicationId "kr.voicecloneai"
         minSdk 26
         targetSdk 35
-        versionCode 2
-        versionName "0.2.0"
+        versionCode 3
+        versionName "0.3.0"
         // 휴대폰용은 arm64만. -Pabi=x86_64는 가상 기기 시험용.
         ndk { abiFilters project.findProperty("abi") ?: "arm64-v8a" }
         externalNativeBuild { cmake { arguments "-DANDROID_STL=c++_static" } }
@@ -30,7 +30,7 @@ android {
     sourceSets {
         main {
             assets.srcDirs += ["engine/assets"]
-            jniLibs.srcDirs += ["engine/jniLibs"]
+            jniLibs.srcDirs += ["engine/jniLibs", "asr/jniLibs"]
         }
     }
     signingConfigs {
@@ -50,6 +50,8 @@ android {
             if (keyFile) signingConfig signingConfigs.store
         }
     }
+    // 받아쓰기 모델은 APK에서 바로 읽는다
+    androidResources { noCompress += ["bin", "onnx"] }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17

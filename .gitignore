@@ -10,3 +10,6 @@ app/engine/
 *.wav
 *.apk
 app/src/main/assets/wespeaker.onnx
+app/asr/
+app/src/main/assets/ggml-small-q5_1.bin
+app/src/debug/assets/

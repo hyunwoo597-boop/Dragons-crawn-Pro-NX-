@@ -36,6 +36,22 @@ jobs:
       - name: 음성 엔진 빌드
         if: steps.engine.outputs.cache-hit != 'true'
         run: ABIS=arm64-v8a,x86_64 ANDROID_NDK="$ANDROID_HOME/ndk/28.2.13676358" tools/fetch_engine.sh
+      - name: 받아쓰기 캐시
+        id: asr
+        uses: actions/cache@v4
+        with:
+          path: app/asr
+          key: asr-${{ hashFiles('tools/fetch_asr.sh', 'app/src/main/cpp/asr/*') }}
+      - name: 받아쓰기 빌드
+        if: steps.asr.outputs.cache-hit != 'true'
+        run: ABIS=arm64-v8a,x86_64 ANDROID_NDK="$ANDROID_HOME/ndk/28.2.13676358" tools/fetch_asr.sh
+      - name: 받아쓰기 모델 받기
+        run: |
+          curl -fsSL --retry 3 -o app/src/main/assets/ggml-small-q5_1.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin
+          echo "6fe57ddcfdd1c6b07cdcc73aaf620810ce5fc771  app/src/main/assets/ggml-small-q5_1.bin" | sha1sum -c
+          sha256sum app/src/main/assets/ggml-small-q5_1.bin
+          mkdir -p app/src/debug/assets
+          curl -fsSL --retry 3 -o app/src/debug/assets/jfk.wav https://github.com/ggml-org/whisper.cpp/raw/c331e9ca30b539cb5104150cabd654b6d6cd011c/samples/jfk.wav
       - name: 유사도 모델 받기
         run: |
           curl -fsSL --retry 3 -o app/src/main/assets/wespeaker.onnx https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34/resolve/ff1ac5bca8ef11e90662b879aa923979e0bd277b/voxceleb_resnet34.onnx
@@ -61,13 +77,15 @@ jobs:
           unzip -l "$APK" | grep -q 'lib/arm64-v8a/libvoicecloneai.so'
           unzip -l "$APK" | grep -q 'assets/neutts-licenses/LICENSE'
           unzip -l "$APK" | grep -q 'assets/wespeaker.onnx'
+          unzip -l "$APK" | grep -q 'assets/ggml-small-q5_1.bin'
+          unzip -l "$APK" | grep -q 'lib/arm64-v8a/libvcasr_dot.so'
           unzip -l "$APK" | grep -q 'assets/neutts-data/korean/'
           unzip -o -q "$APK" 'lib/*' -d /tmp/apkx
           for f in /tmp/apkx/lib/arm64-v8a/*.so; do echo "$f"; "$ANDROID_HOME"/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf -d "$f" | grep -E 'NEEDED|SONAME'; done
           "$BT/apksigner" verify "$APK"
           if unzip -l "$APK" | grep -q telemetry; then echo "텔레메트리 파일이 들어 있음"; exit 1; fi
           "$BT/zipalign" -c -P 16 4 "$APK"
-          cp "$APK" VoiceCloneAI-0.2.0-test.apk
+          cp "$APK" VoiceCloneAI-0.3.0-test.apk
           gradle --no-daemon -q -Pabi=x86_64 assembleDebug
           mkdir -p emu && cp app/build/outputs/apk/debug/*.apk emu/emulator-x86_64.apk
       - uses: actions/upload-artifact@v4
@@ -77,17 +95,17 @@ jobs:
           retention-days: 1
       - uses: actions/upload-artifact@v4
         with:
-          name: VoiceCloneAI-0.2.0
-          path: VoiceCloneAI-0.2.0-test.apk
+          name: VoiceCloneAI-0.3.0
+          path: VoiceCloneAI-0.3.0-test.apk
   smoke:
     needs: apk
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: VoiceCloneAI-0.2.0
+          name: VoiceCloneAI-0.3.0
       - uses: actions/download-artifact@v4
         with:
           name: emulator-only
@@ -103,5 +121,7 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_5
+          ram-size: 4096M
+          cores: 4
           disable-animations: true
-          script: tools/smoke.sh emulator-x86_64.apk VoiceCloneAI-0.2.0-test.apk
+          script: tools/smoke.sh emulator-x86_64.apk VoiceCloneAI-0.3.0-test.apk

@@ -26,11 +26,25 @@ i=0
 while read -r x y; do adb shell input tap "$x" "$y" < /dev/null; sleep 2; i=$((i+1)); [ $i = 1 ] && shot voices < /dev/null; done < taps.txt
 [ "$i" = 3 ] || { echo "화면 단추를 찾지 못함"; crash; exit 1; }
 adb shell am broadcast -n $P/kr.voicecloneai.SelfTest
-for _ in $(seq 1 45); do sleep 2; adb logcat -d -s VCA_SELFTEST | grep -qE 'PASS|FAIL' && break; done
+for _ in $(seq 1 150); do sleep 2; adb logcat -d -s VCA_SELFTEST | grep -qE 'PASS|FAIL' && break; done
 adb logcat -d -s VCA_SELFTEST
 adb logcat -d | grep -E 'FATAL|AndroidRuntime|ANR in' | head -30
 adb shell pidof $P || { echo "앱이 꺼짐"; exit 1; }
 adb logcat -d -s VCA_SELFTEST | grep -q PASS || exit 1
+# 화면 시험: 모델이 설치된 것처럼 빈 파일을 두고, 긴 소리를 넣어 자동 구간 고르기와 받아쓰기를 본다
+adb shell run-as $P sh -c "'mkdir -p files/model; for f in backbone decoder voice-encoder; do echo x > files/model/neutts-\$f-q8_0.gguf; done'"
+adb shell input keyevent HOME; sleep 2
+adb shell am start -W -n $P/kr.voicecloneai.MainActivity > /dev/null
+sleep 5; shot busy
+ok=0
+for _ in $(seq 1 60); do
+    sleep 4
+    adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
+    adb shell cat /sdcard/ui.xml | grep -qi "what your country can do for you" && { ok=1; break; }
+done
+shot card
+adb shell pidof $P || { echo "앱이 꺼짐"; crash; exit 1; }
+[ $ok = 1 ] || { echo "화면에 받아쓴 글이 안 나옴"; adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | head -40; crash; exit 1; }
 echo "x86_64 시험 통과"
 # 참고용: 휴대폰용 ARM APK를 가상 기기의 변환기로 켜 본다. 변환기 문제일 수 있어 실패해도 넘어간다.
 if [ -n "${2:-}" ]; then

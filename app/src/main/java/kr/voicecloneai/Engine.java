@@ -28,8 +28,19 @@ final class Engine {
 
         @SuppressWarnings("unused") // JNI가 부른다
         Failure(int code, byte[] message) {
-            super(korean(code) + (message.length > 0 ? "\n(" + new String(message, StandardCharsets.UTF_8) + ")" : ""));
+            super(explain(code, new String(message, StandardCharsets.UTF_8)));
             this.code = code;
+        }
+
+        private static String explain(int c, String m) {
+            if (m.contains("pause of over 2") || m.contains("word seems to last"))
+                return "적은 글에 없는 말소리나 긴 쉼이 2초 넘게 있습니다. ‘자동 받아쓰기’를 누르거나 구간을 줄여 주세요";
+            if (m.contains("too many words") || m.contains("transcript is too long"))
+                return "적은 글이 소리보다 깁니다. 고른 구간에서 말한 내용만 남겨 주세요";
+            if (m.contains("use at most 20")) return "말소리가 20초를 넘습니다. 5~8초 구간을 골라 주세요";
+            if (m.contains("steady sound")) return "말소리가 없고 일정한 소음만 들립니다";
+            if (m.contains("silent")) return "소리가 거의 없습니다. 다른 구간을 골라 주세요";
+            return korean(c) + (m.isEmpty() ? "" : "\n(" + m + ")");
         }
 
         private static String korean(int c) {

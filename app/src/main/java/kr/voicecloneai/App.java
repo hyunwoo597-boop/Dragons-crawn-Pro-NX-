@@ -18,6 +18,9 @@ public final class App extends Application {
     Engine engine;
     VoiceStore voices;
     Similarity similarity;
+    Asr asr;
+    /** 자동 시험이 화면에 넣어 보는 소리. debug 빌드에서만 쓴다. */
+    AudioIn.Clip testClip;
     final AudioIn audioIn = new AudioIn();
 
     @Override
@@ -26,6 +29,7 @@ public final class App extends Application {
         engine = new Engine(this);
         voices = new VoiceStore(this);
         similarity = new Similarity(this);
+        asr = new Asr(this);
     }
 
     void work(Job j, java.util.function.Consumer<Throwable> done) {
@@ -47,6 +51,7 @@ public final class App extends Application {
         if (level >= TRIM_MEMORY_BACKGROUND) work(() -> {
             engine.close();
             similarity.close();
+            asr.close();
         }, e -> { });
     }
 }

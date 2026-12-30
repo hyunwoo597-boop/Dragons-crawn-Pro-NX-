@@ -38,6 +38,7 @@ import java.util.Map;
 
 import kr.voicecloneai.core.Batch;
 import kr.voicecloneai.core.Dsp;
+import kr.voicecloneai.core.Phrases;
 import kr.voicecloneai.core.Script;
 import kr.voicecloneai.core.Wav;
 
@@ -68,6 +69,11 @@ public final class MainActivity extends Activity {
     private String newName = "", newText = "";
     private int newLang;
     private double cutFrom, cutTo;
+    /** 자동으로 찾은 좋은 구간들과 지금 보는 번호. */
+    private List<Phrases.Range> ranges = new ArrayList<>();
+    private int rangeAt;
+    /** 자동 받아쓰기를 한 구간. 구간을 바꾸면 다시 받아쓰라고 알린다. */
+    private double heardFrom = -1, heardTo = -1;
     // 말하기
     private String say = "";
     private long seed;
@@ -122,6 +128,7 @@ public final class MainActivity extends Activity {
         cancel = ui.button("취소", false, v -> {
             cancelled = true;
             Engine.cancel(true);
+            Asr.cancel();
             status("취소하는 중…", Ui.MUTED);
         });
         cancel.setVisibility(View.GONE);
@@ -150,6 +157,16 @@ public final class MainActivity extends Activity {
         super.onPause();
         app.audioIn.stop();
         prefs.edit().putString("say", say).apply();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (BuildConfig.DEBUG && app.testClip != null) {
+            AudioIn.Clip k = app.testClip;
+            app.testClip = null;
+            use(k);
+        }
     }
 
     @Override
@@ -356,12 +373,15 @@ public final class MainActivity extends Activity {
         ui.add(c, wv, 14);
         wv.show(clip.x);
         TextView len = ui.note("");
+        TextView stale = ui.text("구간이 바뀌었어요. ‘자동 받아쓰기’를 다시 눌러 주세요.", 14, Ui.WARN);
         Runnable upd = () -> {
             double d = cutTo - cutFrom;
             wv.range(cutFrom / clip.seconds(), cutTo / clip.seconds());
             len.setText(String.format(Locale.ROOT, "전체 %.1f초 중 %.1f초 사용%s", clip.seconds(), Math.max(0, d),
                     d > 20 ? " · 20초 이하로 줄여 주세요" : ""));
             len.setTextColor(d > 20 || d <= 0 ? Ui.WARN : Ui.MUTED);
+            stale.setVisibility(heardFrom >= 0 && (Math.abs(cutFrom - heardFrom) > 0.06 || Math.abs(cutTo - heardTo) > 0.06)
+                    ? View.VISIBLE : View.GONE);
         };
         LinearLayout t = ui.row();
         EditText a = seconds(cutFrom), b = seconds(cutTo);
@@ -376,10 +396,17 @@ public final class MainActivity extends Activity {
         upd.run();
         if (Dsp.looksLikeNoise(clip.x))
             ui.add(c, ui.text("말소리가 아니라 잡음처럼 보입니다. 게임에서 꺼낸 파일이면 압축이 덜 풀렸을 수 있어요.", 14, Ui.WARN), 6);
-        ui.add(c, ui.button("듣기", false, v -> {
+        LinearLayout pr = ui.row();
+        ui.cell(pr, ui.button("구간 듣기", false, v -> {
             AudioIn.Clip k = clip.cut(cutFrom, cutTo);
             player.play(k.x, k.rate);
-        }), 8);
+        }), 1);
+        if (ranges.size() > 1) ui.cell(pr, ui.button("다른 구간 " + (rangeAt + 1) + "/" + ranges.size(), false, v -> {
+            rangeAt = (rangeAt + 1) % ranges.size();
+            takeRange();
+            hear(LANGS[newLang]);
+        }), 1);
+        ui.add(c, pr, 8);
 
         ui.add(c, ui.note("녹음에서 말한 언어"), 16);
         LinearLayout lr = ui.row();
@@ -389,10 +416,13 @@ public final class MainActivity extends Activity {
         }
         ui.add(c, lr, 6);
         if (newLang == 1) ui.add(c, ui.note("영어 녹음으로도 한국어를 말하게 할 수 있지만, 한국어 녹음보다 발음이 불안정할 수 있어요."), 6);
-        EditText tx = ui.field("녹음에서 말한 내용을 들은 그대로 적어 주세요", 2);
+        ui.add(c, ui.note("고른 구간에서 말한 내용. 들어 보고 틀린 단어만 고쳐 주세요."), 16);
+        EditText tx = ui.field("‘자동 받아쓰기’를 누르거나 들은 그대로 적어 주세요", 2);
         tx.setText(newText);
         watch(tx, s -> newText = s);
-        ui.add(c, tx, 10);
+        ui.add(c, tx, 6);
+        ui.add(c, stale, 6);
+        ui.add(c, ui.button("자동 받아쓰기", newText.trim().isEmpty(), v -> hear(LANGS[newLang])), 8);
         EditText nm = ui.field("목소리 이름 (예: 내 목소리)", 1);
         nm.setText(newName);
         watch(nm, s -> newName = s);
@@ -428,14 +458,24 @@ public final class MainActivity extends Activity {
         AudioIn.Clip k = clip.cut(cutFrom, cutTo);
         if (k.seconds() > 20.05) { status("20초 이하로 줄여 주세요", Ui.WARN); return; }
         if (k.seconds() < 1) { status("소리가 너무 짧습니다", Ui.WARN); return; }
+        if (newLang == 1 && Phrases.hasHangul(text)) {
+            status("영어 녹음이면 번역하지 말고 들리는 영어 그대로 적어 주세요. ‘자동 받아쓰기’를 누르면 채워 줍니다", Ui.WARN);
+            return;
+        }
+        if (Phrases.tooLittleText(text, k.x, k.rate, newLang == 0)) {
+            status("적은 글이 소리보다 짧습니다. 고른 구간의 말을 모두 적거나 ‘자동 받아쓰기’를 눌러 주세요", Ui.WARN);
+            return;
+        }
         VoiceStore.Voice nv = app.voices.draft(name, text, LANGS[newLang]);
         work("목소리의 음색을 분석하는 중…", false, () -> {
+            app.asr.close();   // 메모리를 비우고 음색 분석을 시작한다
             nv.sourceRate = k.sourceRate;
             nv.warnings = app.engine.createVoice(k.x, k.rate, text, nv.lang, nv.file());
             app.voices.save(nv, k.x, k.rate);
         }, () -> {
             clip = null;
             newName = newText = "";
+            heardFrom = heardTo = -1;
             prefs.edit().putString("voice", nv.id).apply();
             show(0);
             status("‘" + name + "’ 목소리를 만들었습니다", Ui.OK);
@@ -468,6 +508,7 @@ public final class MainActivity extends Activity {
             else {
                 status("", Ui.MUTED);
                 use(got[0]);
+                return;
             }
             if (tab == 0) show(0);
         });
@@ -475,8 +516,50 @@ public final class MainActivity extends Activity {
 
     private void use(AudioIn.Clip k) {
         clip = k;
+        newText = "";
+        heardFrom = heardTo = -1;
+        ranges = k.seconds() < 1 ? new ArrayList<>() : Phrases.candidates(k.x, k.rate);
+        rangeAt = 0;
         cutFrom = 0;
         cutTo = Math.min(k.seconds(), 20);
+        if (!ranges.isEmpty()) takeRange();
+        show(0);
+        // 소리를 읽는 작업이 끝난 표시까지 마친 다음에 받아쓴다
+        app.ui.post(() -> { if (clip == k && !busy && k.seconds() >= 1 && !Dsp.looksLikeNoise(k.x)) hear(null); });
+    }
+
+    private void takeRange() {
+        Phrases.Range r = ranges.get(rangeAt);
+        cutFrom = Math.round(r.from * 10) / 10.0;
+        cutTo = Math.min(clip.seconds(), Math.round(r.to * 10) / 10.0);
+        newText = "";
+        heardFrom = heardTo = -1;
+    }
+
+    /** 고른 구간을 받아써서 글 칸을 채운다. lang이 null이면 언어도 알아낸다. */
+    private void hear(String lang) {
+        if (clip == null) return;
+        if (busy) { toast("앞의 작업이 끝난 뒤에 해 주세요"); return; }
+        final AudioIn.Clip whole = clip, k = clip.cut(cutFrom, cutTo);
+        final double from = cutFrom, to = cutTo;
+        if (k.seconds() < 0.5 || k.seconds() > 28) { status("받아쓸 구간을 20초 이하로 골라 주세요", Ui.WARN); return; }
+        player.stop();
+        final Asr.Text[] t = new Asr.Text[1];
+        show(0);
+        work("말한 내용을 받아쓰는 중…", true, () -> t[0] = app.asr.run(k.x, k.rate, lang), () -> {
+            if (clip != whole) return;
+            newText = t[0].text;
+            heardFrom = from;
+            heardTo = to;
+            String l = t[0].lang;
+            if (l.equals("ko")) newLang = 0;
+            else if (l.equals("en")) newLang = 1;
+            if (tab == 0) show(0);
+            if (!l.equals("ko") && !l.equals("en"))
+                status("한국어나 영어가 아닌 것 같습니다(" + l + "). 지금은 한국어와 영어 녹음만 쓸 수 있어요", Ui.WARN);
+            else if (newText.isEmpty()) status("말소리를 알아듣지 못했습니다. 다른 구간을 골라 보세요", Ui.WARN);
+            else status("받아썼습니다. 들어 보고 틀린 단어만 고쳐 주세요", Ui.OK);
+        });
     }
 
     @Override
@@ -847,7 +930,6 @@ public final class MainActivity extends Activity {
                 k[0] = AudioIn.Clip.join(c);
             }, () -> {
                 use(k[0]);
-                show(0);
             });
             return;
         }
