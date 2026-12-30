@@ -552,7 +552,7 @@ public final class MainActivity extends Activity {
                         got[0] = v;
                         top = value;
                     } else drop(v);
-                } catch (IOException | Engine.Cancelled e) {
+                } catch (IOException | RuntimeException | Engine.Cancelled e) {
                     if (why == null) why = e;
                     if (v != null && v != got[0]) drop(v);
                 }
@@ -604,7 +604,11 @@ public final class MainActivity extends Activity {
 
             @Override
             public double miss(float[] pcm) throws Exception {
-                return Closest.miss(text, app.asr.run(pcm, Engine.RATE, "ko").text);
+                try {
+                    return Closest.miss(text, app.asr.run(pcm, Engine.RATE, "ko").text);
+                } catch (Engine.Cancelled e) {
+                    return 1;   // 들어 보지 못한 것은 앞에서 고른 것을 밀어내지 못하게 한다
+                }
             }
 
             @Override
