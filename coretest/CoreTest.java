@@ -99,6 +99,7 @@ public class CoreTest {
         ok(filled == 1 && d2.items.get(1).ko.equals("안녕") && d2.items.get(0).ko.equals("멈춰라! 거기"), "예전 대본 불러오기");
         d2.items.get(1).ko = "아주아주아주 긴 대사를 짧은 소리에 넣습니다"; ok(d2.items.get(1).tooLong(), "긴 대사 알림");
         ok(Draft.speech("[Music] (grunts)", .1).isEmpty() && Draft.speech("Thank you.", .6).isEmpty() && Draft.speech("Thank you.", .05).equals("Thank you.") && Draft.speech(" (sighs) Not  yet.", .1).equals("Not yet."), "효과음과 지어낸 말 거르기");
+        ok(Draft.speech("Oh, oh, oh!", .1).isEmpty() && Draft.speech("Ha ha ha! Ugh... Argh!", .1).isEmpty() && !Draft.speech("Oh no!", .1).isEmpty() && !Draft.speech("Ha! Fool.", .1).isEmpty() && !Draft.speech("Help me", .1).isEmpty(), "비명과 웃음은 원본 그대로");
         ok(Prompt.clean(" \"멈춰라!\" ").equals("멈춰라!") && Prompt.clean("...").isEmpty() && Prompt.head().endsWith("user<|end_header_id|>\n\n"), "번역문 다듬기");
 
         float[] talk = new float[11000 * 30];   // 1.2초 말하고 0.5초 쉬기, 12초부터는 2.5초 쉬고 다시

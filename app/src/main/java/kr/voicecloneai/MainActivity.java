@@ -790,7 +790,7 @@ public final class MainActivity extends Activity {
         int pages = (d.items.size() + ROWS - 1) / ROWS;
         draftPage = Math.max(0, Math.min(draftPage, pages - 1));
         ui.add(page, ui.button("‹ 일괄 더빙으로", false, v -> { saveDraft(); draftOpen = false; show(2); }), 8);
-        ui.add(page, ui.note("비워 둔 줄은 더빙하지 않고 원본을 그대로 씁니다."), 10);
+        ui.add(page, ui.note("비워 둔 줄(비명, 웃음, 효과음 등)은 더빙하지 않고 원본을 그대로 씁니다."), 10);
         List<VoiceStore.Voice> voices = app.voices.list();
         for (int i = draftPage * ROWS; i < Math.min(d.items.size(), (draftPage + 1) * ROWS); i++) {
             final Draft.Item t = d.items.get(i);

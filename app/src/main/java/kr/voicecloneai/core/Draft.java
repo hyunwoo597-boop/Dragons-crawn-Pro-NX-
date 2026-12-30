@@ -156,6 +156,7 @@ public final class Draft {
         String t = s.replaceAll("\\[[^\\]]*\\]|\\([^)]*\\)|\\*[^*]*\\*|[♪♫]", " ").replaceAll("\\s+", " ").trim();
         String w = t.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N} ]", "").trim();
         if (w.isEmpty() || w.equals("you")) return "";
+        if (w.matches("((o+h*|a+h+|u+g*h+|h+a+|h+e+h+|hu+h*|h*m+|u+m+|a+r+g*h*|o+w+|e+h+|o+f+|gr+)( |$))+")) return "";   // 비명과 웃음은 원본 연기를 살린다
         if (noSpeech > 0.35 && GHOSTS.contains(w)) return "";
         return noSpeech > 0.8 && w.split(" ").length <= 4 ? "" : t;
     }
