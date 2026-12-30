@@ -66,36 +66,40 @@ def speak(ref,text,seed,out,rt,spks):
     elif 'xvec' in which: c+=['--ref-wav',ref]
     else: c+=['--ref-wav',ref,'--ref-text','ref.txt']
     return run(c,text)
-A=[];C=[];E=[];R=[];X=[]
+# 설정 견주기: 파일 여러 개의 음색 평균 + 참조 길이, 끝의 쉼, 온도. 6번 만들어 앱과 같은 규칙으로 고른다.
+opt=which.split('-')[3:];n_ref=3 if 'long' in opt else 2 if 'mid' in opt else 1
+A=[];B=[];C=[];E=[];F=[];R=[];W={}
+def enc(f,o):
+    run(['./qwen-codec','--model','codec.gguf','--talker','talker.gguf','-i',f+'.wav'])
 for s in people:
-    u=sorted(glob.glob(f'{root}/{s}/*/*.flac'));U=[]
-    for f in u:
+    U=[]
+    for f in sorted(glob.glob(f'{root}/{s}/*/*.flac')):
         x,r=sf.read(f)
-        if 5<=len(x)/r<=9: U.append((f,x,r))
-    if len(U)<9: print('건너뜀',s);continue
-    ref=U[0];sf.write('ref.wav',rs(game(ref[1],ref[2]),11000,24000),24000)
-    p=sum(print_(game(x,r),11000) for _,x,r in U[:6]);p/=np.linalg.norm(p)
-    ceil=np.mean([p@print_(game(x,r),11000) for _,x,r in U[6:9]])
-    if 'avg' in which:
-        V=[]
-        for i,(f,x,r) in enumerate(U[:6]):
-            sf.write(f'r{i}.wav',rs(game(x,r),11000,24000),24000)
-            run(['./qwen-codec','--model','codec.gguf','--talker','talker.gguf','-i',f'r{i}.wav'])
-            V.append(np.fromfile(f'r{i}.spk','<f4'))
-        np.mean(V,0).astype('<f4').tofile('avg.spk');os.replace('r0.rvq','ref.rvq')
-    got=[]
+        if 5<=len(x)/r<=9: U.append((os.path.basename(f)[:-5],x,r))
+    if len(U)<9: continue
+    G=[game(x,r) for _,x,r in U]
+    p=sum(print_(g,11000) for g in G[:6]);p/=np.linalg.norm(p);C.append(np.mean([p@print_(g,11000) for g in G[6:9]]))
+    V=[]
+    for g in G[:6]:
+        sf.write('r.wav',rs(g,11000,24000),24000);enc('r',None);V.append(np.fromfile('r.spk','<f4'))
+    np.mean(V,0).astype('<f4').tofile('avg.spk')
+    j=[]
+    for g in G[:n_ref]: j+=[trim(g,11000),np.zeros(2750)]
+    j=np.concatenate(j[:-1]+([np.zeros(5500)] if 'sil' in opt else []))
+    sf.write('ref.wav',rs(j,11000,24000),24000);enc('ref',None);os.path.exists('ref.rvq') or print('ERR rvq')
+    open('ref.txt','w').write(('. ' if 'dot' in opt else ' ').join(txt[k] for k,_,_ in U[:n_ref])+'.')
     for i,t in enumerate(T):
-        best=[]
-        for seed in ((1,2,3) if i==0 else (1,)):
-            t0=time.time();r=speak('ref.wav',t,seed,'o.wav',txt[os.path.basename(ref[0])[:-5]],None);d=time.time()-t0
+        got=[]
+        for seed in range(6):
+            t0=time.time()
+            run(Q+['--seed',str(seed),'-o','o.wav','--ref-spk','avg.spk','--ref-rvq','ref.rvq','--ref-text','ref.txt','--max-new','250']+(['--temp','0.6','--sub-temp','0.6'] if 't6' in opt else []),t);d=time.time()-t0
             if not os.path.exists('o.wav'): continue
-            y,sr=sf.read('o.wav');os.remove('o.wav');y=y if y.ndim==1 else y.mean(1)
-            if len(y)<sr: print('짧음',s,i);continue
-            v=float(p@print_(y,sr));h=''.join(z.text for z in asr.transcribe(rs(y,sr,16000).astype(np.float32),language='ko')[0]);e=cer(t,h)
-            print('OUT',which,s,sex[s],i,seed,'닮음 %.3f 발음오류 %.2f 길이 %.1f 시간 %.1f'%(v,e,len(y)/sr,d),h[:60],flush=True)
-            if seed==1: A.append(v);E.append(e);R.append(d/(len(y)/sr))
-            best.append(v)
-            if s==people[0] and i==0 and seed==1: print('LOG',r.stderr[-1800:],flush=True)
-        if i==0 and best: X.append(max(best))
-    C.append(ceil);print('CEIL',s,round(float(ceil),3),flush=True)
-print('SUM',which,'닮음 평균 %.3f (최저 %.3f 최고 %.3f) 3번중최고 %.3f | 진짜 본인 %.3f | 발음오류 %.3f | 0.7이상 %.0f%% | 1초당 %.1f초'%(np.mean(A),min(A),max(A),np.mean(X),np.mean(C),np.mean(E),100*np.mean(np.array(A)>=.7),np.median(R)))
+            y,sr=sf.read('o.wav');os.remove('o.wav')
+            if len(y)<sr: continue
+            v=float(p@print_(y,sr));e=cer(t,''.join(z.text for z in asr.transcribe(rs(y,sr,16000).astype(np.float32),language='ko')[0]))
+            got.append((v-.5*max(0,e-.1),v,e));R.append(d/(len(y)/sr))
+        if not got: continue
+        b=max(got);A+=[g[1] for g in got];E+=[g[2] for g in got];B.append(b[1]);F.append(b[2])
+        W.setdefault(s,[]).append(b[1])
+        print('OUT',which,s,sex[s],i,'고른 것 %.3f (발음오류 %.2f) 전체'%b[1:],' '.join('%.2f/%.2f'%g[1:] for g in got),flush=True)
+print('SUM',which,'하나씩 평균 %.3f | 6개중 고른 것 평균 %.3f 최저 %.3f 0.7이상 %.0f%% | 본인 %.3f | 발음오류 하나씩 %.3f 고른것 %.3f | 1초당 %.1f'%(np.mean(A),np.mean(B),min(B),100*np.mean(np.array(B)>=.7),np.mean(C),np.mean(E),np.mean(F),np.median(R)),{k:round(float(np.mean(v)),2) for k,v in W.items()})

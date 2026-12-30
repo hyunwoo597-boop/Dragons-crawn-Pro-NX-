@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        n: [qwen-0.6b-Q8_0, qwen-0.6b-Q8_0-avg, qwen-0.6b-Q8_0-xvec, qwen-0.6b-Q4_K_M, qwen-1.7b-Q8_0, qwen-1.7b-Q4_K_M, voxcpm2]
+        n: [qwen-0.6b-Q8_0-one, qwen-0.6b-Q8_0-one-sil, qwen-0.6b-Q8_0-mid-sil, qwen-0.6b-Q8_0-long, qwen-0.6b-Q8_0-long-sil, qwen-0.6b-Q8_0-long-sil-t6, qwen-0.6b-BF16-long-sil, qwen-1.7b-Q8_0-long-sil]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
