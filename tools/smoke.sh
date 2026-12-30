@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # 가상 기기에서 앱을 켜고, 네 화면을 눌러 보고, 자체 시험을 돌린다. 화면은 로그에 base64로 남긴다.
 set -uo pipefail
+ADB=$(type -P adb)
+adb() { timeout 90 "$ADB" "$@"; }
 P=kr.voicecloneai.test
 adb shell getprop ro.product.cpu.abilist
 adb install -r "$1" || exit 1
