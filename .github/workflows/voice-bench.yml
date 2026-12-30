@@ -2,7 +2,7 @@ name: 음성 모델 비교
 on:
   push:
     branches: [voice-clone-ai]
-    paths: ['tools/bench/accent.py', '.github/workflows/voice-bench.yml']
+    paths: ['tools/bench/accent.py', 'tools/bench/convert.py', '.github/workflows/voice-bench.yml']
 permissions:
   contents: read
 jobs:
@@ -27,8 +27,6 @@ jobs:
           H=https://huggingface.co
           curl -fsSL --retry 3 -o wespeaker.onnx $H/Wespeaker/wespeaker-voxceleb-resnet34/resolve/ff1ac5bca8ef11e90662b879aa923979e0bd277b/voxceleb_resnet34.onnx
           curl -fsSL --retry 3 https://www.openslr.org/resources/12/dev-clean.tar.gz | tar xz
-          curl -fsSL -o fleurs.tsv $H/datasets/google/fleurs/resolve/main/data/ko_kr/dev.tsv
-          curl -fsSL $H/datasets/google/fleurs/resolve/main/data/ko_kr/audio/dev.tar.gz | tar xz
           Q=$H/Serveurperso/Qwen3-TTS-GGUF/resolve/b7ee2e8c7459c3bea99da23e3d178125a7d1713c
           curl -fsSL -o t.gguf $Q/qwen-talker-0.6b-base-Q8_0.gguf; curl -fsSL -o c.gguf $Q/qwen-tokenizer-12hz-Q8_0.gguf
           git init -q l; git -C l fetch -q --depth 1 https://github.com/ServeurpersoCom/qwentts.cpp.git f7e9ad57e01b2fb6a3f55785d683e09a19cc0153; git -C l checkout -q FETCH_HEAD; git -C l submodule update -q --init --depth 1 ggml
@@ -36,4 +34,9 @@ jobs:
           cmake -S app/src/main/cpp/hq -B h -G Ninja -DCMAKE_BUILD_TYPE=Release -DQWEN_SRC="$PWD/l" > c.log 2>&1 || { tail c.log; exit 1; }
           cmake --build h --target vchq > b.log 2>&1 || { tail -30 b.log; exit 1; }
           mkdir o; javac -encoding UTF-8 -d o app/src/main/java/kr/voicecloneai/HqNative.java app/src/main/java/kr/voicecloneai/core/*.java tools/bench/HqTool.java
-          PYTHONPATH=tools/bench python tools/bench/accent.py ${{ matrix.n }}
+          PYTHONPATH=tools/bench python tools/bench/accent.py ${{ matrix.n }} gen
+          (pip install -q uv; uv venv -q -p 3.11 cb; uv pip install -q -p cb/bin/python --torch-backend cpu chatterbox-tts 'setuptools<81' && cb/bin/python tools/bench/convert.py chatter) 2>&1 | tail -15 || true
+          (git clone -q --depth 1 https://github.com/myshell-ai/OpenVoice; mkdir ov; for f in config.json checkpoint.pth; do curl -fsSL -o ov/$f $H/myshell-ai/OpenVoiceV2/resolve/main/converter/$f; done
+           pip install -q librosa unidecode inflect eng_to_ipa pypinyin cn2an jieba wavmark; python tools/bench/convert.py open) 2>&1 | tail -15 || true
+          python tools/bench/convert.py knn 2>&1 | tail -15 || true
+          PYTHONPATH=tools/bench python tools/bench/accent.py ${{ matrix.n }} measure
