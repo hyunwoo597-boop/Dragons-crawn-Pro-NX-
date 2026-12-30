@@ -35,7 +35,4 @@ jobs:
           grep -aE "Perf|KVCache|WeightCtx|ms|MB" log.txt | tail -70 | sed 's/^/LOG /'
           perf report -i p.data --no-children --stdio -g none --percent-limit 0.7 2>/dev/null | grep -v '^#' | grep -v '^$' | head -30 | sed 's/^/PERF /' || true
           pip install -q --break-system-packages openai-whisper 2>&1 | tail -1; sudo apt-get install -y -qq ffmpeg > /dev/null
-          python3 -c "
-          import whisper
-          m=whisper.load_model('small')
-          for i in (0,1): print('OUT 들린 말:',m.transcribe(f'r/o{i}.wav',language='ko')['text'])" 2>&1 | tail -4
+          python3 tools/bench/heard.py r/o0.wav r/o1.wav 2>&1 | tail -4

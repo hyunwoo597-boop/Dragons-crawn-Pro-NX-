@@ -28,6 +28,8 @@ public final class App extends Application {
     /** 자동 시험이 화면에 넣어 보는 소리. debug 빌드에서만 쓴다. */
     AudioIn.Clip testClip;
     boolean testDraft;
+    /** 이 프로세스에서 작업을 시작한 적이 있는지. */
+    boolean started;
     final AudioIn audioIn = new AudioIn();
 
     @Override

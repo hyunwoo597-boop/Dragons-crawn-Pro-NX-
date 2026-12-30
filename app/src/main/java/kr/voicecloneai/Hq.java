@@ -23,6 +23,7 @@ final class Hq {
     private long ctx;
     private String voiceId = "";
     private int[] voice;
+    private static volatile boolean stop;
 
     Hq(Context c) {
         app = (App) c.getApplicationContext();
@@ -40,6 +41,24 @@ final class Hq {
         return file(0).length() == SIZES[0] && file(1).length() == SIZES[1];
     }
 
+    /** 휴대폰 메모리가 8GB보다 적은지. */
+    private boolean low() {
+        return ram() < 6_800_000_000L;
+    }
+
+    long ram() {
+        android.app.ActivityManager.MemoryInfo m = new android.app.ActivityManager.MemoryInfo();
+        app.getSystemService(android.app.ActivityManager.class).getMemoryInfo(m);
+        return m.totalMem;
+    }
+
+    /** 지금 만드는 문장에서 이미 만든 길이(초). */
+    static double done() {
+        synchronized (Hq.class) {
+            return loaded ? HqNative.done() / (double) RATE : 0;
+        }
+    }
+
     private void open() throws IOException {
         if (!installed()) throw new IOException("먼저 설정에서 고품질 목소리 모델을 설치하세요");
         synchronized (Hq.class) {
@@ -49,6 +68,7 @@ final class Hq {
         if (ctx != 0) return;
         app.engine.close();
         app.mt.close();
+        app.asr.close();
         ctx = HqNative.open(u(file(0).getPath()), u(file(1).getPath()));
     }
 
@@ -76,9 +96,13 @@ final class Hq {
             }
             voice = HqNative.extract(ctx, Arrays.copyOf(x, x.length + RATE / 2), false);   // 끝에 쉼을 붙여 다음 말과 섞이지 않게
             if (v.whole().isFile()) average(voice, Wav.parse(VoiceStore.readFile(v.whole())));
+            if (stop) return;   // 덜 된 것은 저장하지 않는다
             ByteBuffer b = ByteBuffer.allocate(voice.length * 4);
             b.asIntBuffer().put(voice);
             VoiceStore.write(v.hq(), b.array());
+            // 긴 녹음을 분석하며 잡은 메모리(약 0.6GB)를 돌려주려고 다시 연다
+            close();
+            open();
         }
         voiceId = v.id;
     }
@@ -91,6 +115,7 @@ final class Hq {
         double[] sum = new double[dim];
         for (int i = 0; i < dim; i++) sum[i] = Float.intBitsToFloat(voice[3 + i]);
         for (int k = 0; k < n; k++) {
+            if (stop) return;
             int at = (int) ((long) x.length * k / n);
             int[] e = HqNative.extract(ctx, Arrays.copyOfRange(x, at, Math.min(at + 7 * RATE, at + x.length / n)), true);
             for (int i = 0; i < dim; i++) sum[i] += Float.intBitsToFloat(e[3 + i]);
@@ -101,7 +126,10 @@ final class Hq {
     float[] speak(VoiceStore.Voice v, String text, long seed) throws IOException, Engine.Cancelled {
         open();
         HqNative.cancel(false);
+        stop = false;
         load(v);
+        if (stop) throw new Engine.Cancelled();
+        if (low()) app.asr.close();   // 메모리가 적은 폰에서는 받아쓰기 모델과 함께 올리지 않는다
         String t = text.trim(), said = v.transcript.trim();
         if (more(v)) said += " " + v.moreText;
         if (!said.matches("(?s).*[.!?…]$")) said += ".";
@@ -117,6 +145,7 @@ final class Hq {
 
     static void cancel() {
         synchronized (Hq.class) {
+            stop = true;
             if (loaded) HqNative.cancel(true);
         }
     }

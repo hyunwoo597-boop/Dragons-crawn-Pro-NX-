@@ -63,6 +63,9 @@ public final class MainActivity extends Activity {
     private ProgressBar bar;
     private TextView cancel;
     private int tab;
+    private boolean hqWork;
+    private long since;
+    private TextView clock;
     private boolean busy;
     private volatile boolean cancelled;
 
@@ -127,6 +130,9 @@ public final class MainActivity extends Activity {
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         status.setMaxLines(3);
         sc.addView(status);
+        clock = ui.text("", 13, Ui.MUTED);
+        clock.setVisibility(View.GONE);
+        sc.addView(clock);
         bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         bar.setProgressTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
         bar.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
@@ -159,6 +165,7 @@ public final class MainActivity extends Activity {
         }
         root.addView(tabs);
         setContentView(root);
+        explainDeath();
         show(app.engine.installed() ? (app.voices.list().isEmpty() ? 0 : 1) : 3);
     }
 
@@ -219,6 +226,44 @@ public final class MainActivity extends Activity {
         else settingsPage();
     }
 
+    /** 멈춘 것처럼 보이지 않게, 걸린 시간을 1초마다 보여 준다. */
+    private final Runnable tick = new Runnable() {
+        @Override
+        public void run() {
+            if (!busy || isDestroyed()) return;
+            long t = (android.os.SystemClock.elapsedRealtime() - since) / 1000;
+            double made = hqWork ? Hq.done() : 0;
+            clock.setText((t >= 60 ? t / 60 + "분 " : "") + t % 60 + "초째" + (made > 0 ? String.format(Locale.ROOT, " · 소리 %.1f초 만듦", made) : ""));
+            clock.setVisibility(t >= 3 ? View.VISIBLE : View.GONE);
+            app.ui.postDelayed(this, 1000);
+        }
+    };
+
+    /** 지난번 작업 도중에 앱이 꺼졌으면 이유를 알려 준다. */
+    private void explainDeath() {
+        String doing = prefs.getString("doing", "");
+        if (doing.isEmpty() || app.started) return;
+        prefs.edit().remove("doing").apply();
+        String why = "휴대폰이 앱을 껐습니다.";
+        if (android.os.Build.VERSION.SDK_INT >= 30) try {
+            List<android.app.ApplicationExitInfo> l = getSystemService(android.app.ActivityManager.class)
+                    .getHistoricalProcessExitReasons(null, 0, 1);
+            if (!l.isEmpty()) {
+                int k = l.get(0).getReason();
+                boolean kill = k == android.app.ApplicationExitInfo.REASON_SIGNALED && l.get(0).getStatus() == 9;
+                if (k == android.app.ApplicationExitInfo.REASON_LOW_MEMORY || kill) why = "메모리가 부족해서 휴대폰이 앱을 껐습니다. 다른 앱을 모두 닫고 다시 해 보세요.";
+                else if (k == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE || k == android.app.ApplicationExitInfo.REASON_CRASH)
+                    why = "앱 오류로 꺼졌습니다. 이 화면을 찍어 보내 주세요.";
+                else if (k == android.app.ApplicationExitInfo.REASON_USER_REQUESTED) return;
+                why += String.format(Locale.ROOT, "\n\n(코드 %d-%d, 쓴 메모리 %dMB, 휴대폰 메모리 %.1fGB)", k, l.get(0).getStatus(), l.get(0).getRss() / 1024,
+                        app.hq.ram() / 1e9);
+            }
+        } catch (RuntimeException ignored) {
+            // 이유를 못 읽어도 알림은 보여 준다
+        }
+        new AlertDialog.Builder(this).setTitle("지난번 작업이 도중에 꺼졌어요").setMessage(doing + "\n\n" + why).setPositiveButton("확인", null).show();
+    }
+
     private void status(String s, int color) {
         status.setText(s);
         status.setTextColor(color);
@@ -243,6 +288,19 @@ public final class MainActivity extends Activity {
         }
         busy = true;
         cancelled = false;
+        since = android.os.SystemClock.elapsedRealtime();
+        app.started = true;
+        prefs.edit().putString("doing", doing).apply();
+        if (canCancel) {
+            if (android.os.Build.VERSION.SDK_INT >= 33 && !prefs.getBoolean("askedNotice", false)
+                    && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                prefs.edit().putBoolean("askedNotice", true).apply();
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 99);
+            }
+            Keep.start(this, doing);
+        }
+        app.ui.removeCallbacks(tick);
+        app.ui.post(tick);
         status(doing, Ui.MUTED);
         bar.setIndeterminate(true);
         bar.setVisibility(View.VISIBLE);
@@ -253,6 +311,10 @@ public final class MainActivity extends Activity {
             job.run();
         }, e -> {
             busy = false;
+            hqWork = false;
+            Keep.stop();
+            prefs.edit().remove("doing").apply();
+            clock.setVisibility(View.GONE);
             bar.setVisibility(View.GONE);
             cancel.setVisibility(View.GONE);
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -885,10 +947,11 @@ public final class MainActivity extends Activity {
         final boolean hq = hq();
         final double[] st = strengths(v, !manySpeak ? 1 : hq ? 4 : 6);
         final long s = seed;
-        work(hq ? "고품질로 만드는 중… 몇 분 걸릴 수 있어요" : "음성을 만드는 중…", true, () -> {
+        hqWork = hq && !busy;
+        work(hq ? (v.hq().isFile() ? "고품질로 만드는 중…" : "처음 한 번만 목소리를 분석하고 만드는 중…") : "음성을 만드는 중…", true, () -> {
             app.mt.close();
             if (!hq) app.hq.close();
-            got[0] = Closest.find(maker(v, text, "가장 닮은 것을 찾는 중", hq), st, s, 0.80);
+            got[0] = Closest.find(maker(v, text, "가장 닮은 것을 찾는 중", hq), st, s, hq ? Similarity.VERY : 0.80);
             if (got[0] == null) throw new Engine.Cancelled();
         }, () -> {
             spoken = got[0].pcm;
@@ -1091,6 +1154,7 @@ public final class MainActivity extends Activity {
         o.keepOthers = keep;
         o.tries = manyBatch ? 3 : 1;
         final boolean hq = hq();
+        hqWork = hq && !busy;
         final Batch.Report[] rep = new Batch.Report[1];
         final Script[] sc = new Script[1];
         batchResult = "";
