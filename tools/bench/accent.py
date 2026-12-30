@@ -80,8 +80,17 @@ def row(n,emo,q,c,said,seeds=(1,)):
             if y is None: continue
             m=measure(y,24000,T[i]);m['sim']=float(p@print_(y,24000));b=f0(C['IEO_NEU_XX'],11000)[0];o=f0(C['IEO_'+emo],11000);z=f0(y,24000)
             print('EMO2\t%s\t%s\t'%(n,emo[:3])+'\t'.join('%.3f'%x for x in (o[0]-b,o[1],z[0]-b,z[1],m['pron'],m['sim'],m['mos'],m['rate'])),flush=True)
-row('A 지금',N[-1][4:],e,en,ent,(1,2,3));row('H 견본',N[-1][4:],e,bd,RT,(1,2,3));row('B 음색만',N[-1][4:],e,None,'',(1,2,3))
+row('H 견본',N[-1][4:],e,bd,RT,(1,2,3))
+one=sf.read('b.wav')[0];sf.write('b1.wav',np.concatenate([O[0],O[1]]),24000);b1=vox('b1.wav')[1]
+Q='정말 그렇게 할 거야? 어서 대답해 봐.'
 for k in C:
     if 'NEU' in k: continue
-    v=vec(C[k]);print('OUT 감정 녹음과 본인 닮음',k,'%.2f'%float(p@print_(C[k],11000)) if len(C[k])>13200 else '짧음',flush=True)
-    row('H 견본+대사',k[4:],v,bd,RT);row('H 견본+강조',k[4:],e+1.5*(v-e),bd,RT);row('B 음색만+대사',k[4:],v,None,'');row('B 음색만+반반',k[4:],(v+e)/2,None,'')
+    q=np.concatenate([C[k],np.zeros(2750)]);v=vec(C[k]);h=(v+e)/2;sf.write('r.wav',rs(q,11000,24000),24000);l=vox('r.wav')[1]
+    row('K1 견본+영어 대사',k[4:],h,np.concatenate([bd,l],1),RT+EN['IEO']+' ')
+    row('K2 영어 대사+견본',k[4:],h,np.concatenate([l,bd],1),EN['IEO']+' '+RT)
+    row('K3 짧은 견본+영어 대사',k[4:],h,np.concatenate([b1,l],1),REFS[0]+' '+EN['IEO']+' ')
+    y=speak(v,None,'',Q,5)
+    if y is None: continue
+    sf.write('r.wav',np.concatenate([trim(y,24000),np.zeros(6000)]),24000);m=vox('r.wav')[1]
+    row('K4 견본+감정 견본',k[4:],h,np.concatenate([bd,m],1),RT+Q+' ')
+    row('K5 짧은 견본+감정 견본',k[4:],h,np.concatenate([b1,m],1),REFS[0]+' '+Q+' ')
