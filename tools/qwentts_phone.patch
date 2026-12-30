@@ -16,7 +16,7 @@ index 8f791c1..51b4b4c 100644
      if (idx < 0) {
          qt_throw("[GGUF] tensor '%s' not found (conv load)", name.c_str());
 diff --git a/src/pipeline-tts.cpp b/src/pipeline-tts.cpp
-index f711e6a..ac6bef8 100644
+index f711e6a..0dcb874 100644
 --- a/src/pipeline-tts.cpp
 +++ b/src/pipeline-tts.cpp
 @@ -256,7 +256,7 @@ bool pipeline_tts_load(PipelineTTS * pt,
@@ -28,6 +28,17 @@ index f711e6a..ac6bef8 100644
          ggml_backend_sched_free(pt->sched);
          pt->sched = NULL;
          pipeline_codec_free(&pt->codec);
+@@ -681,7 +681,9 @@ static bool tts_engine_codec_admit(TtsEngine * e, TtsSlot * s) {
+                 return false;
+             }
+             std::vector<int32_t> chunk((size_t) (1 << (CODEC_STREAM_CLASSES - 1)) * (size_t) K);
+-            int                  t0 = 0;
++            // Changed for Voice Clone AI (phone CPU): the 72 frame window and the
++            // convolution contexts see no further back than this tail.
++            int                  t0 = s->ref_codes_T > 96 ? s->ref_codes_T - 96 : 0;
+             while (t0 < s->ref_codes_T) {
+                 int T = 1 << (CODEC_STREAM_CLASSES - 1);
+                 while (T > s->ref_codes_T - t0) {
 diff --git a/src/qwen.cpp b/src/qwen.cpp
 index 0974624..dbf756e 100644
 --- a/src/qwen.cpp
