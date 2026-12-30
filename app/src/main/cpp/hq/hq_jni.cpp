@@ -81,7 +81,7 @@ JNIEXPORT jfloatArray JNICALL Java_kr_voicecloneai_HqNative_speak(JNIEnv * env, 
     std::vector<jint> v((size_t) env->GetArrayLength(voice));
     env->GetIntArrayRegion(voice, 0, (jsize) v.size(), v.data());
     const std::string s = str(env, said), t = str(env, text);
-    if (v.size() < 4 || v[0] <= 0 || v.size() != 3 + (size_t) v[0] + (size_t) v[1] * (size_t) v[2]) {
+    if (v.size() < 4 || v[0] <= 0 || v[1] < 0 || v[2] < 0 || v.size() != 3 + (size_t) v[0] + (size_t) v[1] * (size_t) v[2]) {
         env->ThrowNew(env->FindClass("java/io/IOException"), "voice file");
         return nullptr;
     }
@@ -95,9 +95,11 @@ JNIEXPORT jfloatArray JNICALL Java_kr_voicecloneai_HqNative_speak(JNIEnv * env, 
     p.max_new_tokens = frames;
     p.ref_spk_emb = spk.data();
     p.ref_spk_dim = v[0];
-    p.ref_codes = reinterpret_cast<const int32_t *>(&v[(size_t) (3 + v[0])]);
-    p.ref_T = v[2];
-    p.ref_text = s.c_str();
+    if (v[1] > 0 && v[2] > 0) {   // 들려줄 소리가 없으면 음색만으로 말한다
+        p.ref_codes = reinterpret_cast<const int32_t *>(&v[(size_t) (3 + v[0])]);
+        p.ref_T = v[2];
+        p.ref_text = s.c_str();
+    }
     p.cancel = stop;
     // 조각조각 이어서 푼다. 한꺼번에 풀면 조각마다 앞의 144칸을 다시 풀어 몇 배로 느려진다
     std::vector<float> pcm;

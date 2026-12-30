@@ -2,7 +2,7 @@ name: 음성 모델 비교
 on:
   push:
     branches: [voice-clone-ai]
-    paths: ['tools/bench/voice.py', '.github/workflows/voice-bench.yml']
+    paths: ['tools/bench/accent.py', '.github/workflows/voice-bench.yml']
 permissions:
   contents: read
 jobs:
@@ -12,32 +12,28 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        n: [qwen-0.6b-Q8_0-one, qwen-0.6b-Q8_0-one-sil, qwen-0.6b-Q8_0-mid-sil, qwen-0.6b-Q8_0-long, qwen-0.6b-Q8_0-long-sil, qwen-0.6b-Q8_0-long-sil-t6, qwen-0.6b-BF16-long-sil, qwen-1.7b-Q8_0-long-sil]
+        n: [0, 1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
       - run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
-          pip install -q numpy scipy soundfile onnxruntime faster-whisper
+          pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          pip install -q numpy scipy soundfile onnxruntime faster-whisper transformers pyworld 'setuptools<81'
           sudo apt-get install -y -qq ninja-build > /dev/null
           H=https://huggingface.co
           curl -fsSL --retry 3 -o wespeaker.onnx $H/Wespeaker/wespeaker-voxceleb-resnet34/resolve/ff1ac5bca8ef11e90662b879aa923979e0bd277b/voxceleb_resnet34.onnx
           curl -fsSL --retry 3 https://www.openslr.org/resources/12/dev-clean.tar.gz | tar xz
-          N=${{ matrix.n }}
-          if [ "$N" = voxcpm2 ]; then
-            curl -fsSL -o lm.gguf $H/ggml-org/VoxCPM2-GGUF/resolve/main/VoxCPM2-Q8_0.gguf; curl -fsSL -o mm.gguf $H/ggml-org/VoxCPM2-GGUF/resolve/main/mmproj-VoxCPM2-BF16.gguf
-            git init -q l; git -C l fetch -q --depth 1 https://github.com/ggml-org/llama.cpp.git e5a20b0c0a5a891c64dcd2b03514d39d8821fbe6; git -C l checkout -q FETCH_HEAD
-            cmake -S l -B b -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_TESTS=OFF > c.log 2>&1 || tail c.log
-            cmake --build b --target llama-tts > b.log 2>&1 || tail -20 b.log
-            cp b/bin/llama-tts .
-          else
-            S=$(cut -d- -f2 <<< "$N"); V=$(cut -d- -f3 <<< "$N")
-            curl -fsSL -o talker.gguf $H/Serveurperso/Qwen3-TTS-GGUF/resolve/main/qwen-talker-$S-base-$V.gguf; curl -fsSL -o codec.gguf $H/Serveurperso/Qwen3-TTS-GGUF/resolve/main/qwen-tokenizer-12hz-Q8_0.gguf
-            git init -q l; git -C l fetch -q --depth 1 https://github.com/ServeurpersoCom/qwentts.cpp.git f7e9ad57e01b2fb6a3f55785d683e09a19cc0153; git -C l checkout -q FETCH_HEAD; git -C l submodule update -q --init --depth 1
-            cmake -S l -B b -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF > c.log 2>&1 || tail c.log
-            cmake --build b --target qwen-tts qwen-codec > b.log 2>&1 || tail -20 b.log
-            find b -maxdepth 2 -name 'qwen-*' -type f -perm -u+x -exec cp {} . \;
-          fi
-          ls -la *.gguf qwen-* llama-tts 2>/dev/null || true
-          python tools/bench/voice.py "$N"
+          curl -fsSL -o fleurs.tsv $H/datasets/google/fleurs/resolve/main/data/ko_kr/dev.tsv
+          curl -fsSL $H/datasets/google/fleurs/resolve/main/data/ko_kr/audio/dev.tar.gz | tar xz
+          Q=$H/Serveurperso/Qwen3-TTS-GGUF/resolve/b7ee2e8c7459c3bea99da23e3d178125a7d1713c
+          curl -fsSL -o t.gguf $Q/qwen-talker-0.6b-base-Q8_0.gguf; curl -fsSL -o c.gguf $Q/qwen-tokenizer-12hz-Q8_0.gguf
+          git init -q l; git -C l fetch -q --depth 1 https://github.com/ServeurpersoCom/qwentts.cpp.git f7e9ad57e01b2fb6a3f55785d683e09a19cc0153; git -C l checkout -q FETCH_HEAD; git -C l submodule update -q --init --depth 1 ggml
+          git -C l apply "$PWD/tools/qwentts_phone.patch"; git -C l/ggml apply "$PWD/tools/qwentts_ggml_phone.patch"
+          cmake -S app/src/main/cpp/hq -B h -G Ninja -DCMAKE_BUILD_TYPE=Release -DQWEN_SRC="$PWD/l" > c.log 2>&1 || { tail c.log; exit 1; }
+          cmake --build h --target vchq > b.log 2>&1 || { tail -30 b.log; exit 1; }
+          mkdir o; javac -encoding UTF-8 -d o app/src/main/java/kr/voicecloneai/HqNative.java app/src/main/java/kr/voicecloneai/core/*.java tools/bench/HqTool.java
+          PYTHONPATH=tools/bench python tools/bench/accent.py ${{ matrix.n }}
