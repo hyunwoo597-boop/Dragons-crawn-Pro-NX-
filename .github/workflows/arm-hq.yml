@@ -12,7 +12,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: [armv8.2-a+fp16+dotprod, armv8-a]
+        include:
+          - {n: now, arch: armv8.2-a+fp16+dotprod, o: "-DGGML_LLAMAFILE=OFF -DGGML_OPENMP=OFF"}
+          - {n: llamafile, arch: armv8.2-a+fp16+dotprod, o: "-DGGML_LLAMAFILE=ON -DGGML_OPENMP=OFF"}
+          - {n: llamafile-omp, arch: armv8.2-a+fp16+dotprod, o: "-DGGML_LLAMAFILE=ON -DGGML_OPENMP=ON"}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -24,12 +27,11 @@ jobs:
           curl -fsSL -o jfk.wav https://github.com/ggml-org/whisper.cpp/raw/c331e9ca30b539cb5104150cabd654b6d6cd011c/samples/jfk.wav
           git init -q l; git -C l fetch -q --depth 1 https://github.com/ServeurpersoCom/qwentts.cpp.git f7e9ad57e01b2fb6a3f55785d683e09a19cc0153; git -C l checkout -q FETCH_HEAD; git -C l submodule update -q --init --depth 1 ggml
           for p in tools/qwentts_*.patch; do [ -f "$p" ] && git -C l apply "$PWD/$p"; done
-          CC=clang CXX=clang++ cmake -S app/src/main/cpp/hq -B h -G Ninja -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DGGML_CPU_ARM_ARCH=${{ matrix.arch }} -DQWEN_SRC="$PWD/l" > c.log 2>&1 || { tail c.log; exit 1; }
+          CC=clang CXX=clang++ cmake -S app/src/main/cpp/hq -B h -G Ninja -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DGGML_CPU_ARM_ARCH=${{ matrix.arch }} ${{ matrix.o }} -DQWEN_SRC="$PWD/l" > c.log 2>&1 || { tail c.log; exit 1; }
           cmake --build h --target vchq > b.log 2>&1 || { tail -30 b.log; exit 1; }
           mkdir o r; javac -encoding UTF-8 -d o app/src/main/java/kr/voicecloneai/HqNative.java app/src/main/java/kr/voicecloneai/core/*.java tools/bench/HqBench.java
-          java -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8 -cp o HqBench "$PWD/h/libvchq.so" t.gguf c.gguf jfk.wav r
-          pip install -q --break-system-packages faster-whisper 2>&1 | tail -1
-          python3 -c "
-          from faster_whisper import WhisperModel
-          m=WhisperModel('small',device='cpu',compute_type='int8')
-          for i in (0,1): print('OUT 들린 말:',''.join(s.text for s in m.transcribe(f'r/o{i}.wav',language='ko')[0]))"
+          sudo sysctl -q kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0; sudo apt-get install -y -qq linux-tools-common linux-tools-$(uname -r) > /dev/null 2>&1 || true
+          HQ_LOG=1 java -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8 -cp o HqBench "$PWD/h/libvchq.so" t.gguf c.gguf jfk.wav r 2> log.txt &
+          P=$!; sleep 25; perf record -F 199 -g -o p.data -p $P -- sleep 60 > /dev/null 2>&1 || echo "OUT perf 없음"; wait $P
+          grep -aE "Perf|KVCache|WeightCtx|ms|MB" log.txt | tail -70 | sed 's/^/LOG /'
+          perf report -i p.data --no-children --stdio -g none --percent-limit 0.7 2>/dev/null | grep -v '^#' | grep -v '^$' | head -30 | sed 's/^/PERF /' || true

@@ -1,6 +1,8 @@
 // 고품질 음성 엔진: qwentts.cpp를 Java에 잇는다. 소리는 모두 24kHz mono.
 #include <jni.h>
 #include <atomic>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -9,7 +11,10 @@
 namespace {
 std::atomic<bool> g_cancel{false};
 bool stop(void *) { return g_cancel.load(); }
-void quiet(enum qt_log_level, const char *, void *) {}
+void quiet(enum qt_log_level, const char * s, void *) {
+    static const bool show = std::getenv("HQ_LOG") != nullptr;   // 빌드 서버에서 재어 볼 때만
+    if (show) std::fprintf(stderr, "%s\n", s);
+}
 
 std::string str(JNIEnv * env, jbyteArray a) {
     std::string s((size_t) env->GetArrayLength(a), '\0');
