@@ -18,9 +18,14 @@ final class Cb {
     static final String[] FILES = {"chatterbox-mtl-q8_0.gguf", "codec-q8_0.gguf"};
     static final long[] SIZES = {537750272L, 318985600L};
     static final String URL = "https://huggingface.co/BricksDisplay/Chatterbox-Multilingual-TTS-GGUF/resolve/fe6b7d973a511d869b2a11ccd1d06d3d2483f0b3/";
-    /** 차분, 보통, 강하게. 감정을 키우면 말이 빨라져, 문장을 따르는 세기를 낮춰 맞춘다. */
-    private static final float[] EMOTION = {0.35f, 0.6f, 0.9f}, GUIDE = {0.5f, 0.4f, 0.3f};
-    static final String[] FEEL = {"차분", "보통", "강하게"};
+    /** 일괄 더빙에서 원본 대사의 말투를 얼마나 따라갈지. 따라갈수록 감정이 살지만, 고른 목소리와는 덜 닮는다. */
+    static final String[] FEEL = {"차분하게", "조금", "원본처럼"};
+    static final int CALM = 0, SOME = 1, SAME = 2;
+    /** 문장을 따르는 세기. 높이면 말이 빨라진다. 감정 값은 재 보니 차이가 없어 기본값을 쓴다. */
+    private static final float GUIDE = 0.3f, EMOTION = 0.5f;
+    /** 소리를 다듬는 횟수와 원본 소리를 들려줄 길이(초). 기본값(6, 10)보다 두 배쯤 빠르고, 재 보니 품질은 거의 같다. */
+    private static final int STEPS = 3;
+    private static final float PROMPT = 5;
 
     private static boolean loaded;
     private static volatile boolean stop;
@@ -66,7 +71,7 @@ final class Cb {
         app.mt.close();
         app.asr.close();
         app.hq.close();
-        ctx = CbNative.open(u(file(0).getPath()), u(file(1).getPath()), Asr.threads(), 0, 0);
+        ctx = CbNative.open(u(file(0).getPath()), u(file(1).getPath()), Asr.threads(), STEPS, PROMPT);
     }
 
     /** 목소리를 뽑을 때 들려줄 소리. 소리의 결은 앞 10초에서, 목소리의 특징은 전체에서 뽑는다. */
@@ -87,28 +92,45 @@ final class Cb {
         return o;
     }
 
-    /** 원본 대사 하나. 그 대사를 어떤 말투로 했는지 따라가게 한다. */
+    /** 원본 대사 하나. 그 대사의 말투를 따라가게 한다. */
     static final class Line {
         private final float[] pcm;
+        private final int feel;
         private File voice;
+        private float[] print;
         private boolean ready;
 
-        Line(Wav w) {
+        Line(Wav w, int feel) {
             pcm = Dsp.trimSilence(Dsp.resample(w.mono, w.sampleRate, RATE), RATE, 0.05);
+            this.feel = feel;
         }
     }
 
     private void prepare(VoiceStore.Voice v, Line l) throws IOException {
         l.ready = true;
-        float[] x = l.pcm.length > 5 * RATE ? Arrays.copyOf(l.pcm, 5 * RATE) : l.pcm;
-        if (x.length < RATE * 4 / 5 || Dsp.looksLikeNoise(x)) return;
-        if (app.similarity.score(v, x, RATE) < 0.40) return;   // 다른 사람이 한 말이다. 너무 짧아 잴 수 없으면(NaN) 쓴다
+        float[] x = l.pcm.length > 10 * RATE ? Arrays.copyOf(l.pcm, 10 * RATE) : l.pcm;
+        if (l.feel == CALM || x.length < RATE * 4 / 5 || Dsp.looksLikeNoise(x)) return;
+        // 소리를 지르면 같은 사람도 다르게 들린다. 분명히 다른 사람일 때만 뺀다. 너무 짧아 잴 수 없으면(NaN) 쓴다
+        if (app.similarity.score(v, x, RATE) < 0.20) return;
+        // 말투는 앞 6초에서 뽑으므로 짧은 대사는 되풀이해 채운다
+        float[] y = x;
+        for (int i = 1; i < 5 && y.length < 6.2 * RATE; i++) y = join(y, x);
+        if (l.feel == SOME) y = join(y, reference(v));
         File f = new File(app.getCacheDir(), "line.cb");
-        CbNative.voice(ctx, join(x, reference(v)), RATE, u(f.getPath()));
+        CbNative.voice(ctx, y, RATE, u(f.getPath()));
         l.voice = f;
+        l.print = app.similarity.print(y, RATE);
     }
 
-    float[] speak(VoiceStore.Voice v, String text, long seed, int feel, Line line) throws IOException, Engine.Cancelled {
+    /** 원본 대사를 따라 만들었으면 그 대사와도 견준다. 고른 목소리하고만 견주면 감정이 빠진 것을 고르게 된다. */
+    double like(VoiceStore.Voice v, float[] pcm, Line l) throws IOException {
+        double a = app.similarity.score(v, pcm, RATE);
+        if (l == null || l.print == null) return a;
+        double b = app.similarity.score(l.print, 11000, pcm, RATE);
+        return Double.isNaN(a) || Double.isNaN(b) ? a : (a + b) / 2;
+    }
+
+    float[] speak(VoiceStore.Voice v, String text, long seed, Line line) throws IOException, Engine.Cancelled {
         open();
         CbNative.cancel(false);
         stop = false;
@@ -126,7 +148,7 @@ final class Cb {
         for (int i = 0; i < l.size(); i++) {
             if (stop) throw new Engine.Cancelled();
             String p = l.get(i);
-            float[] y = CbNative.speak(ctx, u(voice.getPath()), u(Say.korean(p)), GUIDE[feel], EMOTION[feel], seed * 16 + i + 1,
+            float[] y = CbNative.speak(ctx, u(voice.getPath()), u(Say.korean(p)), GUIDE, EMOTION, seed * 16 + i + 1,
                     Math.min(700, 60 + 10 * Say.letters(p)));
             if (y == null) throw new Engine.Cancelled();
             before += CbNative.done();

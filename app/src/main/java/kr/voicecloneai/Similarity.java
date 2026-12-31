@@ -59,6 +59,11 @@ final class Similarity {
         return average(whole.x, whole.rate, a);
     }
 
+    /** 소리 하나의 특징. 너무 짧으면 null. */
+    float[] print(float[] x, int rate) throws IOException {
+        return average(x, rate, null);
+    }
+
     private static double dot(float[] a, float[] b) {
         double d = 0;
         for (int i = 0; i < a.length; i++) d += a[i] * b[i];

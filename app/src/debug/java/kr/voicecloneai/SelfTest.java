@@ -109,7 +109,7 @@ public final class SelfTest extends BroadcastReceiver {
         });
     }
 
-    /** 자연스러운 모델로 같은 시험을 한다. 감정 세기마다, 그리고 원본 대사의 말투까지. */
+    /** 자연스러운 모델로 같은 시험을 한다. 원본 대사의 말투를 따라가는 것까지. */
     private static void cb(App app) {
         app.work(() -> {
             kr.voicecloneai.core.Wav w = kr.voicecloneai.core.Wav.parse(asset(app, "jfk.wav"));
@@ -119,9 +119,9 @@ public final class SelfTest extends BroadcastReceiver {
             app.voices.save(v, low, 11000);
             String text = "어둠이 내리면 성문이 닫힌다. 그 전에 반드시 돌아와야 한다.";
             double worst = 0;
-            for (int k = 0; k < 4; k++) {
+            for (int k = 0; k < 3; k++) {
                 long t0 = System.currentTimeMillis();
-                float[] y = app.cb.speak(v, text, k, Math.min(k, 2), k < 3 ? null : new Cb.Line(new kr.voicecloneai.core.Wav(11000, 16, 1, false, low)));
+                float[] y = app.cb.speak(v, text, k, k == 0 ? null : new Cb.Line(new kr.voicecloneai.core.Wav(11000, 16, 1, false, low), k));
                 long ms = System.currentTimeMillis() - t0;
                 String heard = app.asr.run(y, Cb.RATE, "ko").text;
                 double miss = kr.voicecloneai.core.Closest.miss(text, heard);
@@ -130,6 +130,8 @@ public final class SelfTest extends BroadcastReceiver {
             }
             app.cb.close();
             app.asr.close();
+            VoiceStore.write(v.file(), new byte[1]);
+            app.getSharedPreferences("app", 0).edit().putInt("kind", 2).apply();   // 화면에서 모델 고르는 자리를 찍어 보려고
             if (worst > 0.35) throw new IllegalStateException("자연스러운 음성을 알아들을 수 없음");
         }, e -> {
             if (e == null) Log.i(TAG, "CB_OK");

@@ -689,13 +689,12 @@ public final class MainActivity extends Activity {
     /** orig는 일괄 더빙에서 바꿔 넣을 원본 대사. 그 말투를 따라가게 한다. */
     private Closest.Maker maker(VoiceStore.Voice v, String text, String what, int kind, Wav orig) {
         final Hq.Line hl = kind == HQ && orig != null ? new Hq.Line(orig) : null;
-        final Cb.Line cl = kind == NATURAL && orig != null ? new Cb.Line(orig) : null;
-        final int feel = feel();
+        final Cb.Line cl = kind == NATURAL && orig != null ? new Cb.Line(orig, feel()) : null;
         return new Closest.Maker() {
             @Override
             public float[] speak(double strength, long seed) throws Exception {
                 try {
-                    return kind == NATURAL ? app.cb.speak(v, text, seed, feel, cl) : kind == HQ ? app.hq.speak(v, text, seed, hl)
+                    return kind == NATURAL ? app.cb.speak(v, text, seed, cl) : kind == HQ ? app.hq.speak(v, text, seed, hl)
                             : app.engine.speak(v, text, seed, strength);
                 } catch (Engine.Cancelled e) {
                     return null;
@@ -703,7 +702,9 @@ public final class MainActivity extends Activity {
             }
 
             @Override
-            public double like(float[] pcm) throws Exception { return app.similarity.score(v, pcm, Engine.RATE); }
+            public double like(float[] pcm) throws Exception {
+                return kind == NATURAL ? app.cb.like(v, pcm, cl) : app.similarity.score(v, pcm, Engine.RATE);
+            }
 
             @Override
             public double miss(float[] pcm) throws Exception {
@@ -737,8 +738,8 @@ public final class MainActivity extends Activity {
         ui.cell(r, ui.button("자연스러운", now == NATURAL, v -> choose(NATURAL)), 1);
         ui.add(c, r, 10);
         ui.add(c, ui.note(now == FAST ? "금방 만들지만 덜 닮습니다." : now == HQ ? "목소리가 닮는 쪽입니다. 느립니다."
-                : "한국어 발음과 감정이 가장 자연스럽습니다. 느립니다."), 4);
-        if (now != NATURAL) return;
+                : "한국어 발음이 가장 자연스럽습니다. 느립니다."), 4);
+        if (now != NATURAL || tab != 2) return;
         LinearLayout f = ui.row();
         ui.cell(f, ui.note("감정"), 0);
         final int feel = feel();
@@ -747,6 +748,8 @@ public final class MainActivity extends Activity {
             ui.cell(f, ui.button(Cb.FEEL[i], feel == i, v -> { prefs.edit().putInt("feel", k).apply(); show(tab); }), 1);
         }
         ui.add(c, f, 8);
+        ui.add(c, ui.note(feel == Cb.CALM ? "고른 목소리의 차분한 말투로 읽습니다." : feel == Cb.SOME ? "대사마다 원본 영어의 말투를 조금 따라갑니다."
+                : "대사마다 원본 영어의 높낮이와 감정을 따라갑니다."), 4);
     }
 
     private void choose(int k) {
@@ -766,7 +769,7 @@ public final class MainActivity extends Activity {
     }
 
     private int feel() {
-        return Math.max(0, Math.min(Cb.FEEL.length - 1, prefs.getInt("feel", 1)));
+        return Math.max(0, Math.min(Cb.FEEL.length - 1, prefs.getInt("feel", Cb.SAME)));
     }
 
     /** 만들어 볼 세기들. 목소리를 만들 때 고른 세기를 중심으로 한다. */
@@ -1292,7 +1295,7 @@ public final class MainActivity extends Activity {
         ui.add(c, ui.text("3. 받은 파일을 앱에 넣습니다. 여러 개를 한 번에 고를 수 있습니다.", 15, Ui.TEXT), 14);
         ui.add(c, ui.button("받은 파일 고르기", !ok, v -> pick(PICK_MODEL, "*/*", true)), 8);
 
-        bigModel(app.cb.installed(), "자연스러운 목소리 모델", "한국 사람에 가까운 발음과 감정 조절. 파일 2개(0.9GB)를 와이파이에서 받아 주세요. 로그인은 필요 없습니다.",
+        bigModel(app.cb.installed(), "자연스러운 목소리 모델", "한국 사람에 가까운 발음. 일괄 더빙에서 원본의 감정도 따라갑니다. 파일 2개(0.9GB)를 와이파이에서 받아 주세요. 로그인은 필요 없습니다.",
                 Cb.FILES, Cb.SIZES, Cb.URL, ok);
         bigModel(app.hq.installed(), "닮은 목소리 모델", "목소리가 더 닮는 모델. 파일 2개(1.3GB)를 와이파이에서 받아 주세요. 로그인은 필요 없습니다.",
                 Hq.FILES, Hq.SIZES, Hq.URL, ok);

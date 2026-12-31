@@ -61,7 +61,7 @@ if [ -f mt.gguf ]; then
 fi
 # 자연스러운 엔진 시험: 진짜 모델로 목소리를 뽑고 한국어를 말하게 한 뒤, 받아쓰기로 맞는 말인지 확인한다
 if [ -f chatterbox-mtl-q8_0.gguf ]; then
-    adb shell am force-stop $P; adb logcat -c
+    adb shell input keyevent HOME; adb logcat -c
     adb shell run-as $P rm -f files/model/Midm-2.0-Mini-Instruct-Q4_K_M.gguf
     for f in chatterbox-mtl-q8_0.gguf codec-q8_0.gguf; do
         timeout 600 "$ADB" push $f /data/local/tmp/cb.gguf | tail -1
@@ -72,10 +72,13 @@ if [ -f chatterbox-mtl-q8_0.gguf ]; then
     for _ in $(seq 1 200); do sleep 3; adb logcat -d -s VCA_SELFTEST | grep -qE 'CB_OK|CB_BAD' && break; done
     adb logcat -d -s VCA_SELFTEST | grep -E 'cb |CB_' -A6
     adb logcat -d -s VCA_SELFTEST | grep -q CB_OK || { crash; exit 1; }
-    adb shell am start -W -n $P/kr.voicecloneai.MainActivity > /dev/null; sleep 4; shot cb
+    adb shell am start -W -n $P/kr.voicecloneai.MainActivity > /dev/null; sleep 4
+    adb shell input tap $(sed -n 2p taps.txt); sleep 2; shot cb_speak; adb shell input tap $(sed -n 3p taps.txt); sleep 2
+    adb shell input swipe $((W / 2)) $((H * 7 / 10)) $((W / 2)) $((H * 3 / 10)) 300; sleep 2; shot cb_batch
 fi
 # 고품질 엔진 시험: 위와 같은 방법
 if [ -f qwen-talker-0.6b-base-Q8_0.gguf ]; then
+    adb shell am force-stop $P; adb logcat -c
     adb shell run-as $P rm -f files/model/chatterbox-mtl-q8_0.gguf files/model/codec-q8_0.gguf
     for f in qwen-talker-0.6b-base-Q8_0.gguf qwen-tokenizer-12hz-Q8_0.gguf; do
         timeout 600 "$ADB" push $f /data/local/tmp/hq.gguf | tail -1
