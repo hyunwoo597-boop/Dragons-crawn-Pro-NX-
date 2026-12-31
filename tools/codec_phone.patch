@@ -139,7 +139,7 @@ index 4c8d0b8..d376383 100644
      // llama.cpp sampling (common_params_sampling defaults).  Segment i of a
      // long text uses seed + i (a random seed stays random); the seed also
 diff --git a/src/ops/lm_attn.cpp b/src/ops/lm_attn.cpp
-index b679ef6..542a45d 100644
+index b679ef6..bd66fc8 100644
 --- a/src/ops/lm_attn.cpp
 +++ b/src/ops/lm_attn.cpp
 @@ -44,11 +44,8 @@ ggml_tensor * codec_op_attn_ct(
@@ -156,3 +156,16 @@ index b679ef6..542a45d 100644
      // Composite: the sequences ride along as extra heads.
      auto folded = [&](ggml_tensor * x) {
          return ggml_reshape_3d(ctx, ggml_cont(ctx, heads(x)), head_dim, t, n_heads * nb);
+@@ -165,6 +162,12 @@ ggml_tensor * codec_op_lm_attn_ctx_dth(
+     }
+ 
+     ggml_tensor * v_tdh = ggml_cont(ctx, ggml_permute(ctx, v_dth, 1, 0, 2, 3));
++    // The blocked F32 product takes only multiples of 4 along the summed axis; the
++    // rest falls back to one dot product at a time.  Zero keys add nothing.
++    if (const int pad = (int) ((4 - v_tdh->ne[0] % 4) % 4)) {
++        v_tdh = ggml_pad(ctx, v_tdh, pad, 0, 0, 0);
++        attn_probs = ggml_pad(ctx, attn_probs, pad, 0, 0, 0);
++    }
+     ggml_tensor * out_dth = codec_mul_mat(ctx, v_tdh, attn_probs); // [d, t, h]
+     if (params != nullptr && params->n_valid > 0 && params->n_valid < (int32_t) q_dth->ne[1]) {
+         // Zero out output rows for queries at positions >= n_valid (mirrors

@@ -15,3 +15,4 @@ app/src/main/assets/ggml-small-q5_1.bin
 app/src/debug/assets/
 app/mt/
 app/hq/
+app/cb/

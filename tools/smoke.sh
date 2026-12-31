@@ -73,6 +73,21 @@ if [ -f qwen-talker-0.6b-base-Q8_0.gguf ]; then
     adb logcat -d -s VCA_SELFTEST | grep -q HQ_OK || { crash; exit 1; }
     adb shell am start -W -n $P/kr.voicecloneai.MainActivity > /dev/null; sleep 4; shot hq
 fi
+# 자연스러운 엔진 시험: 위와 같은 방법
+if [ -f chatterbox-mtl-q8_0.gguf ]; then
+    adb shell am force-stop $P; adb logcat -c
+    adb shell run-as $P rm files/model/qwen-talker-0.6b-base-Q8_0.gguf files/model/qwen-tokenizer-12hz-Q8_0.gguf
+    for f in chatterbox-mtl-q8_0.gguf codec-q8_0.gguf; do
+        timeout 600 "$ADB" push $f /data/local/tmp/cb.gguf | tail -1
+        timeout 300 "$ADB" shell "cat /data/local/tmp/cb.gguf | run-as $P sh -c 'cat > files/model/$f'"
+        adb shell rm /data/local/tmp/cb.gguf
+    done
+    adb shell am broadcast -n $P/kr.voicecloneai.SelfTest --ez cb true
+    for _ in $(seq 1 200); do sleep 3; adb logcat -d -s VCA_SELFTEST | grep -qE 'CB_OK|CB_BAD' && break; done
+    adb logcat -d -s VCA_SELFTEST | grep -E 'cb |CB_' -A6
+    adb logcat -d -s VCA_SELFTEST | grep -q CB_OK || { crash; exit 1; }
+    adb shell am start -W -n $P/kr.voicecloneai.MainActivity > /dev/null; sleep 4; shot cb
+fi
 echo "x86_64 시험 통과"
 # 참고용: 휴대폰용 ARM APK를 가상 기기의 변환기로 켜 본다. 변환기 문제일 수 있어 실패해도 넘어간다.
 if [ -n "${2:-}" ]; then

@@ -1,4 +1,4 @@
-# Voice Clone AI 0.7.0 (시험판)
+# Voice Clone AI 0.8.0 (시험판)
 
 짧은 녹음에서 음색을 복제해, 그 목소리로 한국어를 말하게 하는 안드로이드 앱. 모든 처리는 휴대폰 안에서 한다.
 
@@ -22,7 +22,7 @@
 - 화면을 끈 상태에서의 일괄 작업
 
 ## 빌드
-`voice-clone-ai` 브랜치에 올리면 GitHub Actions가 엔진과 APK를 빌드한다(Actions 결과의 VoiceCloneAI-0.7.0).
+`voice-clone-ai` 브랜치에 올리면 GitHub Actions가 엔진과 APK를 빌드한다(Actions 결과의 VoiceCloneAI-0.8.0).
 직접 하려면 `ANDROID_NDK=... ANDROID_HOME=... tools/fetch_engine.sh` 다음 `gradle assembleDebug`.
 핵심 코드 시험은 `coretest/CoreTest.java`.
 

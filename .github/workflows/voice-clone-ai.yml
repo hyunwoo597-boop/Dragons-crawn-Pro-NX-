@@ -63,6 +63,15 @@ jobs:
       - name: 고품질 엔진 빌드
         if: steps.hq.outputs.cache-hit != 'true'
         run: ABIS=arm64-v8a,x86_64 ANDROID_NDK="$ANDROID_HOME/ndk/28.2.13676358" tools/fetch_hq.sh
+      - name: 자연스러운 엔진 캐시
+        id: cb
+        uses: actions/cache@v4
+        with:
+          path: app/cb
+          key: cb-${{ hashFiles('tools/fetch_cb.sh', 'tools/codec_phone.patch', 'app/src/main/cpp/cb/*') }}
+      - name: 자연스러운 엔진 빌드
+        if: steps.cb.outputs.cache-hit != 'true'
+        run: ABIS=arm64-v8a,x86_64 ANDROID_NDK="$ANDROID_HOME/ndk/28.2.13676358" tools/fetch_cb.sh
       - name: 받아쓰기 모델 받기
         run: |
           curl -fsSL --retry 3 -o app/src/main/assets/ggml-small-q5_1.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin
@@ -101,13 +110,14 @@ jobs:
           unzip -l "$APK" | grep -q 'lib/arm64-v8a/libvcmt_dot.so'
           unzip -l "$APK" | grep -q 'lib/arm64-v8a/libvchq.so'
           unzip -l "$APK" | grep -q 'lib/arm64-v8a/libvchq_dot.so'
+          for f in vccb vccblm vccb_dot vccb_dotlm; do unzip -l "$APK" | grep -q "lib/arm64-v8a/lib$f.so"; done
           unzip -l "$APK" | grep -q 'assets/neutts-data/korean/'
           unzip -o -q "$APK" 'lib/*' -d /tmp/apkx
           for f in /tmp/apkx/lib/arm64-v8a/*.so; do echo "$f"; "$ANDROID_HOME"/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf -d "$f" | grep -E 'NEEDED|SONAME'; done
           "$BT/apksigner" verify "$APK"
           if unzip -l "$APK" | grep -q telemetry; then echo "텔레메트리 파일이 들어 있음"; exit 1; fi
           "$BT/zipalign" -c -P 16 4 "$APK"
-          cp "$APK" VoiceCloneAI-0.7.0-test.apk
+          cp "$APK" VoiceCloneAI-0.8.0-test.apk
           gradle --no-daemon -q -Pabi=x86_64 assembleDebug
           mkdir -p emu && cp app/build/outputs/apk/debug/*.apk emu/emulator-x86_64.apk
       - uses: actions/upload-artifact@v4
@@ -117,8 +127,8 @@ jobs:
           retention-days: 1
       - uses: actions/upload-artifact@v4
         with:
-          name: VoiceCloneAI-0.7.0
-          path: VoiceCloneAI-0.7.0-test.apk
+          name: VoiceCloneAI-0.8.0
+          path: VoiceCloneAI-0.8.0-test.apk
   smoke:
     needs: apk
     runs-on: ubuntu-latest
@@ -127,7 +137,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: VoiceCloneAI-0.7.0
+          name: VoiceCloneAI-0.8.0
       - uses: actions/download-artifact@v4
         with:
           name: emulator-only
@@ -141,7 +151,13 @@ jobs:
           for f in qwen-talker-0.6b-base-Q8_0.gguf qwen-tokenizer-12hz-Q8_0.gguf; do
             curl -fsSL --retry 3 -o "$f" "$H/$f"
           done
-          sha256sum qwen-*.gguf | tee q.txt
+          H=https://huggingface.co/BricksDisplay/Chatterbox-Multilingual-TTS-GGUF/resolve/fe6b7d973a511d869b2a11ccd1d06d3d2483f0b3
+          for f in chatterbox-mtl-q8_0.gguf codec-q8_0.gguf; do
+            curl -fsSL --retry 3 -o "$f" "$H/$f"
+          done
+          sha256sum qwen-*.gguf chatterbox-*.gguf codec-*.gguf | tee q.txt
+          grep -q ee9dc99058b8404acb66d6a7e77fef9ffaa2ff49f75e5881ebfdd8a76afa1ea0 q.txt
+          grep -q b69fb014fd02275f65df6b06106efa1799880709dcc24f190e98b9ea60ee706a q.txt
           grep -q 1883beeed99348fc35e23dd225e9082f93f6f8c109330a33d935baa8acdbfd94 q.txt
           grep -q d54dbaf10591421fa764ed630d764efa717ae40cd959bd48c66d4eb1af226426 q.txt
       - name: KVM 켜기
@@ -160,4 +176,4 @@ jobs:
           disk-size: 12G
           cores: 4
           disable-animations: true
-          script: tools/smoke.sh emulator-x86_64.apk VoiceCloneAI-0.7.0-test.apk
+          script: tools/smoke.sh emulator-x86_64.apk VoiceCloneAI-0.8.0-test.apk

@@ -43,7 +43,7 @@ JNIEXPORT jlong JNICALL Java_kr_voicecloneai_CbNative_open(JNIEnv * env, jclass,
         tts_runner_session * s = tts_runner_load(p, &err);
         if (!s) fail(env, err);
         return reinterpret_cast<jlong>(s);
-    } catch (const std::exception & e) { fail(env, e.what()); return 0; }
+    } catch (const std::exception & e) { fail(env, e.what()); return 0; } catch (...) { fail(env, ""); return 0; }
 }
 
 JNIEXPORT void JNICALL Java_kr_voicecloneai_CbNative_close(JNIEnv *, jclass, jlong h) { tts_runner_free(reinterpret_cast<tts_runner_session *>(h)); }
@@ -66,7 +66,7 @@ JNIEXPORT void JNICALL Java_kr_voicecloneai_CbNative_voice(JNIEnv * env, jclass,
             else if (err.empty()) err = "voice";
         });
         if (!err.empty()) fail(env, err);
-    } catch (const std::exception & e) { fail(env, e.what()); }
+    } catch (const std::exception & e) { fail(env, e.what()); } catch (...) { fail(env, ""); }
 }
 
 // 취소하면 null.
@@ -87,7 +87,7 @@ JNIEXPORT jfloatArray JNICALL Java_kr_voicecloneai_CbNative_speak(JNIEnv * env, 
         const bool ok = tts_runner_run(reinterpret_cast<tts_runner_session *>(h), p, &r);
         if (g_cancel.load()) return nullptr;
         if (!ok) { fail(env, r.error); return nullptr; }
-    } catch (const std::exception & e) { fail(env, e.what()); return nullptr; }
+    } catch (const std::exception & e) { fail(env, e.what()); return nullptr; } catch (...) { fail(env, ""); return nullptr; }
     static const bool show = std::getenv("HQ_LOG") != nullptr;
     if (show) std::fprintf(stderr, "CB frames %d stop %s speaker %.0fms decode %.0fms total %.0fms\n", r.n_frames, r.stop_reason.c_str(), r.speaker_ms, r.decode_ms, r.total_ms);
     jfloatArray o = env->NewFloatArray((jsize) r.pcm.size());

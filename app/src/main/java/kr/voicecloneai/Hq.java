@@ -77,7 +77,7 @@ final class Hq {
     }
 
     private void open() throws IOException {
-        if (!installed()) throw new IOException("먼저 설정에서 고품질 목소리 모델을 설치하세요");
+        if (!installed()) throw new IOException("먼저 설정에서 닮은 목소리 모델을 설치하세요");
         synchronized (Hq.class) {
             if (!loaded) System.loadLibrary(Asr.hasDot() ? "vchq_dot" : "vchq");
             loaded = true;
@@ -86,6 +86,7 @@ final class Hq {
         app.engine.close();
         app.mt.close();
         app.asr.close();
+        app.cb.close();
         ctx = HqNative.open(u(file(0).getPath()), u(file(1).getPath()));
     }
 

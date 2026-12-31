@@ -116,6 +116,11 @@ public class CoreTest {
         spoke[0] = 0; stopAt[0] = 1; ok(Closest.find(mk, new double[]{.5, 1}, 0, .8).pcm[0] == 0, "취소하면 지금까지의 최고"); stopAt[0] = 0; spoke[0] = 0; ok(Closest.find(mk, new double[]{.5}, 0, .8) == null, "처음에 취소");
         ok(Closest.miss("멈춰라! 거기 누구냐?", "멈춰라 거기 누구냐") == 0 && Closest.miss("멈춰라 거기 누구냐", "멈춰라 거기 누구야") < .2 && Closest.miss("멈춰라 거기 누구냐", "감사합니다") > .6, "발음 확인");
 
+        List<String> sp = Say.pieces("그의 아름다움은 맑은 하늘에 떠오르는 달과 같았다. 그런데 술탄이 외국 땅에서 싸우겠다고 왕국을 떠났지. 재상 자파가 바로 이때를 노려 왕국을 손에 넣었다! 정말...? 그래.");
+        ok(sp.size() == 2 && sp.get(1).startsWith("재상") && sp.get(1).endsWith("정말...? 그래.") && String.join(" ", sp).contains("떠났지. 재상"), "문장에서 나누기 " + sp);
+        StringBuilder lg = new StringBuilder(); for (int i = 0; i < 60; i++) lg.append("아주 긴 "); boolean fit = true; for (String x : Say.pieces(lg.toString())) fit &= Say.letters(x) <= 95; ok(fit && Say.letters(String.join("", Say.pieces(lg.toString()))) == 180, "긴 문장 나누기");
+        ok(Say.pieces("안녕").size() == 1 && Say.pieces("...").isEmpty() && Say.korean("각A").equals("[ko]\u1100\u1161\u11a8a"), "자모로 풀기");
+
         float[] talk = new float[11000 * 30];   // 1.2초 말하고 0.5초 쉬기, 12초부터는 2.5초 쉬고 다시
         for (double p = 0.5; p < 28; p += p > 11 && p < 13 ? 3.7 : 1.7) { float[] y = tone(150, 11000, 1.2, .4); System.arraycopy(y, 0, talk, (int) (p * 11000), y.length); }
         List<Phrases.Range> rs = Phrases.candidates(talk, 11000);

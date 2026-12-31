@@ -109,11 +109,43 @@ public final class SelfTest extends BroadcastReceiver {
         });
     }
 
+    /** 자연스러운 모델로 같은 시험을 한다. 감정 세기마다, 그리고 원본 대사의 말투까지. */
+    private static void cb(App app) {
+        app.work(() -> {
+            kr.voicecloneai.core.Wav w = kr.voicecloneai.core.Wav.parse(asset(app, "jfk.wav"));
+            float[] low = kr.voicecloneai.core.Dsp.resample(w.mono, w.sampleRate, 11000);
+            VoiceStore.Voice v = app.voices.draft("연설", "And so, my fellow Americans, ask not what your country can do for you, ask what you can do for your country.", "en");
+            v.sourceRate = 11000;
+            app.voices.save(v, low, 11000);
+            String text = "어둠이 내리면 성문이 닫힌다. 그 전에 반드시 돌아와야 한다.";
+            double worst = 0;
+            for (int k = 0; k < 4; k++) {
+                long t0 = System.currentTimeMillis();
+                float[] y = app.cb.speak(v, text, k, Math.min(k, 2), k < 3 ? null : new Cb.Line(new kr.voicecloneai.core.Wav(11000, 16, 1, false, low)));
+                long ms = System.currentTimeMillis() - t0;
+                String heard = app.asr.run(y, Cb.RATE, "ko").text;
+                double miss = kr.voicecloneai.core.Closest.miss(text, heard);
+                worst = Math.max(worst, miss);
+                Log.i(TAG, "cb " + k + " " + ms + "ms " + y.length / (double) Cb.RATE + "s like " + app.similarity.score(v, y, Cb.RATE) + " miss " + miss + " | " + heard);
+            }
+            app.cb.close();
+            app.asr.close();
+            if (worst > 0.35) throw new IllegalStateException("자연스러운 음성을 알아들을 수 없음");
+        }, e -> {
+            if (e == null) Log.i(TAG, "CB_OK");
+            else Log.e(TAG, "CB_BAD", e);
+        });
+    }
+
     @Override
     public void onReceive(Context c, Intent in) {
         App app = (App) c.getApplicationContext();
         if (in.hasExtra("hq")) {
             hq(app);
+            return;
+        }
+        if (in.hasExtra("cb")) {
+            cb(app);
             return;
         }
         if (in.hasExtra("auto")) {
