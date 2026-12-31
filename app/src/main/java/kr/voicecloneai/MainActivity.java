@@ -50,7 +50,7 @@ import kr.voicecloneai.core.Wav;
 
 public final class MainActivity extends Activity {
     private static final int PICK_MODEL = 1, PICK_SOUND = 2, PICK_ORIGINAL = 3, PICK_ZIP = 4, PICK_SCRIPT = 5, SAVE = 6,
-            SAVE_BATCH = 7, ASK_MIC = 8, PICK_CPK = 9, SAVE_CPK = 10, PICK_GAME = 11, SAVE_MOD = 12, PICK_LISTEN = 13;
+            SAVE_BATCH = 7, ASK_MIC = 8, PICK_CPK = 9, SAVE_CPK = 10, PICK_GAME = 11, SAVE_MOD = 12, PICK_LISTEN = 13, PICK_VOICES = 14, PICK_LINE = 15;
     private static final String[] TABS = {"목소리", "말하기", "일괄 더빙", "설정"};
     private static final String[] LANGS = {"ko", "en", "ja"}, LANG_NAMES = {"한국어", "영어", "일본어"};
     /** 엔진 2.1.0과 짝이 맞는 모델 판. */
@@ -95,6 +95,8 @@ public final class MainActivity extends Activity {
     private boolean manyVoice = true, manySpeak = true, manyBatch = true;
     // 일괄
     private int draftPage;
+    /** 파일을 넣을 줄. */
+    private String lineFor;
     private boolean draftOpen;
     private boolean exact = true, keep = true;
     private String batchResult = "";
@@ -150,6 +152,8 @@ public final class MainActivity extends Activity {
             Mt.cancel();
             Hq.cancel();
             Cb.cancel();
+            PhoneVoice p = speaking;
+            if (p != null) p.cancel();
             status("취소하는 중…", Ui.MUTED);
         });
         cancel.setVisibility(View.GONE);
@@ -1144,6 +1148,21 @@ public final class MainActivity extends Activity {
 
         LinearLayout o = ui.card(page);
         o.addView(ui.title(na != null ? "더빙" : "3. 더빙"));
+        if (na != null) {
+            LinearLayout w = ui.row();
+            for (int i = 0; i < WAY.length; i++) {
+                final int k = i;
+                ui.cell(w, ui.button(WAY[i], way() == i, v -> { prefs.edit().putInt("way", k).apply(); show(2); }), 1);
+            }
+            ui.add(o, w, 8);
+            ui.add(o, ui.note(WAY_NOTE[way()]), 6);
+            if (way() != CLONE) {
+                if (way() == PHONE) phonePicker(o);
+                else bringButtons(o, na, d);
+                narrationButtons(o, na, d);
+                return;
+            }
+        }
         if (!voicePicker(o)) return;
         ui.add(o, ui.note("대본에서 목소리를 따로 고른 줄은 그 목소리로 만듭니다."), 6);
         enginePicker(o);
@@ -1202,7 +1221,10 @@ public final class MainActivity extends Activity {
                 if (na.made.containsKey(t.file)) ui.cell(r, ui.button("더빙 듣기", true, v -> playMade(t.file)), 1);
                 ui.cell(r, ui.button(na.made.containsKey(t.file) ? "다시" : "만들기", false, v -> narrate(java.util.Collections.singleton(t.file), true)), 1);
                 ui.add(c, r, 8);
-                ui.add(c, ui.button(na.own(t.file) ? "직접 말한 대사 · 다시 말하기" : "직접 말하기", false, v -> act(t)), 8);
+                LinearLayout r2 = ui.row();
+                ui.cell(r2, ui.button(na.own(t.file) ? "다시 말하기" : "직접 말하기", false, v -> act(t)), 1);
+                ui.cell(r2, ui.button(na.brought(t.file) ? "파일 바꾸기" : "파일 넣기", false, v -> { lineFor = t.file; pick(PICK_LINE, "*/*", false); }), 1);
+                ui.add(c, r2, 8);
                 continue;
             }
             if (voices.size() > 1) ui.cell(r, ui.button((t.voice.isEmpty() ? "기본 목소리" : t.voice) + "  ▾", false, v -> {
@@ -1297,13 +1319,9 @@ public final class MainActivity extends Activity {
             status((parts(true).isEmpty() ? "DRACRO_CK.CPK" : "DRACRO.CPK") + "도 골라 주세요", Ui.WARN);
             return;
         }
-        if (slow() == FAST) {
-            choose(NATURAL);
-            return;
-        }
         new AlertDialog.Builder(this).setTitle("누구의 해설을 더빙할까요?").setItems(Narration.NAMES, (d, i) ->
                 new AlertDialog.Builder(this).setTitle(Narration.NAMES[i] + " 해설")
-                        .setMessage("성우의 목소리를 따라 만듭니다. 혼자 즐기는 용도로만 쓰고, 허락 없이 공개하거나 팔지 않아야 합니다.")
+                        .setMessage("성우의 목소리를 복제해 만든 음성은 혼자 즐기는 용도로만 쓰고, 허락 없이 공개하거나 팔지 않아야 합니다.")
                         .setNegativeButton("취소", null)
                         .setPositiveButton("그렇게 할게요", (x, w) -> openNarration(Narration.IDS[i])).show()).show();
     }
@@ -1327,13 +1345,13 @@ public final class MainActivity extends Activity {
             n[0] = new Narration(dir);
             d[0] = Draft.open(n[0].zip(), new File(getFilesDir(), "drafts"));
             n[0].fill(d[0]);
-            v[0] = Narrator.voice(app, n[0], d[0], telling());
+            if (slow() != FAST) v[0] = Narrator.voice(app, n[0], d[0], telling());   // 복제에 쓸 모델이 없으면 폰 목소리나 파일만 쓴다
         }, () -> {
             app.narration = n[0];
             app.zip = n[0].zip();
             app.zipName = "해설 " + n[0].name() + ".zip";
             app.draft = d[0];
-            prefs.edit().putString("voice", v[0].id).putInt("kind", kind() == FAST ? slow() : kind()).apply();
+            if (v[0] != null) prefs.edit().putString("voice", v[0].id).putInt("kind", kind() == FAST ? slow() : kind()).apply();
             batchResult = "";
             draftOpen = false;
             show(2);
@@ -1349,14 +1367,19 @@ public final class MainActivity extends Activity {
             all++;
             if (first.size() < 5) first.add(t.file);
         }
-        CheckBox mb = ui.check("대사마다 3번까지 만들어 가장 닮은 것 고르기 (느림)", manyLines);
-        mb.setOnCheckedChangeListener((b, on) -> manyLines = on);
-        ui.add(o, mb, 6);
+        if (way() == CLONE) {
+            CheckBox mb = ui.check("대사마다 3번까지 만들어 가장 닮은 것 고르기 (느림)", manyLines);
+            mb.setOnCheckedChangeListener((b, on) -> manyLines = on);
+            ui.add(o, mb, 6);
+        }
         ui.add(o, ui.note("만든 대사 " + n.made.size() + " / " + all), 8);
         if (!n.made.isEmpty()) ui.add(o, ui.button("▶  만든 대사 이어 듣기", true, v -> listenMade()), 8);
-        ui.add(o, ui.button("처음 5줄만 먼저 만들기", n.made.isEmpty(), v -> narrate(first, false)), 8);
-        ui.add(o, ui.button("전체 만들기", false, v -> narrate(null, false)), 8);
-        ui.add(o, ui.note("전체는 몇 시간이 걸립니다. 충전기를 꽂고 앱을 켜 두세요. 멈춰도 다시 누르면 이어집니다. 마음에 안 드는 줄은 ‘대사 보고 고치기’에서 그 줄만 다시 만들 수 있어요."), 8);
+        if (way() != BRING) {
+            ui.add(o, ui.button("처음 5줄만 먼저 만들기", n.made.isEmpty(), v -> narrate(first, false)), 8);
+            ui.add(o, ui.button("전체 만들기", false, v -> narrate(null, false)), 8);
+            ui.add(o, ui.note(way() == PHONE ? "직접 말한 대사와 파일로 넣은 대사는 바꾸지 않습니다. 멈춰도 다시 누르면 이어집니다."
+                    : "전체는 몇 시간이 걸립니다. 충전기를 꽂고 앱을 켜 두세요. 멈춰도 다시 누르면 이어집니다. 마음에 안 드는 줄은 ‘대사 보고 고치기’에서 그 줄만 다시 만들 수 있어요."), 8);
+        }
         resultCard();
         if (n.made.isEmpty()) {
             listenCard();
@@ -1374,16 +1397,21 @@ public final class MainActivity extends Activity {
         final Narration n = app.narration;
         final Draft d = app.draft;
         final VoiceStore.Voice base = chosen();
-        if (n == null || d == null || base == null) return;
-        final int kind = kindFor(base, kind());
-        if (base.lang.equals("ja") && kind == FAST) { choose(NATURAL); return; }
+        if (n == null || d == null) return;
+        final boolean phone = way() != CLONE;
+        final PhoneVoice.Kind pk = PhoneVoice.Kind.of(prefs.getString("phoneVoice", null));
+        if (phone && pk == null) { findPhoneVoices(); return; }
+        if (!phone && base == null) { show(0); return; }
+        final int kind = phone ? FAST : kindFor(base, kind());
+        if (!phone && base.lang.equals("ja") && kind == FAST) { choose(NATURAL); return; }
         if (!busy) workKind = kind;
+        final float rate = phoneRate();
         final Batch.Options o = new Batch.Options();
         o.exactLength = false;
-        o.tries = manyLines ? 3 : 1;
+        o.tries = manyLines && !phone ? 3 : 1;
         if (only == null) {
             only = new java.util.HashSet<>();
-            for (Draft.Item t : d.items) if (!t.ko.isEmpty() && !n.own(t.file)) only.add(t.file);
+            for (Draft.Item t : d.items) if (!t.ko.isEmpty() && !n.own(t.file) && !n.brought(t.file)) only.add(t.file);
         }
         o.only = only;
         o.again = again;
@@ -1393,6 +1421,17 @@ public final class MainActivity extends Activity {
         work("준비하는 중…", true, () -> {
             if (!n.zip().isFile()) throw new IOException("풀어 둔 해설이 없습니다. 게임 파일을 다시 골라 주세요");
             d.save();
+            if (phone) {
+                readyFor(FAST);
+                Script sc = Script.parse(d.toTsv());
+                try (PhoneVoice p = PhoneVoice.open(this, pk, Locale.KOREAN, rate)) {
+                    speaking = p;
+                    rep[0] = Batch.run(n.zip(), sc, phoneSynth(p, pk, rate), o, Narrator.phone(app), null, telling());
+                } finally {
+                    speaking = null;
+                }
+                return;
+            }
             readyFor(kind);
             Script sc = Script.parse(d.toTsv());
             rep[0] = Batch.run(n.zip(), sc, synth(base, kind, again ? 3 : o.tries, again ? System.currentTimeMillis() & 0xFFFFFF : 0), o,
@@ -1410,6 +1449,233 @@ public final class MainActivity extends Activity {
             else if (r.cancelled) status("멈췄습니다. 만든 것은 남아 있으니 다시 누르면 이어집니다", Ui.WARN);
             else status(again ? "만들었습니다. ‘더빙 듣기’로 들어 보세요" : "다 만들었습니다. ‘대사 보고 고치기’에서 들어 보세요", Ui.OK);
         });
+    }
+
+    // 해설을 누구의 목소리로 만들지
+    private static final int CLONE = 0, PHONE = 1, BRING = 2;
+    private static final String[] WAY = {"성우 복제", "폰 목소리", "파일 넣기"};
+    private static final String[] WAY_NOTE = {
+            "일본 성우의 목소리로 한국어를 말합니다. AI 느낌이 남을 수 있어요.",
+            "폰에 들어 있는 한국어 목소리가 읽습니다. 무료이고 인터넷이 필요 없습니다.",
+            "다른 앱이나 사이트에서 만든 한국어 음성을 가져와 대사마다 넣습니다."};
+    private static final String[] RATE_NAMES = {"천천히", "보통", "빠르게"};
+    private static final float[] RATES = {0.85f, 1f, 1.15f};
+    private volatile PhoneVoice speaking;
+
+    private int way() {
+        return Math.max(0, Math.min(2, prefs.getInt("way", PHONE)));
+    }
+
+    private float phoneRate() {
+        return RATES[Math.max(0, Math.min(2, prefs.getInt("phoneRate", 1)))];
+    }
+
+    private void phonePicker(LinearLayout o) {
+        PhoneVoice.Kind k = PhoneVoice.Kind.of(prefs.getString("phoneVoice", null));
+        ui.add(o, ui.button(k == null ? "폰 목소리 고르기" : k.label + "  ▾", k == null, v -> findPhoneVoices()), 8);
+        LinearLayout r = ui.row();
+        for (int i = 0; i < RATES.length; i++) {
+            final int x = i;
+            ui.cell(r, ui.button(RATE_NAMES[i], RATES[i] == phoneRate(), v -> {
+                prefs.edit().putInt("phoneRate", x).apply();
+                show(2);
+            }), 1);
+        }
+        ui.add(o, r, 8);
+    }
+
+    private void findPhoneVoices() {
+        final List<PhoneVoice.Kind> l = new ArrayList<>();
+        work("폰의 목소리를 찾는 중…", false, () -> l.addAll(PhoneVoice.list(this, Locale.KOREAN)), () -> {
+            if (l.isEmpty()) {
+                new AlertDialog.Builder(this).setTitle("한국어 목소리가 없어요")
+                        .setMessage("폰 설정의 ‘텍스트 음성 변환’에서 한국어 음성 데이터를 먼저 받아 주세요.").setNegativeButton("닫기", null)
+                        .setPositiveButton("설정 열기", (x, w) -> {
+                            try {
+                                startActivity(new Intent("com.android.settings.TTS_SETTINGS"));
+                            } catch (android.content.ActivityNotFoundException e) {
+                                toast("설정에서 ‘텍스트 음성 변환’을 찾아 주세요");
+                            }
+                        }).show();
+                return;
+            }
+            String[] n = new String[l.size()];
+            for (int i = 0; i < n.length; i++) n[i] = l.get(i).label;
+            new AlertDialog.Builder(this).setTitle("고르면 들려드려요").setItems(n, (x, i) -> {
+                prefs.edit().putString("phoneVoice", l.get(i).id()).apply();
+                show(2);
+                tryPhone(l.get(i));
+            }).show();
+        });
+    }
+
+    private void tryPhone(PhoneVoice.Kind k) {
+        final float[][] y = new float[1][];
+        final float rate = phoneRate();
+        player.stop();
+        work("들려드릴 소리를 만드는 중…", false, () -> {
+            try (PhoneVoice p = PhoneVoice.open(this, k, Locale.KOREAN, rate)) {
+                y[0] = p.speak("그대는 낡은 여관의 문을 열고 들어섰다. 이런, 열쇠를 잃어버렸군. 이제 어쩌면 좋지?");
+            }
+        }, () -> {
+            player.play(y[0], Engine.RATE);
+            status("마음에 안 들면 목소리를 다시 골라 보세요", Ui.OK);
+        });
+    }
+
+    private Batch.Synth phoneSynth(PhoneVoice p, PhoneVoice.Kind k, float rate) {
+        return new Batch.Synth() {
+            @Override
+            public float[] speak(String text, String voice, Wav orig) throws Exception {
+                if (cancelled) throw new Engine.Cancelled();
+                return p.speak(text);
+            }
+
+            @Override
+            public String voiceId(String voice) { return k.engine + " " + k.voice + " " + rate; }
+
+            @Override
+            public double similarity(float[] speech, String voice) { return Double.NaN; }
+        };
+    }
+
+    /** 다른 곳에서 만들 대사를 복사하고, 만든 파일을 가져온다. */
+    private void bringButtons(LinearLayout o, Narration n, Draft d) {
+        List<String> copied = copied();
+        ui.add(o, ui.note("1. 대사를 복사해 음성 만드는 곳에 붙여 넣습니다."), 10);
+        LinearLayout r = ui.row();
+        for (int k : new int[]{5, 20}) ui.cell(r, ui.button("다음 " + k + "줄 복사", copied.isEmpty() && k == 5, v -> copyLines(n, d, k)), 1);
+        ui.add(o, r, 6);
+        ui.add(o, ui.note((copied.isEmpty() ? "" : "복사한 대사: " + number(copied.get(0)) + " ~ " + number(copied.get(copied.size() - 1)) + " (" + copied.size() + "줄)\n")
+                + "2. 만든 파일을 가져옵니다. 한 줄에 한 파일이 가장 정확하고, 이어서 읽은 파일 하나도 쉬는 곳에서 나눠 넣습니다."), 10);
+        ui.add(o, ui.button("만든 파일 가져오기", !copied.isEmpty(), v -> pick(PICK_VOICES, "*/*", true)), 6);
+    }
+
+    private static String number(String file) {
+        return file.replaceAll("(?i)\\.wav$", "");
+    }
+
+    private List<String> copied() {
+        List<String> l = new ArrayList<>();
+        for (String s : prefs.getString("copied", "").split("\n")) if (!s.isEmpty()) l.add(s);
+        return l;
+    }
+
+    /** 아직 파일을 넣지 않은 대사를 앞에서부터 복사한다. */
+    private void copyLines(Narration n, Draft d, int most) {
+        StringBuilder text = new StringBuilder(), files = new StringBuilder();
+        int k = 0;
+        for (Draft.Item t : d.items) {
+            if (k == most) break;
+            if (t.ko.isEmpty() || n.brought(t.file) || n.own(t.file)) continue;
+            text.append(k == 0 ? "" : "\n\n").append(t.ko);
+            files.append(t.file).append('\n');
+            k++;
+        }
+        if (k == 0) { status("넣을 대사가 남아 있지 않습니다", Ui.OK); return; }
+        getSystemService(android.content.ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("대사", text));
+        prefs.edit().putString("copied", files.toString()).apply();
+        show(2);
+        status(k + "줄을 복사했습니다. 음성을 만드는 곳에 붙여 넣으세요", Ui.OK);
+    }
+
+    /** 가져온 소리 하나. */
+    private static final class Brought {
+        final String name;
+        final Uri uri;
+
+        Brought(String name, Uri uri) {
+            this.name = name;
+            this.uri = uri;
+        }
+    }
+
+    /** ZIP이 있으면 풀어서 소리 파일만 늘어놓는다. */
+    private List<Brought> unpack(List<Uri> us) throws IOException {
+        List<Brought> l = new ArrayList<>();
+        File dir = new File(getCacheDir(), "brought");
+        File[] old = dir.listFiles();
+        if (old != null) for (File f : old) f.delete();
+        dir.mkdirs();
+        for (Uri u : us) {
+            String name = Files.name(this, u);
+            if (!name.toLowerCase(Locale.ROOT).endsWith(".zip")) {
+                l.add(new Brought(name, u));
+                continue;
+            }
+            File z = new File(getCacheDir(), "brought.zip");
+            Files.copy(this, u, z);
+            for (File f : Batch.extract(z, dir, ".*\\.(wav|mp3|m4a|aac|ogg|opus|flac)", 1000)) l.add(new Brought(f.getName().substring(5), Uri.fromFile(f)));
+            z.delete();
+        }
+        l.sort((a, b) -> kr.voicecloneai.core.Match.NATURAL.compare(a.name, b.name));
+        return l;
+    }
+
+    /** 가져온 파일을 대사에 넣는다. line이 있으면 그 줄에만 넣는다. */
+    private void bring(List<Uri> us, String line) {
+        final Narration n = app.narration;
+        final Draft d = app.draft;
+        if (n == null || d == null || us.isEmpty()) return;
+        final List<String> copied = copied();
+        final Map<String, File> put = new java.util.TreeMap<>();
+        final boolean[] cutUp = new boolean[1];
+        player.stop();
+        work("가져온 소리를 읽는 중…", true, () -> {
+            List<Brought> l = unpack(us);
+            if (l.isEmpty()) throw new IOException("소리 파일이 없습니다");
+            Map<String, String> say = new HashMap<>();
+            for (Draft.Item t : d.items) say.put(t.file, t.ko);
+            List<String> to = new ArrayList<>();
+            if (line != null) {
+                if (l.size() != 1) throw new IOException("이 줄에 넣을 파일 하나만 골라 주세요");
+                to.add(line);
+            } else {
+                for (Brought b : l) to.add(kr.voicecloneai.core.Match.byNumber(b.name, say.keySet()));
+                if (to.contains(null) || new java.util.HashSet<>(to).size() != to.size()) {
+                    to.clear();
+                    if (copied.isEmpty()) throw new IOException("어느 대사인지 알 수 없습니다. 먼저 대사를 복사하거나, 파일 이름에 대사 번호를 넣어 주세요");
+                    if (l.size() == copied.size()) to.addAll(copied);
+                    else if (l.size() > 1) throw new IOException("복사한 대사는 " + copied.size() + "줄인데 고른 파일은 " + l.size() + "개입니다. 수를 맞춰 주세요");
+                }
+            }
+            try (Batch.Source src = new Batch.Source(n.zip())) {
+                if (to.isEmpty()) {
+                    // 이어서 읽은 파일 하나를 대사마다 나눈다
+                    cutUp[0] = true;
+                    AudioIn.Clip k = AudioIn.load(this, l.get(0).uri);
+                    List<String> texts = new ArrayList<>();
+                    for (String f : copied) texts.add(say.getOrDefault(f, ""));
+                    List<int[]> p = kr.voicecloneai.core.Match.split(k.x, k.rate, texts);
+                    for (int i = 0; i < p.size(); i++) put(n, src, copied.get(i), java.util.Arrays.copyOfRange(k.x, p.get(i)[0], p.get(i)[1]), k.rate, put);
+                } else for (int i = 0; i < l.size(); i++) {
+                    if (cancelled) throw new Engine.Cancelled();
+                    progress(i, l.size(), l.get(i).name);
+                    AudioIn.Clip k = AudioIn.load(this, l.get(i).uri);
+                    put(n, src, to.get(i), k.x, k.rate, put);
+                }
+            }
+        }, () -> {
+            if (line == null) prefs.edit().remove("copied").apply();
+            try {
+                startListening(Album.of("방금 넣은 대사", put, lines()));
+            } catch (IOException e) {
+                show(2);
+            }
+            status(put.size() + "줄을 넣었습니다. " + (cutUp[0] ? "대사와 소리가 맞는지 들어 보세요" : "들어 보세요"), Ui.OK);
+        });
+    }
+
+    private void put(Narration n, Batch.Source src, String file, float[] x, int rate, Map<String, File> done) throws IOException {
+        if (x.length < rate / 10 || Dsp.peak(x) < 0.003) throw new IOException(number(file) + "에 넣을 소리가 비어 있습니다");
+        Batch.Options o = new Batch.Options();
+        o.exactLength = false;
+        byte[] b = Batch.conform(Dsp.resample(x, rate, Engine.RATE), src.wav(file), o, new boolean[1]);
+        File f = new File(Narrator.made(app), "ext_" + file.replaceAll("\\W", "_") + "_" + System.currentTimeMillis() + ".wav");
+        f.getParentFile().mkdirs();
+        VoiceStore.write(f, b);
+        n.keep(file, f);
+        done.put(file, f);
     }
 
     /** 사용자가 직접 연기한 대사를 해설자의 목소리로 바꾼다. */
@@ -2131,6 +2397,14 @@ public final class MainActivity extends Activity {
             if (cd != null) for (int i = 0; i < cd.getItemCount(); i++) l.add(cd.getItemAt(i).getUri());
             else if (u != null) l.add(u);
             pickedGame(l);
+            return;
+        }
+        if (code == PICK_VOICES || code == PICK_LINE) {
+            List<Uri> l = new ArrayList<>();
+            ClipData cd = d.getClipData();
+            if (cd != null) for (int i = 0; i < cd.getItemCount(); i++) l.add(cd.getItemAt(i).getUri());
+            else if (u != null) l.add(u);
+            if (code == PICK_VOICES || lineFor != null) bring(l, code == PICK_LINE ? lineFor : null);
             return;
         }
         if (code == PICK_CPK) {

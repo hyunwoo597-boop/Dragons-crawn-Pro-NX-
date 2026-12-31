@@ -68,10 +68,22 @@ public final class Narration {
         }
     }
 
-    /** 직접 말해서 만든 대사인지. 한꺼번에 만들 때 덮어쓰지 않는다. */
+    /** 직접 말해서 만든 대사인지. */
     public boolean own(String file) {
         File f = made.get(file);
         return f != null && f.getName().startsWith("own_");
+    }
+
+    /** 다른 곳에서 만들어 넣은 대사인지. */
+    public boolean brought(String file) {
+        File f = made.get(file);
+        return f != null && f.getName().startsWith("ext_");
+    }
+
+    /** 폰의 목소리로 만든 대사인지. */
+    public boolean phone(String file) {
+        File f = made.get(file);
+        return f != null && f.getParentFile() != null && f.getParentFile().getName().endsWith("-phone");
     }
 
     public static boolean exists(File dir) {

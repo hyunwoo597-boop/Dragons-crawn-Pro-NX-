@@ -176,7 +176,7 @@ public final class SelfTest extends BroadcastReceiver {
             n.fill(d);
             VoiceStore.Voice v = Narrator.voice(app, n, d, p);
             Log.i(TAG, "game " + (System.currentTimeMillis() - t0) + "ms " + d.items.size() + " " + d.items.get(2).ko + " | " + v.name);
-            app.getSharedPreferences("app", 0).edit().putString("voice", v.id).apply();
+            app.getSharedPreferences("app", 0).edit().putString("voice", v.id).putInt("way", 0).apply();
             app.narration = n;
             app.zip = n.zip();
             app.zipName = "해설.zip";
@@ -205,6 +205,19 @@ public final class SelfTest extends BroadcastReceiver {
             for (java.util.Map.Entry<String, java.io.File> f : n.made.entrySet()) {
                 kr.voicecloneai.core.Wav w = kr.voicecloneai.core.Wav.parse(VoiceStore.readFile(f.getValue()));
                 Log.i(TAG, "game " + f.getKey() + " " + w.describe() + " " + w.seconds() + "s | " + app.asr.run(w.mono, w.sampleRate, "ko").text);
+            }
+            // 폰의 목소리: 한국어가 없는 가상 기기에서는 영어로라도 소리가 나오는지 본다
+            java.util.List<PhoneVoice.Kind> ko = PhoneVoice.list(app, java.util.Locale.KOREAN), en = PhoneVoice.list(app, java.util.Locale.ENGLISH);
+            Log.i(TAG, "game phone ko " + ko.size() + " en " + en.size() + " " + (en.isEmpty() ? "" : en.get(0).id().replace('\t', '|')));
+            if (!ko.isEmpty() || !en.isEmpty()) {
+                boolean k = !ko.isEmpty();
+                try (PhoneVoice p = PhoneVoice.open(app, k ? ko.get(0) : en.get(0), k ? java.util.Locale.KOREAN : java.util.Locale.ENGLISH, 1f)) {
+                    for (int i = 0; i < 2; i++) {
+                        long t = System.currentTimeMillis();
+                        float[] x = p.speak(k ? "그 전에 반드시 돌아와야 한다." : "You must come back before the night falls.");
+                        Log.i(TAG, "game phone " + (System.currentTimeMillis() - t) + "ms " + x.length / 24000.0 + "s | " + app.asr.run(x, 24000, k ? "ko" : "en").text);
+                    }
+                }
             }
             app.asr.close();
             if (put != 5) throw new IllegalStateException("넣은 수가 다름");

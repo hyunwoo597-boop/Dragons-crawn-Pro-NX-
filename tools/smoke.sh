@@ -105,6 +105,15 @@ if m: x=m[0]; print((int(x[1])+int(x[3]))//2,(int(x[2])+int(x[4]))//2)" "$1"; }
     [ -n "$end" ] || { echo "이어 듣기가 끝까지 가지 않음"; shot listen_bad; crash; exit 1; }
     sleep 4; shot listen_end; adb shell input keyevent BACK; sleep 2
     at=$(find_text '대사 보고 고치기'); [ -n "$at" ] && adb shell input tap $at; sleep 3; shot game_lines
+    at=$(find_text '일괄 더빙으로'); [ -n "$at" ] && adb shell input tap $at; sleep 2
+    for w in '폰 목소리' '파일 넣기'; do
+        at=
+        for _ in 1 2 3 4; do at=$(find_text "$w"); [ -n "$at" ] && break; adb shell input swipe $((W / 2)) $((H * 6 / 10)) $((W / 2)) $((H * 4 / 10)) 300; sleep 2; done
+        [ -n "$at" ] || { echo "$w 단추를 찾지 못함"; exit 1; }
+        adb shell input tap $at; sleep 2; shot way_$([ "$w" = '폰 목소리' ] && echo phone || echo bring)
+    done
+    at=$(find_text '다음 5줄 복사'); [ -n "$at" ] && adb shell input tap $at; sleep 2; shot way_copied
+    adb shell pidof $P > /dev/null || { crash; exit 1; }
 fi
 # 고품질 엔진 시험: 위와 같은 방법
 if [ -f qwen-talker-0.6b-base-Q8_0.gguf ]; then

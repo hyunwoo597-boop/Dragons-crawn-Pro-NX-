@@ -30,6 +30,11 @@ final class Narrator {
         return new File(app.getFilesDir(), "narration-made");
     }
 
+    /** 폰의 목소리로 만든 대사들. */
+    static File phone(App app) {
+        return new File(app.getFilesDir(), "narration-phone");
+    }
+
     private static final class Spot {
         Draft.Item t;
         AudioIn.Clip c;
@@ -84,9 +89,16 @@ final class Narrator {
 
     /** 스위치에 넣는 방법을 적은 글. */
     static String howTo(Narration n, int put) {
+        boolean cloned = false, other = false;
+        for (String f : n.made.keySet()) {
+            boolean o = n.brought(f) || n.phone(f);
+            other |= o;
+            cloned |= !o;
+        }
         return String.format(Locale.ROOT, "드래곤즈 크라운 해설(%s) 한국어 더빙\r\n한국어로 바꾼 대사 %d개. 나머지는 원래 일본어입니다.\r\n\r\n"
                 + "넣는 방법\r\n1. 이 ZIP을 풉니다.\r\n2. ‘%s’ 폴더를 통째로 SD카드의 switch/ps4nx/CUSA10209/mods/ 안에 넣습니다.\r\n"
                 + "3. 게임을 켜고, 음성을 일본어로, 해설을 ‘%s’로 고릅니다.\r\n되돌리려면 넣은 폴더를 지웁니다. 게임 파일은 바뀌지 않습니다.\r\n\r\n"
-                + "성우의 목소리로 만든 음성입니다. 혼자 즐기는 용도로만 쓰고, 허락 없이 공개하거나 팔지 마세요.\r\n", n.name(), put, n.folder(), n.name());
+                + (cloned ? "성우의 목소리로 만든 음성이 들어 있습니다. 혼자 즐기는 용도로만 쓰고, 허락 없이 공개하거나 팔지 마세요.\r\n" : "")
+                + (other ? "폰의 목소리나 다른 서비스로 만든 음성이 들어 있습니다. 공개하기 전에 그 서비스의 사용 조건을 확인하세요.\r\n" : ""), n.name(), put, n.folder(), n.name());
     }
 }

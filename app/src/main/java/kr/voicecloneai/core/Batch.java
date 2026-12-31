@@ -122,6 +122,22 @@ public final class Batch {
         }
     }
 
+    /** 이름이 맞는 파일을 dir에 꺼낸다. 이름 앞에 차례를 나타내는 다섯 글자를 붙인다. */
+    public static List<File> extract(File zip, File dir, String pattern, int most) throws IOException {
+        List<File> l = new ArrayList<>();
+        try (ZipFile z = open(zip)) {
+            for (ZipEntry e : entries(z)) {
+                String n = e.getName().substring(e.getName().lastIndexOf('/') + 1);
+                if (n.startsWith(".") || !n.toLowerCase(Locale.ROOT).matches(pattern)) continue;
+                if (l.size() == most) throw new IOException("소리 파일이 너무 많습니다");
+                File f = new File(dir, String.format(Locale.ROOT, "%04d_", l.size()) + n);
+                save(f, read(z, e));
+                l.add(f);
+            }
+        }
+        return l;
+    }
+
     /** ZIP을 한 번 열어 두고 음성을 하나씩 꺼낸다. */
     public static final class Source implements java.io.Closeable {
         private final ZipFile z;

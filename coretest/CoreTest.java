@@ -163,6 +163,7 @@ public class CoreTest {
             }
         }
         narration();
+        match();
         System.out.println(n + "개 시험 통과");
     }
 
@@ -205,6 +206,23 @@ public class CoreTest {
             try { Album.open(cf, "x.acb", tmp, null, null); ok(false, "이름표"); } catch (IOException e) { ok(e.getMessage().contains(".awb"), "이름표를 고르면 알려 줌"); }
             ok(Arrays.equals(new Cpk.Utf(t.bytes(0, "StreamAwbHash")).bytes(0, "Hash"), java.security.MessageDigest.getInstance("MD5").digest(awb)) && Arrays.equals(new Cpk.Utf(t.bytes(0, "StreamAwbAfs2Header")).bytes(0, "Header"), Arrays.copyOf(awb, 5104)), "확인값과 머리 사본");
         }
+    }
+
+    /** 다른 곳에서 만든 소리를 대사와 짝짓기. */
+    static void match() throws Exception {
+        List<String> n = new ArrayList<>(Arrays.asList("말 10.mp3", "말 2.mp3", "말 1.mp3", "가.mp3")); n.sort(Match.NATURAL);
+        ok(n.toString().equals("[가.mp3, 말 1.mp3, 말 2.mp3, 말 10.mp3]"), "파일 차례 " + n);
+        List<String> f = Arrays.asList("70000.wav", "70403.wav"); ok("70403.wav".equals(Match.byNumber("tts_2027_70403 (1).mp3", f)) && Match.byNumber("음성 3.mp3", f) == null, "이름 속 대사 번호");
+        // 대사 다섯 개. 대사 안에서도 쉬고(0.3~0.5초), 대사 사이는 조금 더 쉰다(0.6~0.9초). 잡음도 조금 섞는다
+        List<String> t = Arrays.asList("그대는 낡은 여관의 문을 열고 들어섰다. 난롯가에는 늙은 기사가 졸고 있었다.", "이런! 열쇠를 잃어버렸군.", "그 상자, 내가 열어 줄까?", "어둠이 내리면 성문이 닫힌다. 그 전에 반드시 돌아와야 한다. 서둘러라.", "좋다.");
+        for (int seed = 0; seed < 20; seed++) {
+            Random r = new Random(seed); float[] x = new float[24000 * 60]; int at = 12000; List<int[]> want = new ArrayList<>();
+            for (String s : t) { int a = at; String[] p = s.split("(?<=[.!?,]) "); for (int i = 0; i < p.length; i++) { int len = (int) (24000 * (0.25 + Say.letters(p[i]) * (0.13 + r.nextDouble() * 0.04))); for (int k = 0; k < len; k++) x[at + k] = (float) (.3 * Math.sin(k * .05) * (.6 + .4 * Math.sin(k * .0015))); at += len; if (i + 1 < p.length) at += 24000 * (0.3 + r.nextDouble() * 0.2); } want.add(new int[]{a, at}); at += 24000 * (0.6 + r.nextDouble() * 0.3); }
+            x = Arrays.copyOf(x, at); for (int i = 0; i < x.length; i++) x[i] += (float) (r.nextGaussian() * .0008);
+            List<int[]> g = Match.split(x, 24000, t); boolean good = g.size() == 5; for (int i = 0; good && i < 5; i++) good = Math.abs(g.get(i)[0] - want.get(i)[0]) < 3600 && Math.abs(g.get(i)[1] - want.get(i)[1]) < 3600;
+            if (!good) ok(false, "이어 읽은 소리 나누기 " + seed); }
+        ok(true, "이어 읽은 소리 나누기 20번");
+        try { Match.split(new float[48000], 24000, t); ok(false, "빈 소리"); } catch (IOException e) { ok(true, "빈 소리는 거절"); }
     }
 
     static Cpk.Source file(RandomAccessFile r) { return new Cpk.Source() { public long size() throws IOException { return r.length(); } public void read(long at, byte[] b) throws IOException { r.seek(at); r.readFully(b); } }; }
