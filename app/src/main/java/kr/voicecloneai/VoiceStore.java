@@ -55,10 +55,15 @@ final class VoiceStore {
             ko().delete();
             for (int i = 0; i < Hq.KOREAN.length; i++) ko(i).delete();
             cb().delete();
+            styled(false).delete();
+            styled(true).delete();
         }
 
         /** 자연스러운 모델이 뽑아 둔 목소리. */
         File cb() { return new File(dir, id + ".cb"); }
+
+        /** 음색은 이 목소리, 말투는 한국 사람(mine이면 사용자)에게서 가져온 것. */
+        File styled(boolean mine) { return new File(dir, id + (mine ? ".cbm" : ".cbk")); }
 
         File info() { return new File(dir, id + ".json"); }
     }
@@ -139,6 +144,8 @@ final class VoiceStore {
         v.hq().delete();
         v.ko().delete();
         v.cb().delete();
+        v.styled(false).delete();
+        v.styled(true).delete();
         for (int i = 0; i < Hq.KOREAN.length; i++) v.ko(i).delete();
     }
 

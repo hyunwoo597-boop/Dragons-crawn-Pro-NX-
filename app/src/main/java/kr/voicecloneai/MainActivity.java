@@ -705,13 +705,14 @@ public final class MainActivity extends Activity {
     private Closest.Maker maker(VoiceStore.Voice v, String text, String what, int kind, Wav orig) {
         final int k = kindFor(v, kind);
         final Hq.Line hl = k == HQ && orig != null ? new Hq.Line(orig) : null;
-        final Cb.Line cl = k == NATURAL && orig != null ? new Cb.Line(orig, feel()) : null;
+        final Cb.Line cl = k == NATURAL && orig != null ? new Cb.Line(orig) : null;
+        final int tone = tone();
         return new Closest.Maker() {
             @Override
             public float[] speak(double strength, long seed) throws Exception {
                 try {
                     if (k == HQ && Hq.fresh(v)) app.hq.step = learning;
-                    return k == NATURAL ? app.cb.speak(v, text, seed, cl) : k == HQ ? app.hq.speak(v, text, seed, hl)
+                    return k == NATURAL ? app.cb.speak(v, text, seed, cl, tone) : k == HQ ? app.hq.speak(v, text, seed, hl)
                             : app.engine.speak(v, text, seed, strength);
                 } catch (Engine.Cancelled e) {
                     return null;
@@ -760,17 +761,38 @@ public final class MainActivity extends Activity {
         ui.add(c, r, 10);
         ui.add(c, ui.note(now == FAST ? "금방 만들지만 덜 닮습니다." : now == HQ ? "목소리가 닮는 쪽입니다. 느립니다."
                 : "한국어 발음이 가장 자연스럽습니다. 느립니다."), 4);
-        if (now != NATURAL || tab != 2) return;
+        if (now != NATURAL) return;
         LinearLayout f = ui.row();
-        ui.cell(f, ui.note("감정"), 0);
-        final int feel = feel();
-        for (int i = 0; i < Cb.FEEL.length; i++) {
+        final int tone = tab != 2 && tone() == Cb.FOLLOW ? Cb.KOREAN : tone();
+        for (int i = 0; i < Cb.TONE.length; i++) {
+            if (i == Cb.FOLLOW && tab != 2) continue;   // 따라 할 원본이 없다
             final int k = i;
-            ui.cell(f, ui.button(Cb.FEEL[i], feel == i, v -> { prefs.edit().putInt("feel", k).apply(); show(tab); }), 1);
+            ui.cell(f, ui.button(Cb.TONE[i], tone == i, v -> {
+                if (k == Cb.MINE && !app.cb.mine().isFile()) { sampleTone(); return; }
+                prefs.edit().putInt("tone", k).apply();
+                show(tab);
+            }), 1);
         }
-        ui.add(c, f, 8);
-        ui.add(c, ui.note(feel == Cb.CALM ? "고른 목소리와 가장 닮지만 감정이 적습니다." : feel == Cb.SOME ? "원본 대사의 감정을 따라가면서 목소리도 지킵니다."
-                : "감정이 가장 크지만 고른 목소리와는 덜 닮습니다."), 4);
+        ui.add(c, ui.note("말투"), 10);
+        ui.add(c, f, 4);
+        ui.add(c, ui.note(tone == Cb.KOREAN ? "목소리는 그대로, 억양은 한국 사람처럼 말합니다." : tone == Cb.MINE ? "녹음해 둔 내 말투를 따라 말합니다. 실감 나게 녹음할수록 좋아요."
+                : "원본 대사를 따라 합니다. 외국어 억양이 섞일 수 있어요."), 4);
+        if (tone == Cb.MINE) ui.add(c, ui.button("내 말투 다시 녹음하기", false, v -> sampleTone()), 8);
+    }
+
+    private static final String TONE_TEXT = "아주 먼 옛날, 깊은 숲속에 무시무시한 용이 살고 있었지. 우와, 저것 좀 봐! 정말 엄청나게 크잖아? 쉿… 조용히 해. 지금 움직이면 우린 끝장이야!";
+
+    /** 사용자의 말투 견본을 녹음한다. 목소리는 쓰지 않고 말투만 쓴다. */
+    private void sampleTone() {
+        record("이야기꾼처럼 실감 나게 읽어 주세요", TONE_TEXT, "목소리는 쓰지 않고 말투만 가져옵니다. 앞 6초가 가장 중요하니 처음부터 감정을 넣어 주세요.", k -> {
+            float[] x = Dsp.trimSilence(k.x, k.rate, 0.05);
+            if (x.length < 5 * k.rate) { status("너무 짧아요. 끝까지 읽어 주세요", Ui.WARN); return; }
+            work("말투를 저장하는 중…", false, () -> VoiceStore.write(app.cb.mine(), Wav.write(x, k.rate, 16, 1, false)), () -> {
+                prefs.edit().putInt("tone", Cb.MINE).apply();
+                show(tab);
+                status("내 말투를 저장했습니다", Ui.OK);
+            });
+        });
     }
 
     private void choose(int k) {
@@ -799,8 +821,9 @@ public final class MainActivity extends Activity {
         return kind == FAST && v != null && v.lang.equals("ja") ? slow() : kind;
     }
 
-    private int feel() {
-        return Math.max(0, Math.min(Cb.FEEL.length - 1, prefs.getInt("feel", Cb.SOME)));
+    private int tone() {
+        int t = prefs.getInt("tone", Cb.KOREAN);
+        return t == Cb.MINE && !app.cb.mine().isFile() || t < 0 || t > 2 ? Cb.KOREAN : t;
     }
 
     /** 만들어 볼 세기들. 목소리를 만들 때 고른 세기를 중심으로 한다. */
@@ -896,7 +919,10 @@ public final class MainActivity extends Activity {
     public void onRequestPermissionsResult(int code, String[] p, int[] r) {
         super.onRequestPermissionsResult(code, p, r);
         if (code != ASK_MIC) return;
-        if (r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED) toggleRecord();
+        if (r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED) {
+            if (tab == 0) toggleRecord();
+            else status("이제 다시 눌러 녹음해 주세요", Ui.OK);
+        }
         else status("녹음하려면 휴대폰 설정에서 마이크 권한을 허용해 주세요. 파일 고르기는 권한 없이 됩니다", Ui.WARN);
     }
 
@@ -1366,26 +1392,31 @@ public final class MainActivity extends Activity {
 
     /** 사용자가 직접 연기한 대사를 해설자의 목소리로 바꾼다. */
     private void act(Draft.Item t) {
-        if (busy) { toast("앞의 작업이 끝난 뒤에 해 주세요"); return; }
+        final Narration n = app.narration;
+        final VoiceStore.Voice v = chosen();
+        if (n == null || v == null) return;
         if (!app.cb.installed()) { choose(NATURAL); return; }
+        record("감정을 살려 말해 보세요", t.ko, "억양과 감탄사는 말한 대로 따라가고 목소리만 바뀝니다. 조용한 곳에서 말해 주세요.", k -> change(n, v, t, k));
+    }
+
+    /** text를 보여 주며 녹음한다. */
+    private void record(String title, String text, String note, java.util.function.Consumer<AudioIn.Clip> then) {
+        if (busy) { toast("앞의 작업이 끝난 뒤에 해 주세요"); return; }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, ASK_MIC);
             return;
         }
         player.stop();
-        new AlertDialog.Builder(this).setTitle("감정을 살려 말해 보세요")
-                .setMessage(t.ko + "\n\n억양과 감탄사는 말한 그대로 남고 목소리만 바뀝니다. 조용한 곳에서 말해 주세요.")
-                .setNegativeButton("취소", null).setPositiveButton("녹음 시작", (x, w) -> record(t)).show();
+        new AlertDialog.Builder(this).setTitle(title).setMessage(text + "\n\n" + note)
+                .setNegativeButton("취소", null).setPositiveButton("녹음 시작", (x, w) -> recordNow(text, then)).show();
     }
 
-    private void record(Draft.Item t) {
-        final Narration n = app.narration;
-        final VoiceStore.Voice v = chosen();
-        if (busy || n == null || v == null) return;
+    private void recordNow(String text, java.util.function.Consumer<AudioIn.Clip> then) {
+        if (busy) return;
         final AudioIn.Clip[] got = new AudioIn.Clip[1];
         final boolean[] drop = new boolean[1], end = new boolean[1];
         busy = true;
-        final AlertDialog box = new AlertDialog.Builder(this).setTitle("녹음 중").setMessage(t.ko).setCancelable(false)
+        final AlertDialog box = new AlertDialog.Builder(this).setTitle("녹음 중").setMessage(text).setCancelable(false)
                 .setNegativeButton("취소", (x, w) -> { drop[0] = end[0] = true; app.audioIn.stop(); })
                 .setPositiveButton("다 말했어요", (x, w) -> { end[0] = true; app.audioIn.stop(); }).show();
         app.work(() -> got[0] = app.audioIn.record(30, (s, p) -> app.ui.post(() -> {
@@ -1396,7 +1427,7 @@ public final class MainActivity extends Activity {
             if (isDestroyed()) return;
             if (box.isShowing()) box.dismiss();
             if (e != null) status(why(e), Ui.WARN);
-            else if (!drop[0]) change(n, v, t, got[0]);
+            else if (!drop[0]) then.accept(got[0]);
         });
     }
 
@@ -1609,7 +1640,7 @@ public final class MainActivity extends Activity {
             public String voiceId(String voice) {
                 VoiceStore.Voice v = of(voice);
                 int k = kindFor(v, kind);
-                return v == null ? null : k == NATURAL ? v.id + " cb" + feel() : k == HQ ? v.id + " hq3" : v.id;
+                return v == null ? null : k == NATURAL ? v.id + " cbt" + tone() + (tone() == Cb.MINE ? " " + app.cb.mine().lastModified() : "") : k == HQ ? v.id + " hq3" : v.id;
             }
 
             @Override

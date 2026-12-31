@@ -121,14 +121,22 @@ public final class SelfTest extends BroadcastReceiver {
             double worst = 0;
             for (int k = 0; k < 3; k++) {
                 long t0 = System.currentTimeMillis();
-                float[] y = app.cb.speak(v, text, k, k == 0 ? null : new Cb.Line(new kr.voicecloneai.core.Wav(11000, 16, 1, false, low), k));
+                float[] y = app.cb.speak(v, text, k, k < 2 ? null : new Cb.Line(new kr.voicecloneai.core.Wav(11000, 16, 1, false, low)), k == 2 ? Cb.FOLLOW : Cb.KOREAN);
                 long ms = System.currentTimeMillis() - t0;
                 String heard = app.asr.run(y, Cb.RATE, "ko").text;
                 double miss = kr.voicecloneai.core.Closest.miss(text, heard);
                 worst = Math.max(worst, miss);
                 Log.i(TAG, "cb " + k + " " + ms + "ms " + y.length / (double) Cb.RATE + "s like " + app.similarity.score(v, y, Cb.RATE) + " miss " + miss + " | " + heard);
             }
-            float[] ja = app.cb.speak(v, "こんにちは。わたしは、もりのまほうつかいです。いっしょに、ドラゴンを、たおしましょう。", 5, null);
+            // 다른 사람이 말한 소리를 이 목소리로 바꿔도 같은 말로 들려야 한다
+            kr.voicecloneai.core.Wav ko = kr.voicecloneai.core.Wav.parse(asset(app, "tone_ko.wav"));
+            long t1 = System.currentTimeMillis();
+            float[] c = app.cb.convert(v, ko.mono, ko.sampleRate);
+            t1 = System.currentTimeMillis() - t1;
+            String was = app.asr.run(ko.mono, ko.sampleRate, "ko").text, is = app.asr.run(c, Cb.RATE, "ko").text;
+            Log.i(TAG, "cb 바꾸기 " + t1 + "ms " + ko.seconds() + "s → " + c.length / (double) Cb.RATE + "s miss " + kr.voicecloneai.core.Closest.miss(was, is) + " like " + app.similarity.score(v, c, Cb.RATE) + " | " + was + " | " + is);
+            if (kr.voicecloneai.core.Closest.miss(was, is) > 0.35) throw new IllegalStateException("바꾼 소리를 알아들을 수 없음");
+            float[] ja = app.cb.speak(v, "こんにちは。わたしは、もりのまほうつかいです。いっしょに、ドラゴンを、たおしましょう。", 5, new Cb.Line(new kr.voicecloneai.core.Wav(11000, 16, 1, false, low)), Cb.FOLLOW);
             Asr.Text j = app.asr.run(ja, Cb.RATE, null);
             Log.i(TAG, "cb 일본어 " + j.lang + " | " + j.text);
             if (!j.lang.equals("ja") || !kr.voicecloneai.core.Phrases.isJapanese(j.text)) throw new IllegalStateException("일본어를 알아듣지 못함");

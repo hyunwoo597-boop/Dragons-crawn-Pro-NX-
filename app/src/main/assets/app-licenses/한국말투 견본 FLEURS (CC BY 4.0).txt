@@ -1,0 +1,7 @@
+한국말투 견본(tone_ko.wav)
+
+FLEURS (Few-shot Learning Evaluation of Universal Representations of Speech)의 한국어 낭독 한 문장(dev/14474626712370288502.wav)입니다.
+만든 곳: Google (Alexis Conneau 외, 2022)
+출처: https://huggingface.co/datasets/google/fleurs
+라이선스: Creative Commons Attribution 4.0 International (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/
+바꾼 점: 16비트 WAV로 저장했습니다. 앱은 이 소리에서 억양과 말투의 특징만 뽑아 쓰고, 목소리는 쓰지 않습니다.
