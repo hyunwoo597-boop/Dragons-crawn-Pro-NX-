@@ -9,7 +9,7 @@ adb install -r "$1" || exit 1
 adb logcat -c
 adb shell am start -W -n $P/kr.voicecloneai.MainActivity || exit 1
 sleep 8
-crash() { adb logcat -d -b crash,main,system | grep -E 'VCA_|AndroidRuntime|FATAL|DEBUG  *:|F libc|ANR in' | tail -60; }
+crash() { adb logcat -d -b crash,main,system | grep -E 'VCA_|AndroidRuntime|FATAL|DEBUG  *:|F libc|ANR in' | grep -vE 'libart.so|base.vdex|core-oj' | cut -c1-300 | tail -75; }
 adb shell pidof $P || { echo '켜지자마자 꺼짐'; crash; exit 1; }
 shot() { adb exec-out screencap -p > "$1.png"; convert "$1.png" -resize 360x -quality 60 "$1.jpg"; echo "SHOT_BEGIN $1"; base64 -w 0 "$1.jpg"; echo; echo "SHOT_END $1"; }
 read -r W H < <(adb shell wm size | tail -1 | sed 's/.*: //' | tr 'x' ' ' | tr -d '\r')
@@ -59,24 +59,10 @@ if [ -f mt.gguf ]; then
     adb shell input tap $((W / 2)) $((H / 9)); sleep 3; shot batch
     adb shell pidof $P || { echo "앱이 꺼짐"; crash; exit 1; }
 fi
-# 고품질 엔진 시험: 진짜 모델로 목소리를 뽑고 한국어를 말하게 한 뒤, 받아쓰기로 맞는 말인지 확인한다
-if [ -f qwen-talker-0.6b-base-Q8_0.gguf ]; then
-    adb shell run-as $P rm files/model/Midm-2.0-Mini-Instruct-Q4_K_M.gguf
-    for f in qwen-talker-0.6b-base-Q8_0.gguf qwen-tokenizer-12hz-Q8_0.gguf; do
-        timeout 600 "$ADB" push $f /data/local/tmp/hq.gguf | tail -1
-        timeout 300 "$ADB" shell "cat /data/local/tmp/hq.gguf | run-as $P sh -c 'cat > files/model/$f'"
-        adb shell rm /data/local/tmp/hq.gguf
-    done
-    adb shell am broadcast -n $P/kr.voicecloneai.SelfTest --ez hq true
-    for _ in $(seq 1 300); do sleep 3; adb logcat -d -s VCA_SELFTEST | grep -qE 'HQ_OK|HQ_BAD' && break; done
-    adb logcat -d -s VCA_SELFTEST | grep -E 'hq |HQ_' -A6
-    adb logcat -d -s VCA_SELFTEST | grep -q HQ_OK || { crash; exit 1; }
-    adb shell am start -W -n $P/kr.voicecloneai.MainActivity > /dev/null; sleep 4; shot hq
-fi
-# 자연스러운 엔진 시험: 위와 같은 방법
+# 자연스러운 엔진 시험: 진짜 모델로 목소리를 뽑고 한국어를 말하게 한 뒤, 받아쓰기로 맞는 말인지 확인한다
 if [ -f chatterbox-mtl-q8_0.gguf ]; then
     adb shell am force-stop $P; adb logcat -c
-    adb shell run-as $P rm files/model/qwen-talker-0.6b-base-Q8_0.gguf files/model/qwen-tokenizer-12hz-Q8_0.gguf
+    adb shell run-as $P rm -f files/model/Midm-2.0-Mini-Instruct-Q4_K_M.gguf
     for f in chatterbox-mtl-q8_0.gguf codec-q8_0.gguf; do
         timeout 600 "$ADB" push $f /data/local/tmp/cb.gguf | tail -1
         timeout 300 "$ADB" shell "cat /data/local/tmp/cb.gguf | run-as $P sh -c 'cat > files/model/$f'"
@@ -87,6 +73,20 @@ if [ -f chatterbox-mtl-q8_0.gguf ]; then
     adb logcat -d -s VCA_SELFTEST | grep -E 'cb |CB_' -A6
     adb logcat -d -s VCA_SELFTEST | grep -q CB_OK || { crash; exit 1; }
     adb shell am start -W -n $P/kr.voicecloneai.MainActivity > /dev/null; sleep 4; shot cb
+fi
+# 고품질 엔진 시험: 위와 같은 방법
+if [ -f qwen-talker-0.6b-base-Q8_0.gguf ]; then
+    adb shell run-as $P rm -f files/model/chatterbox-mtl-q8_0.gguf files/model/codec-q8_0.gguf
+    for f in qwen-talker-0.6b-base-Q8_0.gguf qwen-tokenizer-12hz-Q8_0.gguf; do
+        timeout 600 "$ADB" push $f /data/local/tmp/hq.gguf | tail -1
+        timeout 300 "$ADB" shell "cat /data/local/tmp/hq.gguf | run-as $P sh -c 'cat > files/model/$f'"
+        adb shell rm /data/local/tmp/hq.gguf
+    done
+    adb shell am broadcast -n $P/kr.voicecloneai.SelfTest --ez hq true
+    for _ in $(seq 1 300); do sleep 3; adb logcat -d -s VCA_SELFTEST | grep -qE 'HQ_OK|HQ_BAD' && break; done
+    adb logcat -d -s VCA_SELFTEST | grep -E 'hq |HQ_' -A6
+    adb logcat -d -s VCA_SELFTEST | grep -q HQ_OK || { crash; exit 1; }
+    adb shell am start -W -n $P/kr.voicecloneai.MainActivity > /dev/null; sleep 4; shot hq
 fi
 echo "x86_64 시험 통과"
 # 참고용: 휴대폰용 ARM APK를 가상 기기의 변환기로 켜 본다. 변환기 문제일 수 있어 실패해도 넘어간다.
