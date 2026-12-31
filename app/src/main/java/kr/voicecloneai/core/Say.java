@@ -12,9 +12,9 @@ public final class Say {
 
     private Say() {}
 
-    /** 이 모델은 한글을 자모로 풀어 읽는다. */
+    /** 이 모델은 한글을 자모로 풀어 읽는다. 가나로 적은 일본어도 읽을 수 있다. */
     public static String korean(String s) {
-        return "[ko]" + Normalizer.normalize(s.toLowerCase(Locale.ROOT), Normalizer.Form.NFKD);
+        return (Phrases.isJapanese(s) ? "[ja]" : "[ko]") + Normalizer.normalize(s.toLowerCase(Locale.ROOT), Normalizer.Form.NFKD);
     }
 
     public static int letters(String s) {

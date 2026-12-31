@@ -49,6 +49,14 @@ final class VoiceStore {
         /** 견본 문장 하나하나. 만들다 멈춰도 이어서 할 수 있게 남겨 둔다. */
         File ko(int i) { return new File(dir, id + ".ko" + i + ".wav"); }
 
+        /** 모델들이 뽑아 둔 것을 버린다. 녹음은 남는다. */
+        void forget() {
+            hq().delete();
+            ko().delete();
+            for (int i = 0; i < Hq.KOREAN.length; i++) ko(i).delete();
+            cb().delete();
+        }
+
         /** 자연스러운 모델이 뽑아 둔 목소리. */
         File cb() { return new File(dir, id + ".cb"); }
 

@@ -7,9 +7,10 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
+import kr.voicecloneai.core.Phrases;
 import kr.voicecloneai.core.Prompt;
 
-/** 휴대폰 안에서 하는 영한 번역(Midm 2.0 Mini). App.worker 스레드에서만 부른다(취소만 예외). */
+/** 휴대폰 안에서 하는 번역(Midm 2.0 Mini). App.worker 스레드에서만 부른다(취소만 예외). */
 final class Mt {
     static final String FILE = "Midm-2.0-Mini-Instruct-Q4_K_M.gguf";
     static final long SIZE = 1426272640L;
@@ -18,7 +19,7 @@ final class Mt {
 
     private static boolean loaded;
     private final Context app;
-    private final byte[] head = u(Prompt.head()), tail = u(Prompt.tail());
+    private final byte[] tail = u(Prompt.tail());
     private long ctx;
 
     Mt(Context c) {
@@ -51,7 +52,7 @@ final class Mt {
             ctx = MtNative.open(u(file().getPath()), Asr.threads(), m.totalMem > 5_500_000_000L);
         }
         if (ctx == 0) throw new IOException("번역 모델을 열지 못했습니다. 다른 앱을 닫고 다시 해 보세요");
-        byte[] b = MtNative.run(ctx, head, u(text), tail);
+        byte[] b = MtNative.run(ctx, u(Prompt.head(Phrases.isJapanese(text))), u(text), tail);
         if (b == null) throw new Engine.Cancelled();
         return Prompt.clean(new String(b, StandardCharsets.UTF_8));
     }

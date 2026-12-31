@@ -239,10 +239,10 @@ final class Hq {
         if (x.length < RATE * 4 / 5 || Dsp.looksLikeNoise(x)) return;
         double like = app.similarity.score(v, x, RATE);
         if (like < 0.40) return;   // 다른 사람이 한 말이다. 너무 짧아 잴 수 없으면(NaN) 쓴다
-        String t = app.asr.run(x, RATE, "en").text.trim();
+        String t = app.asr.run(x, RATE, v.lang).text.trim();
         if (low()) app.asr.close();
         if (stop) throw new Engine.Cancelled();
-        if (!t.matches("(?s).*[A-Za-z]{2}.*") || t.startsWith("[") || t.startsWith("(")) return;
+        if (!t.matches("(?s).*\\p{L}{2}.*") || t.startsWith("[") || t.startsWith("(")) return;
         int[] e = HqNative.extract(ctx, Arrays.copyOf(x, x.length + RATE / 4), false);
         if (stop) throw new Engine.Cancelled();
         int d = voice[0], k = voice[1], a = voice[2], b = e[2];

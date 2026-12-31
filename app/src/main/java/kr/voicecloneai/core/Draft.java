@@ -149,15 +149,34 @@ public final class Draft {
     }
 
     private static final Set<String> GHOSTS = new HashSet<>(Arrays.asList("thank you", "thanks", "you", "bye", "thanks for watching",
-            "thank you for watching", "thank you very much", "please subscribe", "so", "okay", "oh", "the end"));
+            "thank you for watching", "thank you very much", "please subscribe", "so", "okay", "oh", "the end",
+            "ご視聴ありがとうございました", "ありがとうございました", "ご視聴ありがとうございます", "おやすみなさい", "チャンネル登録お願いします", "次回予告", "はい", "ん"));
+    /** 기합, 비명, 웃음. 말이 아니므로 원본 연기를 살린다. */
+    private static final String SHOUT = "(は+っ*|あ+っ*|う+っ*わ*あ*っ*|く+っ*|ぐ+う*っ*|ぐ+あ*っ*|ふ+っ*ん*|へ+っ*|え+い*っ*|や+あ*っ*|た+あ*っ*|と+う*っ*|お+っ*|ん+|ひ+っ*|きゃ+あ*っ*|む+|せ+い*っ*|りゃ+あ*っ*|ほ+っ*|うふ+|えへ+|い+や+あ+っ*)";
 
     /** 받아쓴 글에서 효과음 표시를 지운다. 말이 없는 소리에 흔히 지어내는 말이면 빈 글. noSpeech는 말이 없을 확률. */
     public static String speech(String s, double noSpeech) {
         String t = s.replaceAll("\\[[^\\]]*\\]|\\([^)]*\\)|\\*[^*]*\\*|[♪♫]", " ").replaceAll("\\s+", " ").trim();
+        String j = kana(t);
+        if (j.matches("\\s*" + SHOUT + "(\\s+" + SHOUT + ")*\\s*")) return "";
         String w = t.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N} ]", "").trim();
         if (w.isEmpty() || w.equals("you")) return "";
         if (w.matches("((o+h*|a+h+|u+g*h+|h+a+|h+e+h+|hu+h*|h*m+|u+m+|a+r+g*h*|o+w+|e+h+|o+f+|gr+)( |$))+")) return "";   // 비명과 웃음은 원본 연기를 살린다
         if (noSpeech > 0.35 && GHOSTS.contains(w)) return "";
-        return noSpeech > 0.8 && w.split(" ").length <= 4 ? "" : t;
+        return noSpeech > 0.8 && (Phrases.isJapanese(w) ? w.length() <= 12 : w.split(" ").length <= 4) ? "" : t;
+    }
+
+    /** 가타카나를 히라가나로, 작은 모음은 큰 모음으로, 부호는 띄어쓰기로. */
+    private static String kana(String s) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c >= 0x30A1 && c <= 0x30F6) c -= 0x60;
+            int k = "ぁぃぅぇぉ".indexOf(c);
+            if (k >= 0) c = "あいうえお".charAt(k);
+            if (c == 'ー' || c == '〜' || c == '～') continue;
+            b.append(Character.isLetterOrDigit(c) ? c : ' ');
+        }
+        return b.toString();
     }
 }

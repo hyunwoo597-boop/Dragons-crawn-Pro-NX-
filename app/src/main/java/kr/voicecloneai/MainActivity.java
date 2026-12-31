@@ -38,17 +38,19 @@ import java.util.Map;
 
 import kr.voicecloneai.core.Batch;
 import kr.voicecloneai.core.Closest;
+import kr.voicecloneai.core.Cpk;
 import kr.voicecloneai.core.Draft;
 import kr.voicecloneai.core.Dsp;
+import kr.voicecloneai.core.GameVoice;
 import kr.voicecloneai.core.Phrases;
 import kr.voicecloneai.core.Script;
 import kr.voicecloneai.core.Wav;
 
 public final class MainActivity extends Activity {
     private static final int PICK_MODEL = 1, PICK_SOUND = 2, PICK_ORIGINAL = 3, PICK_ZIP = 4, PICK_SCRIPT = 5, SAVE = 6,
-            SAVE_BATCH = 7, ASK_MIC = 8;
+            SAVE_BATCH = 7, ASK_MIC = 8, PICK_CPK = 9, SAVE_CPK = 10;
     private static final String[] TABS = {"목소리", "말하기", "일괄 더빙", "설정"};
-    private static final String[] LANGS = {"ko", "en"}, LANG_NAMES = {"한국어", "영어"};
+    private static final String[] LANGS = {"ko", "en", "ja"}, LANG_NAMES = {"한국어", "영어", "일본어"};
     /** 엔진 2.1.0과 짝이 맞는 모델 판. */
     private static final String MODEL_URL =
             "https://huggingface.co/neuphonic/neutts-mini-1/resolve/0d00c58515ae2063ef41a9781a64005a0bab6ed0/";
@@ -374,6 +376,11 @@ public final class MainActivity extends Activity {
         return true;
     }
 
+    private static String langName(String l) {
+        for (int i = 0; i < LANGS.length; i++) if (LANGS[i].equals(l)) return LANG_NAMES[i];
+        return l;
+    }
+
     private interface Text {
         void set(String s);
     }
@@ -399,7 +406,7 @@ public final class MainActivity extends Activity {
         for (VoiceStore.Voice v : l) {
             LinearLayout c = ui.card(page);
             c.addView(ui.title(v.name));
-            ui.add(c, ui.note((v.lang.equals("ko") ? "한국어" : v.lang.equals("en") ? "영어" : v.lang) + " 녹음 · “" + v.transcript + "”"), 4);
+            ui.add(c, ui.note((langName(v.lang)) + " 녹음 · “" + v.transcript + "”"), 4);
             if (v.like > 0) ui.add(c, ui.note(String.format(Locale.ROOT, "시험 문장의 닮은 정도 %.2f", v.like)), 4);
             if (v.moreText.isEmpty()) ui.add(c, ui.note("같은 사람의 녹음 5~10개로 다시 만들면 닮은 모델에서 더 닮아요."), 4);
             if (v.warnings != 0) ui.add(c, ui.text(warnings(v.warnings), 14, Ui.WARN), 6);
@@ -502,6 +509,7 @@ public final class MainActivity extends Activity {
         }
         ui.add(c, lr, 6);
         if (newLang == 1) ui.add(c, ui.note("영어 녹음으로도 한국어를 말하게 할 수 있지만, 한국어 녹음보다 발음이 불안정할 수 있어요."), 6);
+        if (newLang == 2) ui.add(c, ui.note("일본어 목소리는 ‘자연스러운’ 모델로 만드는 것이 좋습니다. ‘빠른’ 모델은 일본어를 못 읽어요."), 6);
         ui.add(c, ui.note("고른 구간에서 말한 내용. 들어 보고 틀린 단어만 고쳐 주세요."), 16);
         EditText tx = ui.field("‘자동 받아쓰기’를 누르거나 들은 그대로 적어 주세요", 2);
         tx.setText(newText);
@@ -515,7 +523,7 @@ public final class MainActivity extends Activity {
         ui.add(c, mean, 6);
         ui.add(c, stale, 6);
         ui.add(c, ui.button("자동 받아쓰기", newText.trim().isEmpty(), v -> hear(LANGS[newLang])), 8);
-        if (newLang == 1 && !newText.trim().isEmpty()) ui.add(c, ui.button("한국어 뜻 보기", false, v -> {
+        if (newLang != 0 && !newText.trim().isEmpty()) ui.add(c, ui.button("한국어 뜻 보기", false, v -> {
             final String en = newText.trim();
             if (en.isEmpty()) return;
             translate(en, ko -> {
@@ -563,16 +571,19 @@ public final class MainActivity extends Activity {
         AudioIn.Clip k = clip.cut(cutFrom, cutTo);
         if (k.seconds() > 20.05) { status("20초 이하로 줄여 주세요", Ui.WARN); return; }
         if (k.seconds() < 1) { status("소리가 너무 짧습니다", Ui.WARN); return; }
-        if (newLang == 1 && Phrases.hasHangul(text)) {
-            status("영어 녹음이면 번역하지 말고 들리는 영어 그대로 적어 주세요. ‘자동 받아쓰기’를 누르면 채워 줍니다", Ui.WARN);
+        if (newLang != 0 && Phrases.hasHangul(text)) {
+            status(LANG_NAMES[newLang] + " 녹음이면 번역하지 말고 들리는 " + LANG_NAMES[newLang] + " 그대로 적어 주세요. ‘자동 받아쓰기’를 누르면 채워 줍니다", Ui.WARN);
             return;
         }
-        if (Phrases.tooLittleText(text, k.x, k.rate, newLang == 0)) {
+        if (Phrases.tooLittleText(text, k.x, k.rate, newLang != 1)) {
             status("적은 글이 소리보다 짧습니다. 고른 구간의 말을 모두 적거나 ‘자동 받아쓰기’를 눌러 주세요", Ui.WARN);
             return;
         }
         final AudioIn.Clip whole = clip;
         final String lang = LANGS[newLang];
+        // 빠른 모델은 일본어를 읽지 못해, 일본어 목소리는 다른 모델로 시험해 본다
+        final int kind = lang.equals("ja") ? slow() : FAST;
+        if (lang.equals("ja") && kind == FAST) { choose(NATURAL); return; }
         final boolean many = manyVoice;
         final List<Phrases.Range> spots = new ArrayList<>();
         spots.add(new Phrases.Range(cutFrom, cutTo));
@@ -588,6 +599,7 @@ public final class MainActivity extends Activity {
             app.hq.close();
             app.cb.close();
             if (!many) app.asr.close();
+            app.hq.step = learning;
             final float[] print = app.similarity.print(whole, k);
             Exception why = null;
             double top = Double.NEGATIVE_INFINITY;
@@ -600,8 +612,8 @@ public final class MainActivity extends Activity {
                 VoiceStore.Voice v = null;
                 try {
                     String t = i == 0 ? text : app.asr.run(c.x, c.rate, lang).text;
-                    if (t.isEmpty() || i > 0 && (Phrases.tooLittleText(t, c.x, c.rate, lang.equals("ko"))
-                            || lang.equals("en") && Phrases.hasHangul(t))) continue;
+                    if (t.isEmpty() || i > 0 && (Phrases.tooLittleText(t, c.x, c.rate, !lang.equals("en"))
+                            || !lang.equals("ko") && Phrases.hasHangul(t))) continue;
                     v = app.voices.draft(name, t, lang);
                     v.id += "_" + i;
                     double same = print == null || i == 0 ? 1 : app.similarity.score(print, c.sourceRate, c.x, c.rate);
@@ -611,11 +623,12 @@ public final class MainActivity extends Activity {
                         owner.add(v.id);
                     }
                     v.sourceRate = c.sourceRate;
-                    v.warnings = app.engine.createVoice(c.x, c.rate, t, lang, v.file());
+                    if (kind == FAST) v.warnings = app.engine.createVoice(c.x, c.rate, t, lang, v.file());
+                    else VoiceStore.write(v.file(), new byte[]{1});
                     VoiceStore.write(v.reference(), Wav.write(c.x, c.rate, 16, 1, false));   // 정보 파일은 고른 뒤에 저장한다
                     if (print != null) VoiceStore.write(v.print(), Similarity.pack(print));
                     made[0]++;
-                    Closest.Take a = many ? Closest.find(maker(v, TEST, null, FAST), new double[]{0.5, 1.0}, 0, 9) : null;
+                    Closest.Take a = many ? Closest.find(maker(v, TEST, null, kind), kind == FAST ? new double[]{0.5, 1.0} : new double[]{0.5}, 0, 9) : null;
                     double value = a == null || Double.isNaN(a.like) ? -1 : a.value;
                     if (a != null) {
                         v.like = a.like;
@@ -633,7 +646,7 @@ public final class MainActivity extends Activity {
             }
             if (got[0] == null) throw why != null ? why : new Engine.Cancelled();
             VoiceStore.Voice v = got[0];
-            if (many && !cancelled && v.like > 0) {   // 고른 구간에서 더 세게도 해 본다
+            if (kind == FAST && many && !cancelled && v.like > 0) {   // 고른 구간에서 더 세게도 해 본다
                 progress(spots.size(), spots.size() + 1, String.format(Locale.ROOT, "세기 맞추는 중 · 지금 최고 %.2f", v.like));
                 Closest.Take a = Closest.find(maker(v, TEST, null, FAST), new double[]{0.75, 1.5}, 7, 9);
                 if (a != null && a.value > top) {
@@ -658,6 +671,7 @@ public final class MainActivity extends Activity {
                 AudioIn.Clip c = AudioIn.Clip.join(more);
                 VoiceStore.write(v.more(), Wav.write(c.x, c.rate, 16, 1, false));
                 v.moreText = words.toString();
+                v.forget();   // 한 구간만으로 뽑아 둔 것은 버리고 다음에 모두 들려준다
             }
             // 고품질 모델이 음색을 뽑을 때 쓴다. 1분이면 충분하다
             AudioIn.Clip most = whole.cut(0, 60);
@@ -688,13 +702,15 @@ public final class MainActivity extends Activity {
 
     /** orig는 일괄 더빙에서 바꿔 넣을 원본 대사. 그 말투를 따라가게 한다. */
     private Closest.Maker maker(VoiceStore.Voice v, String text, String what, int kind, Wav orig) {
-        final Hq.Line hl = kind == HQ && orig != null ? new Hq.Line(orig) : null;
-        final Cb.Line cl = kind == NATURAL && orig != null ? new Cb.Line(orig, feel()) : null;
+        final int k = kindFor(v, kind);
+        final Hq.Line hl = k == HQ && orig != null ? new Hq.Line(orig) : null;
+        final Cb.Line cl = k == NATURAL && orig != null ? new Cb.Line(orig, feel()) : null;
         return new Closest.Maker() {
             @Override
             public float[] speak(double strength, long seed) throws Exception {
                 try {
-                    return kind == NATURAL ? app.cb.speak(v, text, seed, cl) : kind == HQ ? app.hq.speak(v, text, seed, hl)
+                    if (k == HQ && Hq.fresh(v)) app.hq.step = learning;
+                    return k == NATURAL ? app.cb.speak(v, text, seed, cl) : k == HQ ? app.hq.speak(v, text, seed, hl)
                             : app.engine.speak(v, text, seed, strength);
                 } catch (Engine.Cancelled e) {
                     return null;
@@ -703,7 +719,7 @@ public final class MainActivity extends Activity {
 
             @Override
             public double like(float[] pcm) throws Exception {
-                return kind == NATURAL ? app.cb.like(v, pcm, cl) : app.similarity.score(v, pcm, Engine.RATE);
+                return k == NATURAL ? app.cb.like(v, pcm, cl) : app.similarity.score(v, pcm, Engine.RATE);
             }
 
             @Override
@@ -731,9 +747,13 @@ public final class MainActivity extends Activity {
 
     /** 목소리를 만들 모델을 고르는 단추. */
     private void enginePicker(LinearLayout c) {
-        final int now = kind();
+        final int now = kindFor(chosen(), kind());
         LinearLayout r = ui.row();
-        ui.cell(r, ui.button("빠른", now == FAST, v -> choose(FAST)), 1);
+        ui.cell(r, ui.button("빠른", now == FAST, v -> {
+            VoiceStore.Voice x = chosen();
+            if (x != null && x.lang.equals("ja")) toast("일본어 목소리에는 쓸 수 없어요");
+            else choose(FAST);
+        }), 1);
         ui.cell(r, ui.button("닮은", now == HQ, v -> choose(HQ)), 1);
         ui.cell(r, ui.button("자연스러운", now == NATURAL, v -> choose(NATURAL)), 1);
         ui.add(c, r, 10);
@@ -766,6 +786,16 @@ public final class MainActivity extends Activity {
     private int kind() {
         int k = prefs.getInt("kind", prefs.getBoolean("hq", false) ? HQ : FAST);
         return k == HQ && app.hq.installed() || k == NATURAL && app.cb.installed() ? k : FAST;
+    }
+
+    /** 설치된 느린 모델. 없으면 FAST. */
+    private int slow() {
+        return app.cb.installed() ? NATURAL : app.hq.installed() ? HQ : FAST;
+    }
+
+    /** 이 목소리에 실제로 쓸 모델. 빠른 모델은 일본어 목소리를 못 쓴다. */
+    private int kindFor(VoiceStore.Voice v, int kind) {
+        return kind == FAST && v != null && v.lang.equals("ja") ? slow() : kind;
     }
 
     private int feel() {
@@ -852,11 +882,10 @@ public final class MainActivity extends Activity {
             heardFrom = from;
             heardTo = to;
             String l = t[0].lang;
-            if (l.equals("ko")) newLang = 0;
-            else if (l.equals("en")) newLang = 1;
+            boolean known = false;
+            for (int i = 0; i < LANGS.length; i++) if (LANGS[i].equals(l)) { newLang = i; known = true; }
             if (tab == 0) show(0);
-            if (!l.equals("ko") && !l.equals("en"))
-                status("한국어나 영어가 아닌 것 같습니다(" + l + "). 지금은 한국어와 영어 녹음만 쓸 수 있어요", Ui.WARN);
+            if (!known) status("한국어, 영어, 일본어가 아닌 것 같습니다(" + l + "). 이 세 언어 녹음만 쓸 수 있어요", Ui.WARN);
             else if (newText.isEmpty()) status("말소리를 알아듣지 못했습니다. 다른 구간을 골라 보세요", Ui.WARN);
             else status("받아썼습니다. 들어 보고 틀린 단어만 고쳐 주세요", Ui.OK);
         });
@@ -905,17 +934,17 @@ public final class MainActivity extends Activity {
         if (needModel()) return;
         LinearLayout c = ui.card(page);
         if (!voicePicker(c)) return;
-        EditText t = ui.field("이 목소리로 말할 문장. 영어로 적으면 번역할 수 있어요", 4);
+        EditText t = ui.field("이 목소리로 말할 문장. 영어나 일본어로 적으면 번역할 수 있어요", 4);
         t.setText(say);
         watch(t, s -> say = s);
         ui.add(c, t, 12);
-        ui.add(c, ui.button("영어를 한국어로 번역", false, v -> {
+        ui.add(c, ui.button("한국어로 번역", false, v -> {
             String en = say.trim();
-            if (en.isEmpty() || !en.matches("(?s).*[A-Za-z].*")) { status("번역할 영어 문장을 적어 주세요", Ui.WARN); return; }
+            if (!Phrases.isJapanese(en) && !en.matches("(?s).*[A-Za-z].*")) { status("번역할 영어나 일본어 문장을 적어 주세요", Ui.WARN); return; }
             translate(en, ko -> { say = ko; if (tab == 1) show(1); });
         }), 10);
         enginePicker(c);
-        CheckBox many = ui.check((kind() != FAST ? "4" : "6") + "번까지 만들어 가장 닮은 것 고르기", manySpeak);
+        CheckBox many = ui.check((kindFor(chosen(), kind()) != FAST ? "4" : "6") + "번까지 만들어 가장 닮은 것 고르기", manySpeak);
         many.setOnCheckedChangeListener((b, on) -> manySpeak = on);
         ui.add(c, many, 6);
         ui.add(c, ui.button("음성 만들기", true, v -> { seed = 0; speak(); }), 4);
@@ -982,7 +1011,8 @@ public final class MainActivity extends Activity {
         if (v == null) return;
         player.stop();
         final Closest.Take[] got = new Closest.Take[1];
-        final int kind = kind();
+        final int kind = kindFor(v, kind());
+        if (v.lang.equals("ja") && kind == FAST) { choose(NATURAL); return; }
         final double[] st = strengths(v, !manySpeak ? 1 : kind != FAST ? 4 : 6);
         final long s = seed;
         if (!busy) workKind = kind;
@@ -1016,8 +1046,11 @@ public final class MainActivity extends Activity {
         LinearLayout f = ui.card(page);
         f.addView(ui.title("1. 음성 ZIP"));
         ui.add(f, ui.button(d == null ? "ZIP 고르기" : app.zipName, false, v -> pick(PICK_ZIP, "*/*", false)), 10);
-        ui.add(f, ui.note(d == null ? "영어 WAV가 든 ZIP을 골라 주세요." : "WAV " + d.items.size() + "개"), 6);
-        if (d == null) return;
+        ui.add(f, ui.note(d == null ? "영어나 일본어 WAV가 든 ZIP을 골라 주세요." : "WAV " + d.items.size() + "개"), 6);
+        if (d == null) {
+            cpkCard();
+            return;
+        }
 
         int hear = 0, tr = 0, ko = 0, silent = 0;
         for (Draft.Item t : d.items) {
@@ -1031,8 +1064,17 @@ public final class MainActivity extends Activity {
         ui.add(s, ui.note("한국어 대사 " + ko + "개" + (silent > 0 ? " · 말소리 없음 " + silent + "개" : "")
                 + (hear + tr > 0 ? " · 남은 것 " + (hear + tr) + "개" : "")), 6);
         if (hear + tr > 0) {
-            ui.add(s, ui.button(ko > 0 ? "이어서 자동 번역" : "영어 듣고 자동 번역", true, v -> auto()), 10);
-            ui.add(s, ui.note("영어를 받아쓰고 한국어로 옮겨 대본을 채웁니다. 취소해도 다시 누르면 이어집니다. 하는 동안 앱을 켜 두세요."), 6);
+            if (hear > 0) {
+                ui.add(s, ui.note("원본이 말하는 언어"), 10);
+                LinearLayout lr = ui.row();
+                for (int i = 1; i < LANGS.length; i++) {
+                    final String l = LANGS[i];
+                    ui.cell(lr, ui.button(LANG_NAMES[i], l.equals(source()), v -> { prefs.edit().putString("source", l).apply(); show(2); }), 1);
+                }
+                ui.add(s, lr, 6);
+            }
+            ui.add(s, ui.button(ko > 0 ? "이어서 자동 번역" : "듣고 자동 번역", true, v -> auto()), 10);
+            ui.add(s, ui.note("대사를 받아쓰고 한국어로 옮겨 대본을 채웁니다. 취소해도 다시 누르면 이어집니다. 하는 동안 앱을 켜 두세요."), 6);
         }
         ui.add(s, ui.button("대사 보고 고치기", hear + tr == 0, v -> { draftOpen = true; draftPage = 0; show(2); }), 8);
         LinearLayout sr = ui.row();
@@ -1142,6 +1184,71 @@ public final class MainActivity extends Activity {
         }, () -> player.play(w[0].mono, w[0].sampleRate));
     }
 
+    private String source() {
+        return prefs.getString("source", "en");
+    }
+
+    /** 게임 묶음 파일에서 음성 꺼내기. */
+    private void cpkCard() {
+        LinearLayout c = ui.card(page);
+        c.addView(ui.title("드래곤즈 크라운 음성 꺼내기"));
+        ui.add(c, ui.note("DRACRO.CPK를 고르면 그 안의 음성 파일을 ZIP으로 담습니다. DRACRO.CPK.000과 .001로 나뉘어 있으면 모두 함께 골라 주세요."), 6);
+        ui.add(c, ui.button("DRACRO.CPK 고르기", false, v -> pick(PICK_CPK, "*/*", true)), 10);
+        if (!cpkResult.isEmpty()) ui.add(c, ui.text(cpkResult, 15, Ui.OK), 8);
+    }
+
+    private String cpkResult = "";
+    private List<Uri> cpkParts = new ArrayList<>();
+
+    private static Cpk.Source source(java.nio.channels.FileChannel c) {
+        return new Cpk.Source() {
+            @Override
+            public long size() throws IOException { return c.size(); }
+
+            @Override
+            public void read(long at, byte[] b) throws IOException {
+                java.nio.ByteBuffer t = java.nio.ByteBuffer.wrap(b);
+                while (t.hasRemaining()) {
+                    int n = c.read(t, at + t.position());
+                    if (n <= 0) throw new IOException("파일이 중간에 끊겼습니다");
+                }
+            }
+        };
+    }
+
+    private void exportVoices(Uri out) {
+        final List<Uri> l = cpkParts;
+        final GameVoice.Result[] r = new GameVoice.Result[1];
+        cpkResult = "";
+        work("음성 파일을 찾는 중…", true, () -> {
+            List<android.os.ParcelFileDescriptor> open = new ArrayList<>();
+            try {
+                List<Cpk.Source> s = new ArrayList<>();
+                for (Uri u : l) {
+                    android.os.ParcelFileDescriptor p = getContentResolver().openFileDescriptor(u, "r");
+                    if (p == null) throw new IOException("파일을 열 수 없습니다");
+                    open.add(p);
+                    s.add(source(new java.io.FileInputStream(p.getFileDescriptor()).getChannel()));
+                }
+                try (OutputStream w = Files.create(this, out)) {
+                    r[0] = GameVoice.export(new Cpk(Cpk.join(s)), w, 25L << 20, new Batch.Progress() {
+                        @Override
+                        public void at(int n, int t, String what) { progress(n, t, what); }
+
+                        @Override
+                        public boolean cancelled() { return cancelled; }
+                    });
+                }
+            } finally {
+                for (android.os.ParcelFileDescriptor p : open) p.close();
+            }
+        }, () -> {
+            cpkResult = "음성 묶음 " + r[0].voices + "개 중 " + r[0].saved + "개를 담았습니다";
+            if (tab == 2) show(2);
+            status(cpkResult, Ui.OK);
+        });
+    }
+
     private void openZip(Uri u) {
         final Draft[] d = new Draft[1];
         final String name = Files.name(this, u);
@@ -1168,7 +1275,7 @@ public final class MainActivity extends Activity {
         player.stop();
         work("준비하는 중…", true, () -> {
             if (!z.isFile()) throw new IOException("임시 파일이 지워졌습니다. ZIP을 다시 골라 주세요");
-            all[0] = Auto.run(app, z, d, new Batch.Progress() {
+            all[0] = Auto.run(app, z, d, source(), new Batch.Progress() {
                 @Override
                 public void at(int n, int t, String what) { progress(n, t, what); }
 
@@ -1193,7 +1300,8 @@ public final class MainActivity extends Activity {
         o.exactLength = exact;
         o.keepOthers = keep;
         o.tries = manyBatch ? 3 : 1;
-        final int kind = kind();
+        final int kind = kindFor(base, kind());
+        if (base.lang.equals("ja") && kind == FAST) { choose(NATURAL); return; }
         if (!busy) workKind = kind;
         final Batch.Report[] rep = new Batch.Report[1];
         final Script[] sc = new Script[1];
@@ -1228,7 +1336,8 @@ public final class MainActivity extends Activity {
                     @Override
                     public String voiceId(String voice) {
                         VoiceStore.Voice v = of(voice);
-                        return v == null ? null : kind == NATURAL ? v.id + " cb" + feel() : kind == HQ ? v.id + " hq3" : v.id;
+                        int k = kindFor(v, kind);
+                        return v == null ? null : k == NATURAL ? v.id + " cb" + feel() : k == HQ ? v.id + " hq3" : v.id;
                     }
 
                     @Override
@@ -1302,7 +1411,7 @@ public final class MainActivity extends Activity {
 
         LinearLayout m = ui.card(page);
         boolean mt = app.mt.installed();
-        m.addView(ui.title(mt ? "번역 모델 설치됨" : "번역 모델 설치 (영어 → 한국어)"));
+        m.addView(ui.title(mt ? "번역 모델 설치됨" : "번역 모델 설치 (영어, 일본어 → 한국어)"));
         ui.add(m, ui.note("파일 하나(1.4GB)라 와이파이에서 받아 주세요. 로그인은 필요 없습니다. 메모리 6GB 이상인 휴대폰을 권합니다."), 6);
         ui.add(m, ui.button((mt ? "✓ " : "") + "번역 모델 받기", false, v -> open(Mt.URL)), 10);
         ui.add(m, ui.button("받은 파일 고르기", ok && !mt, v -> pick(PICK_MODEL, "*/*", true)), 8);
@@ -1463,7 +1572,17 @@ public final class MainActivity extends Activity {
             });
             return;
         }
+        if (code == PICK_CPK) {
+            cpkParts = new ArrayList<>();
+            ClipData cd = d.getClipData();
+            if (cd != null) for (int i = 0; i < cd.getItemCount(); i++) cpkParts.add(cd.getItemAt(i).getUri());
+            else if (u != null) cpkParts.add(u);
+            cpkParts.sort((a, b) -> Files.name(this, a).compareToIgnoreCase(Files.name(this, b)));
+            if (!cpkParts.isEmpty()) saveAs(SAVE_CPK, "드래곤즈크라운_음성.zip", "application/zip");
+            return;
+        }
         if (u == null) return;
+        if (code == SAVE_CPK) exportVoices(u);
         if (code == PICK_ORIGINAL) {
             final float[] x = spoken;
             if (x == null) return;

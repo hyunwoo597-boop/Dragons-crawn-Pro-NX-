@@ -116,6 +116,9 @@ public class CoreTest {
         spoke[0] = 0; stopAt[0] = 1; ok(Closest.find(mk, new double[]{.5, 1}, 0, .8).pcm[0] == 0, "취소하면 지금까지의 최고"); stopAt[0] = 0; spoke[0] = 0; ok(Closest.find(mk, new double[]{.5}, 0, .8) == null, "처음에 취소");
         ok(Closest.miss("멈춰라! 거기 누구냐?", "멈춰라 거기 누구냐") == 0 && Closest.miss("멈춰라 거기 누구냐", "멈춰라 거기 누구야") < .2 && Closest.miss("멈춰라 거기 누구냐", "감사합니다") > .6, "발음 확인");
 
+        ok(Draft.speech("やあっ！ とうっ！", 0.2).isEmpty() && Draft.speech("ふふふ", 0.2).isEmpty() && !Draft.speech("たとえ死んでも", 0.2).isEmpty()
+                && !Draft.speech("行くわよ！", 0.2).isEmpty(), "일본어 기합과 대사 가리기");
+        ok(Phrases.isJapanese("行くわよ") && !Phrases.isJapanese("가자") && !Phrases.isJapanese("Let's go"), "일본어 알아보기");
         List<String> sp = Say.pieces("그의 아름다움은 맑은 하늘에 떠오르는 달과 같았다. 그런데 술탄이 외국 땅에서 싸우겠다고 왕국을 떠났지. 재상 자파가 바로 이때를 노려 왕국을 손에 넣었다! 정말...? 그래.");
         ok(sp.size() == 2 && sp.get(1).startsWith("재상") && sp.get(1).endsWith("정말...? 그래.") && String.join(" ", sp).contains("떠났지. 재상"), "문장에서 나누기 " + sp);
         StringBuilder lg = new StringBuilder(); for (int i = 0; i < 60; i++) lg.append("아주 긴 "); boolean fit = true; for (String x : Say.pieces(lg.toString())) fit &= Say.letters(x) <= 95; ok(fit && Say.letters(String.join("", Say.pieces(lg.toString()))) == 180, "긴 문장 나누기");

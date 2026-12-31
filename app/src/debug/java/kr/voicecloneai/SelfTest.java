@@ -52,7 +52,7 @@ public final class SelfTest extends BroadcastReceiver {
             java.io.File dir = new java.io.File(app.getFilesDir(), "drafts");
             kr.voicecloneai.core.Draft d = kr.voicecloneai.core.Draft.open(z, dir);
             long t0 = System.currentTimeMillis();
-            boolean all = Auto.run(app, z, d, new kr.voicecloneai.core.Batch.Progress() {
+            boolean all = Auto.run(app, z, d, "en", new kr.voicecloneai.core.Batch.Progress() {
                 @Override
                 public void at(int n, int t, String what) { Log.i(TAG, "auto " + n + "/" + t + " " + what); }
 
@@ -128,6 +128,10 @@ public final class SelfTest extends BroadcastReceiver {
                 worst = Math.max(worst, miss);
                 Log.i(TAG, "cb " + k + " " + ms + "ms " + y.length / (double) Cb.RATE + "s like " + app.similarity.score(v, y, Cb.RATE) + " miss " + miss + " | " + heard);
             }
+            float[] ja = app.cb.speak(v, "こんにちは。わたしは、もりのまほうつかいです。いっしょに、ドラゴンを、たおしましょう。", 5, null);
+            Asr.Text j = app.asr.run(ja, Cb.RATE, null);
+            Log.i(TAG, "cb 일본어 " + j.lang + " | " + j.text);
+            if (!j.lang.equals("ja") || !kr.voicecloneai.core.Phrases.isJapanese(j.text)) throw new IllegalStateException("일본어를 알아듣지 못함");
             app.cb.close();
             app.asr.close();
             VoiceStore.write(v.file(), new byte[1]);
