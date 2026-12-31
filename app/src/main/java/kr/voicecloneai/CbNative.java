@@ -6,7 +6,8 @@ import java.io.IOException;
 public final class CbNative {
     private CbNative() {}
 
-    public static native long open(byte[] lm, byte[] codec, int threads) throws IOException;
+    /** steps는 소리를 다듬는 횟수, prompt는 원본 소리를 몇 초 들려줄지. 0이면 모델의 기본값. */
+    public static native long open(byte[] lm, byte[] codec, int threads, int steps, float prompt) throws IOException;
     public static native void close(long h);
     public static native void cancel(boolean on);
     /** 지금 만드는 문장에서 이미 만든 칸 수. 1초에 25칸. */
@@ -14,5 +15,5 @@ public final class CbNative {
     /** 녹음에서 목소리를 뽑아 path에 저장한다. */
     public static native void voice(long h, float[] pcm, int rate, byte[] path) throws IOException;
     /** guide는 문장을 따르는 세기, emotion은 감정 세기(보통 0.5). 취소하면 null. */
-    public static native float[] speak(long h, byte[] voice, byte[] text, float guide, float emotion, long seed, int frames, int steps) throws IOException;
+    public static native float[] speak(long h, byte[] voice, byte[] text, float guide, float emotion, long seed, int frames) throws IOException;
 }

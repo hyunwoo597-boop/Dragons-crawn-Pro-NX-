@@ -4,22 +4,24 @@ from common import *
 who=int(sys.argv[1])
 import unicodedata
 class CB:
-    def __init__(s,lm,co):
-        s.P=subprocess.Popen(['java','-Dfile.encoding=UTF-8','-Dstdout.encoding=UTF-8','-cp','o','CbTool',os.path.abspath('h/libvccb.so'),lm,co,'4'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True);s.ms=[];s.mem=0
+    def __init__(s,lm,co,st=0,pr=0):
+        s.P=subprocess.Popen(['java','-Dfile.encoding=UTF-8','-Dstdout.encoding=UTF-8','-cp','o','CbTool',os.path.abspath('h/libvccb.so'),lm,co,'4',str(st),str(pr)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True);s.ms=[];s.mem=0
     def cmd(s,*c):
         s.P.stdin.write('\t'.join(map(str,c))+'\n');s.P.stdin.flush();r=s.P.stdout.readline().strip()
         if not r.startswith('ok'): print('ERR',c[0],r,s.P.poll(),flush=True);return False
         if c[0]=='S': s.ms.append(int(r.split()[1]))
         s.mem=int(r.split()[2])//1024;return True
     def voice(s,x,r,f): sf.write('r.wav',rs(x,r,24000),24000);return s.cmd('V','r.wav',f)
-    def say(s,f,t,g=.5,e=.5,seed=1,steps=-1):
+    def say(s,f,t,g=.5,e=.5,seed=1):
         n=sum(x.isalnum() for x in t)
-        if not s.cmd('S',f,'[ko]'+unicodedata.normalize('NFKD',t.lower()),g,e,seed,min(700,60+10*n),steps,'o.wav'): return None
+        if not s.cmd('S',f,'[ko]'+unicodedata.normalize('NFKD',t.lower()),g,e,seed,min(700,60+10*n),'o.wav'): return None
         y,r=sf.read('o.wav');return y if len(y)>9600 else None
     def close(s): s.P.stdin.close();s.P.wait()
 from transformers import Wav2Vec2ForCTC,Wav2Vec2Processor
 KO='kresnik/wav2vec2-large-xlsr-korean';pr=Wav2Vec2Processor.from_pretrained(KO);ko=Wav2Vec2ForCTC.from_pretrained(KO).eval()
-mosm=torch.hub.load('tarepan/SpeechMOS:v1.2.0','utmos22_strong',trust_repo=True).eval()
+for z in range(8):
+    try: mosm=torch.hub.load('tarepan/SpeechMOS:v1.2.0','utmos22_strong',trust_repo=True,skip_validation=True).eval();break
+    except Exception as x: print('다시',x);time.sleep(20+10*z)
 from faster_whisper import WhisperModel
 asr=WhisperModel('small',device='cpu',compute_type='int8')
 def low(y,r): return rs(rs(y,r,11000),11000,16000).astype(np.float32)   # 모두 게임 대역으로 맞춰 잰다
@@ -58,12 +60,10 @@ def row(n,m,f,**k):
             if y is None: continue
             z=measure(y,24000,t);z['sim']=float(p@print_(y,24000)) if len(y)>30000 else float('nan')
             print('ROW\t%s\t%s\t%d\t%d\t'%(n,s,i,seed)+'\t'.join('%s=%.3f'%q for q in z.items()),flush=True)
-for q in ('q8_0','q4_k_m'):
-    m=CB(f'cb-{q}.gguf',f'co-{q}.gguf');m.voice(ref,11000,'v.gguf')
-    row(q+' 세기.5',m,'v.gguf');
-    if q=='q8_0': row(q+' 세기.2',m,'v.gguf',g=.2);row(q+' 세기0',m,'v.gguf',g=0.);row(q+' 감정.8 세기.3',m,'v.gguf',g=.3,e=.8);row(q+' 4단계',m,'v.gguf',steps=4)
-    print('OUT',q,'문장당 %.1f초, 메모리 %dMB'%(np.mean(m.ms)/1000,m.mem),flush=True)
-    if q=='q8_0': M=m
+for st,pr in ((6,0),(4,0),(3,0),(4,6),(3,5)):
+    m=CB('cb-q8_0.gguf','co-q8_0.gguf',st,pr);m.voice(ref,11000,'v.gguf');n='%d단계 원본%d초'%(st,pr or 10);row(n,m,'v.gguf')
+    print('OUT',n,'문장당 %.1f초, 메모리 %dMB'%(np.mean(m.ms)/1000,m.mem),flush=True)
+    if st==4 and pr==0: M=m
     else: m.close()
 m=M;A=1001+who*2;C={}
 for k in ['ITH_NEU_XX','TAI_NEU_XX','IWW_NEU_XX','DFA_NEU_XX','IEO_NEU_XX','IEO_ANG_HI','IEO_SAD_HI','IEO_FEA_HI','IEO_HAP_HI']:
@@ -72,15 +72,16 @@ for k in ['ITH_NEU_XX','TAI_NEU_XX','IWW_NEU_XX','DFA_NEU_XX','IEO_NEU_XX','IEO_
 N=np.concatenate(sum([[C[k],np.zeros(2750)] for k in C if 'NEU' in k],[]));p=print_(N,11000);base=f0(C['IEO_NEU_XX'],11000)[0]
 m.voice(N,11000,'n.gguf')
 def emo(n,k,f,**z):
+    o=f0(C[k],11000);lp=print_(np.concatenate([C[k]]*3),11000)
     for i in (1,2):
         y=m.say(f,T[i],seed=3,**z)
         if y is None: continue
-        q=measure(y,24000,T[i]);o=f0(C[k],11000);h=f0(y,24000)
-        print('EMO2\t%s\t%s\t'%(n,k[4:7])+'\t'.join('%.3f'%x for x in (o[0]-base,o[1],h[0]-base,h[1],q['pron'],float(p@print_(y,24000)),q['mos'],q['rate'])),flush=True)
-emo('차분','IEO_NEU_XX','n.gguf');emo('차분 감정.9','IEO_NEU_XX','n.gguf',e=.9,g=.3)
+        q=measure(y,24000,T[i]);h=f0(y,24000);e=print_(y,24000)
+        print('EMO2\t%s\t%s\t'%(n,k[4:7])+'\t'.join('%.3f'%x for x in (o[0]-base,o[1],h[0]-base,h[1],q['pron'],float(p@e),float(lp@e),q['rate'])),flush=True)
 for k in C:
-    if 'NEU' in k: continue
-    q=np.concatenate([C[k],np.zeros(2750)])
-    m.voice(np.concatenate([q,N]),11000,'l.gguf');emo('대사+차분',k,'l.gguf');emo('대사+차분 감정.8',k,'l.gguf',e=.8,g=.3)
-    m.voice(np.concatenate([q,q,q]),11000,'q.gguf');emo('대사만',k,'q.gguf')
+    if 'NEU' in k and 'IEO' not in k: continue
+    q=np.concatenate([C[k],np.zeros(2750)]);r3=np.concatenate([q]*max(1,int(np.ceil(6.2*11000/len(q)))))
+    if len(q)<1.5*11000: r3=np.concatenate([q]*5)
+    emo('기본',k,'n.gguf');m.voice(np.concatenate([r3,N[:44000]]),11000,'l.gguf');emo('대사6초+차분4초',k,'l.gguf')
+    m.voice(np.concatenate([r3,N]),11000,'l.gguf');emo('대사6초+차분전체',k,'l.gguf');m.voice(r3,11000,'l.gguf');emo('대사만',k,'l.gguf');emo('대사만 감정.9',k,'l.gguf',e=.9,g=.3)
 m.close()

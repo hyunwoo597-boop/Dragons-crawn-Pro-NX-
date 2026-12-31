@@ -7,7 +7,7 @@ import kr.voicecloneai.core.*;
 public class CbTool {
     public static void main(String[] a) throws Exception {
         System.load(a[0]);
-        long h = CbNative.open(a[1].getBytes("UTF-8"), a[2].getBytes("UTF-8"), Integer.parseInt(a[3]));
+        long h = CbNative.open(a[1].getBytes("UTF-8"), a[2].getBytes("UTF-8"), Integer.parseInt(a[3]), Integer.parseInt(a[4]), Float.parseFloat(a[5]));
         BufferedReader in = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
         for (String l; (l = in.readLine()) != null; ) {
             String[] c = l.split("\t", -1);
@@ -18,8 +18,8 @@ public class CbTool {
                     CbNative.voice(h, w.mono, w.sampleRate, c[2].getBytes("UTF-8"));
                 } else {
                     float[] y = CbNative.speak(h, c[1].getBytes("UTF-8"), c[2].getBytes("UTF-8"), Float.parseFloat(c[3]), Float.parseFloat(c[4]),
-                            Long.parseLong(c[5]), Integer.parseInt(c[6]), Integer.parseInt(c[7]));
-                    Files.write(Paths.get(c[8]), Wav.write(y, 24000, 16, 1, false));
+                            Long.parseLong(c[5]), Integer.parseInt(c[6]));
+                    Files.write(Paths.get(c[7]), Wav.write(y, 24000, 16, 1, false));
                 }
                 String m = "";
                 for (String s : Files.readAllLines(Paths.get("/proc/self/status"))) if (s.startsWith("VmHWM")) m = s.replaceAll("\\D", "");

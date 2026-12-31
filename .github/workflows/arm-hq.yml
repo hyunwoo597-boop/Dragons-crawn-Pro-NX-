@@ -2,7 +2,7 @@ name: ARM에서 Chatterbox 시험
 on:
   push:
     branches: [voice-clone-ai]
-    paths: ['tools/bench/arm.sh', '.github/workflows/arm-hq.yml', 'app/src/main/cpp/cb/**', 'tools/codec_phone.patch']
+    paths: ['tools/bench/arm.sh', '.github/workflows/arm-hq.yml', 'tools/bench/CbTool.java', 'app/src/main/cpp/cb/**', 'tools/codec_phone.patch']
 permissions:
   contents: read
 jobs:

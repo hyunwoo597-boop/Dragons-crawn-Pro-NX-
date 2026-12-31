@@ -66,7 +66,7 @@ final class Cb {
         app.mt.close();
         app.asr.close();
         app.hq.close();
-        ctx = CbNative.open(u(file(0).getPath()), u(file(1).getPath()), Asr.threads());
+        ctx = CbNative.open(u(file(0).getPath()), u(file(1).getPath()), Asr.threads(), 0, 0);
     }
 
     /** 목소리를 뽑을 때 들려줄 소리. 소리의 결은 앞 10초에서, 목소리의 특징은 전체에서 뽑는다. */
@@ -127,7 +127,7 @@ final class Cb {
             if (stop) throw new Engine.Cancelled();
             String p = l.get(i);
             float[] y = CbNative.speak(ctx, u(voice.getPath()), u(Say.korean(p)), GUIDE[feel], EMOTION[feel], seed * 16 + i + 1,
-                    Math.min(700, 60 + 10 * Say.letters(p)), -1);
+                    Math.min(700, 60 + 10 * Say.letters(p)));
             if (y == null) throw new Engine.Cancelled();
             before += CbNative.done();
             y = l.size() > 1 ? Dsp.trimSilence(y, RATE, 0.05) : y;
