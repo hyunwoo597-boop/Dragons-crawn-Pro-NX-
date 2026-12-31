@@ -1192,7 +1192,7 @@ public final class MainActivity extends Activity {
     private void cpkCard() {
         LinearLayout c = ui.card(page);
         c.addView(ui.title("드래곤즈 크라운 음성 꺼내기"));
-        ui.add(c, ui.note("DRACRO.CPK를 고르면 그 안의 음성 파일을 ZIP으로 담습니다. DRACRO.CPK.000과 .001로 나뉘어 있으면 모두 함께 골라 주세요."), 6);
+        ui.add(c, ui.note("DRACRO.CPK를 고르면 그 안의 음성 파일을 보여 줍니다. 원하는 것만 ZIP으로 담을 수 있어요. DRACRO.CPK.000과 .001로 나뉘어 있으면 모두 함께 골라 주세요."), 6);
         ui.add(c, ui.button("DRACRO.CPK 고르기", false, v -> pick(PICK_CPK, "*/*", true)), 10);
         if (!cpkResult.isEmpty()) ui.add(c, ui.text(cpkResult, 15, Ui.OK), 8);
     }
@@ -1216,34 +1216,67 @@ public final class MainActivity extends Activity {
         };
     }
 
-    private void exportVoices(Uri out) {
-        final List<Uri> l = cpkParts;
-        final GameVoice.Result[] r = new GameVoice.Result[1];
-        cpkResult = "";
-        work("음성 파일을 찾는 중…", true, () -> {
-            List<android.os.ParcelFileDescriptor> open = new ArrayList<>();
-            try {
-                List<Cpk.Source> s = new ArrayList<>();
-                for (Uri u : l) {
-                    android.os.ParcelFileDescriptor p = getContentResolver().openFileDescriptor(u, "r");
-                    if (p == null) throw new IOException("파일을 열 수 없습니다");
-                    open.add(p);
-                    s.add(source(new java.io.FileInputStream(p.getFileDescriptor()).getChannel()));
-                }
-                try (OutputStream w = Files.create(this, out)) {
-                    r[0] = GameVoice.export(new Cpk(Cpk.join(s)), w, 25L << 20, new Batch.Progress() {
-                        @Override
-                        public void at(int n, int t, String what) { progress(n, t, what); }
+    private List<GameVoice.Item> cpkItems = new ArrayList<>();
 
-                        @Override
-                        public boolean cancelled() { return cancelled; }
-                    });
-                }
-            } finally {
-                for (android.os.ParcelFileDescriptor p : open) p.close();
+    private interface CpkJob {
+        void run(Cpk c) throws Exception;
+    }
+
+    private void withCpk(CpkJob j) throws Exception {
+        List<android.os.ParcelFileDescriptor> open = new ArrayList<>();
+        try {
+            List<Cpk.Source> s = new ArrayList<>();
+            for (Uri u : cpkParts) {
+                android.os.ParcelFileDescriptor p = getContentResolver().openFileDescriptor(u, "r");
+                if (p == null) throw new IOException("파일을 열 수 없습니다");
+                open.add(p);
+                s.add(source(new java.io.FileInputStream(p.getFileDescriptor()).getChannel()));
             }
-        }, () -> {
-            cpkResult = "음성 묶음 " + r[0].voices + "개 중 " + r[0].saved + "개를 담았습니다";
+            j.run(new Cpk(Cpk.join(s)));
+        } finally {
+            for (android.os.ParcelFileDescriptor p : open) p.close();
+        }
+    }
+
+    private Batch.Progress telling() {
+        return new Batch.Progress() {
+            @Override
+            public void at(int n, int t, String what) { progress(n, t, what); }
+
+            @Override
+            public boolean cancelled() { return cancelled; }
+        };
+    }
+
+    private void scanVoices() {
+        final List<List<GameVoice.Item>> got = new ArrayList<>();
+        cpkResult = "";
+        work("음성 파일을 찾는 중…", true, () -> withCpk(c -> {
+            got.add(GameVoice.scan(c, 100L << 20, telling()));
+            if (cancelled) throw new Engine.Cancelled();
+        }), () -> {
+            cpkItems = got.get(0);
+            String[] n = new String[cpkItems.size()];
+            boolean[] on = new boolean[n.length];
+            for (int i = 0; i < n.length; i++) {
+                n[i] = cpkItems.get(i).label();
+                on[i] = cpkItems.get(i).chosen;
+            }
+            new AlertDialog.Builder(this).setTitle("담을 소리 " + n.length + "개 중 고르기")
+                    .setMultiChoiceItems(n, on, (d, i, v) -> cpkItems.get(i).chosen = v)
+                    .setNegativeButton("취소", null)
+                    .setPositiveButton("ZIP으로 저장", (d, w) -> saveAs(SAVE_CPK, "드래곤즈크라운_음성.zip", "application/zip")).show();
+        });
+    }
+
+    private void exportVoices(Uri out) {
+        final int[] n = new int[1];
+        work("담는 중…", true, () -> withCpk(c -> {
+            try (OutputStream w = Files.create(this, out)) {
+                n[0] = GameVoice.export(c, cpkItems, w, telling());
+            }
+        }), () -> {
+            cpkResult = "소리 파일 " + n[0] + "개를 담았습니다";
             if (tab == 2) show(2);
             status(cpkResult, Ui.OK);
         });
@@ -1578,7 +1611,7 @@ public final class MainActivity extends Activity {
             if (cd != null) for (int i = 0; i < cd.getItemCount(); i++) cpkParts.add(cd.getItemAt(i).getUri());
             else if (u != null) cpkParts.add(u);
             cpkParts.sort((a, b) -> Files.name(this, a).compareToIgnoreCase(Files.name(this, b)));
-            if (!cpkParts.isEmpty()) saveAs(SAVE_CPK, "드래곤즈크라운_음성.zip", "application/zip");
+            if (!cpkParts.isEmpty()) scanVoices();
             return;
         }
         if (u == null) return;

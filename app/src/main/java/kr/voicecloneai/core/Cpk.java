@@ -99,6 +99,20 @@ public final class Cpk {
         return b.length >= 16 && new String(b, 0, 8, StandardCharsets.ISO_8859_1).equals("CRILAYLA") ? unpack(b) : b;
     }
 
+    /** 압축되지 않은 큰 파일도 메모리에 다 올리지 않고 옮긴다. */
+    public void copy(Entry e, java.io.OutputStream to) throws IOException {
+        byte[] h = get(e.offset, (int) Math.min(e.stored, 8));
+        if (new String(h, StandardCharsets.ISO_8859_1).equals("CRILAYLA")) {
+            to.write(read(e));
+            return;
+        }
+        for (long at = 0; at < e.stored; ) {
+            byte[] b = get(e.offset + at, (int) Math.min(e.stored - at, 1 << 20));
+            to.write(b);
+            at += b.length;
+        }
+    }
+
     static long le32(byte[] b, int i) {
         return (b[i] & 255L) | (b[i + 1] & 255L) << 8 | (b[i + 2] & 255L) << 16 | (b[i + 3] & 255L) << 24;
     }
