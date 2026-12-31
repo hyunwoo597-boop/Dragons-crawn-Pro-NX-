@@ -102,7 +102,7 @@ public class CoreTest {
         ok(Draft.speech("Oh, oh, oh!", .1).isEmpty() && Draft.speech("Ha ha ha! Ugh... Argh!", .1).isEmpty() && !Draft.speech("Oh no!", .1).isEmpty() && !Draft.speech("Ha! Fool.", .1).isEmpty() && !Draft.speech("Help me", .1).isEmpty(), "비명과 웃음은 원본 그대로");
         ok(Prompt.clean(" \"멈춰라!\" ").equals("멈춰라!") && Prompt.clean("...").isEmpty() && Prompt.head().endsWith("user<|end_header_id|>\n\n"), "번역문 다듬기");
 
-        final double[][] plan = {{.56, .1}, {.74, .6}, {.70, .1}, {.60, 0}, {.90, 0}}; final int[] spoke = {0}, heard = {0}; final int[] stopAt = {99};
+        final double[][] plan = {{.56, .1}, {.74, .6}, {.70, .05}, {.60, 0}, {.90, 0}}; final int[] spoke = {0}, heard = {0}; final int[] stopAt = {99};
         Closest.Maker mk = new Closest.Maker() {
             public float[] speak(double st, long seed) { return spoke[0] >= stopAt[0] ? null : new float[]{spoke[0]++}; }
             public double like(float[] p) { return plan[(int) p[0]][0]; }
