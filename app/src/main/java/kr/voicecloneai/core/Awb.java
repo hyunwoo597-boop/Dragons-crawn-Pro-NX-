@@ -11,7 +11,7 @@ final class Awb {
     }
 
     final int n;
-    private final int[] at;
+    private final int[] at, end;   // 소리는 정렬한 자리에서 시작하고, 앞 소리의 끝은 정렬하기 전 값이다
     private final In in;
 
     Awb(In in) throws IOException {
@@ -22,12 +22,16 @@ final class Awb {
         int align = h.getShort(12) & 0xFFFF;
         if (n < 1 || n > 100000 || align < 1 || h.getShort(14) != 0) throw new IOException("모르는 음성 묶음입니다");
         ByteBuffer t = ByteBuffer.wrap(in.part(16 + 2L * n, 4 * (n + 1))).order(ByteOrder.LITTLE_ENDIAN);
-        at = new int[n + 1];
-        for (int i = 0; i <= n; i++) at[i] = i < n ? (t.getInt(4 * i) + align - 1) / align * align : t.getInt(4 * i);
+        at = new int[n];
+        end = new int[n];
+        for (int i = 0; i < n; i++) {
+            at[i] = (t.getInt(4 * i) + align - 1) / align * align;
+            end[i] = t.getInt(4 * i + 4);
+        }
     }
 
     int size(int i) {
-        return at[i + 1] - at[i];
+        return end[i] - at[i];
     }
 
     byte[] get(int i) throws IOException {
