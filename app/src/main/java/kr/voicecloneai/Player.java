@@ -9,6 +9,37 @@ import kr.voicecloneai.core.Dsp;
 /** 짧은 소리 하나를 재생한다. 새로 틀면 앞의 것은 멈춘다. */
 final class Player {
     private AudioTrack track;
+    private int length;
+    private Runnable then;
+    private final android.os.Handler clock = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable watch = new Runnable() {
+        @Override
+        public void run() {
+            if (track == null || then == null) return;
+            if (track.getPlaybackHeadPosition() < length) {
+                clock.postDelayed(this, 100);
+                return;
+            }
+            Runnable r = then;
+            then = null;
+            r.run();
+        }
+    };
+
+    /** 끝까지 들으면 done을 부른다. 도중에 멈추면 부르지 않는다. */
+    void play(float[] x, int rate, Runnable done) {
+        play(x, rate);
+        if (track == null) return;
+        then = done;
+        clock.postDelayed(watch, 100);
+    }
+
+    /** 잠깐 멈추거나 이어서 튼다. */
+    void pause(boolean on) {
+        if (track == null) return;
+        if (on) track.pause();
+        else track.play();
+    }
 
     void play(float[] x, int rate) {
         stop();
@@ -27,10 +58,13 @@ final class Player {
                         .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
                 .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(s.length * 2).build();
         track.write(s, 0, s.length);
+        length = s.length;
         track.play();
     }
 
     void stop() {
+        clock.removeCallbacks(watch);
+        then = null;
         if (track != null) track.release();
         track = null;
     }

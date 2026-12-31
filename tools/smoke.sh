@@ -96,6 +96,14 @@ if m: x=m[0]; print((int(x[1])+int(x[3]))//2,(int(x[2])+int(x[4]))//2)" "$1"; }
     for _ in $(seq 1 60); do sleep 3; adb logcat -d -s VCA_SELFTEST | grep -qE 'PACK_OK|PACK_BAD' && break; done
     adb logcat -d -s VCA_SELFTEST | grep -E 'game|PACK_' -A6 | tail -20
     adb logcat -d -s VCA_SELFTEST | grep -q PACK_OK || { crash; exit 1; }
+    # 만든 대사 이어 듣기: 5개를 저절로 끝까지 넘기는지 본다
+    at=
+    for _ in 1 2 3 4; do at=$(find_text '만든 대사 이어 듣기'); [ -n "$at" ] && break; adb shell input swipe $((W / 2)) $((H * 4 / 10)) $((W / 2)) $((H * 6 / 10)) 300; sleep 2; done
+    [ -n "$at" ] || { echo "듣기 단추를 찾지 못함"; exit 1; }
+    adb shell input tap $at; sleep 2; shot listen; end=
+    for _ in $(seq 1 15); do sleep 2; end=$(find_text '5 / 5'); [ -n "$end" ] && break; done
+    [ -n "$end" ] || { echo "이어 듣기가 끝까지 가지 않음"; shot listen_bad; crash; exit 1; }
+    sleep 4; shot listen_end; adb shell input keyevent BACK; sleep 2
     at=$(find_text '대사 보고 고치기'); [ -n "$at" ] && adb shell input tap $at; sleep 3; shot game_lines
 fi
 # 고품질 엔진 시험: 위와 같은 방법

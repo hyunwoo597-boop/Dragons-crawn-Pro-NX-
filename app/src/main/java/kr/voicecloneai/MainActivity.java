@@ -36,6 +36,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import kr.voicecloneai.core.Album;
 import kr.voicecloneai.core.Batch;
 import kr.voicecloneai.core.Closest;
 import kr.voicecloneai.core.Cpk;
@@ -49,7 +50,7 @@ import kr.voicecloneai.core.Wav;
 
 public final class MainActivity extends Activity {
     private static final int PICK_MODEL = 1, PICK_SOUND = 2, PICK_ORIGINAL = 3, PICK_ZIP = 4, PICK_SCRIPT = 5, SAVE = 6,
-            SAVE_BATCH = 7, ASK_MIC = 8, PICK_CPK = 9, SAVE_CPK = 10, PICK_GAME = 11, SAVE_MOD = 12;
+            SAVE_BATCH = 7, ASK_MIC = 8, PICK_CPK = 9, SAVE_CPK = 10, PICK_GAME = 11, SAVE_MOD = 12, PICK_LISTEN = 13;
     private static final String[] TABS = {"목소리", "말하기", "일괄 더빙", "설정"};
     private static final String[] LANGS = {"ko", "en", "ja"}, LANG_NAMES = {"한국어", "영어", "일본어"};
     /** 엔진 2.1.0과 짝이 맞는 모델 판. */
@@ -203,6 +204,8 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        closeAlbum();
+        loader.shutdown();
         player.stop();
         super.onDestroy();
     }
@@ -210,7 +213,10 @@ public final class MainActivity extends Activity {
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
-        if (busy) moveTaskToBack(true);
+        if (album != null && tab == 2) {
+            closeAlbum();
+            show(2);
+        } else if (busy) moveTaskToBack(true);
         else super.onBackPressed();
     }
 
@@ -218,6 +224,11 @@ public final class MainActivity extends Activity {
 
     private void show(int t) {
         tab = t;
+        if (t != 2 && sounding) {   // 다른 화면으로 가면 듣기를 멈춘다
+            loading++;
+            player.stop();
+            sounding = false;
+        }
         for (int i = 0; i < tabs.getChildCount(); i++) {
             TextView v = (TextView) tabs.getChildAt(i);
             v.setTextColor(i == t ? Ui.ACCENT : Ui.MUTED);
@@ -1064,6 +1075,10 @@ public final class MainActivity extends Activity {
     private static final int ROWS = 12;
 
     private void batchPage() {
+        if (album != null) {
+            listenPage();
+            return;
+        }
         if (needModel()) return;
         final Draft d = app.draft;
         if (d != null && draftOpen) {
@@ -1089,6 +1104,7 @@ public final class MainActivity extends Activity {
             ui.add(f, ui.note(d == null ? "영어나 일본어 WAV가 든 ZIP을 골라 주세요." : "WAV " + d.items.size() + "개"), 6);
         }
         if (d == null) {
+            listenCard();
             cpkCard();
             return;
         }
@@ -1149,6 +1165,7 @@ public final class MainActivity extends Activity {
         ui.add(o, go, 10);
         ui.add(o, ui.note("도중에 취소하거나 앱이 꺼져도, 같은 ZIP과 대본으로 다시 시작하면 이어서 합니다. 하는 동안 앱을 켜 두세요."), 8);
         resultCard();
+        listenCard();
     }
 
     private void resultCard() {
@@ -1336,15 +1353,20 @@ public final class MainActivity extends Activity {
         mb.setOnCheckedChangeListener((b, on) -> manyLines = on);
         ui.add(o, mb, 6);
         ui.add(o, ui.note("만든 대사 " + n.made.size() + " / " + all), 8);
+        if (!n.made.isEmpty()) ui.add(o, ui.button("▶  만든 대사 이어 듣기", true, v -> listenMade()), 8);
         ui.add(o, ui.button("처음 5줄만 먼저 만들기", n.made.isEmpty(), v -> narrate(first, false)), 8);
         ui.add(o, ui.button("전체 만들기", false, v -> narrate(null, false)), 8);
         ui.add(o, ui.note("전체는 몇 시간이 걸립니다. 충전기를 꽂고 앱을 켜 두세요. 멈춰도 다시 누르면 이어집니다. 마음에 안 드는 줄은 ‘대사 보고 고치기’에서 그 줄만 다시 만들 수 있어요."), 8);
         resultCard();
-        if (n.made.isEmpty()) return;
+        if (n.made.isEmpty()) {
+            listenCard();
+            return;
+        }
         LinearLayout c = ui.card(page);
         c.addView(ui.title("게임에 넣기"));
         ui.add(c, ui.note("만든 대사는 한국어로, 나머지는 일본어 그대로 담습니다. 넣는 방법은 ZIP 안에 적혀 있어요."), 6);
         ui.add(c, ui.button("스위치 모드로 저장", true, v -> saveAs(SAVE_MOD, "드래곤즈크라운_해설_" + n.name().replace(" ", "") + ".zip", "application/zip")), 10);
+        listenCard();
     }
 
     /** 해설을 만든다. only가 null이면 모두. again이면 전에 만든 것이 있어도 다시 만든다. */
@@ -1454,6 +1476,203 @@ public final class MainActivity extends Activity {
         });
     }
 
+    // ---- 완성된 파일 듣기 ----
+
+    private Album album;
+    private final java.util.concurrent.ExecutorService loader = java.util.concurrent.Executors.newSingleThreadExecutor();
+    /** 지금 보여 주는 소리들의 번호. 더빙한 것만 볼 때는 그것만 들어 있다. */
+    private final List<Integer> shown = new ArrayList<>();
+    private int now, loading;
+    private boolean onlyDubbed, going = true, paused, sounding;
+    /** 방금 저장한 결과. */
+    private Uri saved;
+
+    private void listenCard() {
+        LinearLayout c = ui.card(page);
+        c.addView(ui.title("완성된 파일 듣기"));
+        ui.add(c, ui.note("저장한 결과 ZIP이나 게임 음성 파일(.awb), WAV를 열어 차례로 들어 봅니다."), 6);
+        if (saved != null) ui.add(c, ui.button("방금 저장한 파일 듣기", true, v -> listen(saved)), 10);
+        ui.add(c, ui.button("파일 골라서 듣기", false, v -> pick(PICK_LISTEN, "*/*", false)), saved != null ? 8 : 10);
+    }
+
+    /** 화면에서 고친 대사까지 담은 글. */
+    private Map<String, String> lines() {
+        Map<String, String> m = new HashMap<>();
+        if (app.draft != null) for (Draft.Item t : app.draft.items) m.put(t.file, t.ko);
+        return m;
+    }
+
+    private void listenMade() {
+        try {
+            startListening(Album.of("만든 대사", app.narration.made, lines()));
+        } catch (IOException e) {
+            status(why(e), Ui.WARN);
+        }
+    }
+
+    private void listen(Uri u) {
+        final Album[] a = new Album[1];
+        final String name = Files.name(this, u);
+        final Map<String, String> say = lines();
+        if (!busy) closeAlbum();
+        work("파일을 여는 중…", false, () -> {
+            File f = new File(getCacheDir(), "listen.bin");
+            Files.copy(this, u, f);
+            Narration n = Narration.exists(Narrator.dir(app)) ? new Narration(Narrator.dir(app)) : null;
+            a[0] = Album.open(f, name, new File(getCacheDir(), "listen.awb"), n, say);
+        }, () -> startListening(a[0]));
+    }
+
+    private void startListening(Album a) {
+        closeAlbum();
+        album = a;
+        onlyDubbed = false;
+        for (Album.Track t : a.tracks) onlyDubbed |= t.dubbed != null && t.dubbed;
+        fillShown();
+        now = 0;
+        going = true;
+        show(2);
+        ((ScrollView) page.getParent()).scrollTo(0, 0);
+        hearTrack(0);
+    }
+
+    private void fillShown() {
+        shown.clear();
+        for (int i = 0; i < album.tracks.size(); i++) if (!onlyDubbed || Boolean.TRUE.equals(album.tracks.get(i).dubbed)) shown.add(i);
+    }
+
+    private void closeAlbum() {
+        if (album == null) return;
+        player.stop();
+        loading++;
+        sounding = false;
+        final Album a = album;
+        album = null;
+        loader.execute(() -> {
+            try {
+                a.close();
+            } catch (IOException ignored) {
+                // 닫는 중의 오류는 쓸 곳이 없다
+            }
+        });
+    }
+
+    private void hearTrack(int i) {
+        if (album == null || i < 0 || i >= shown.size()) return;
+        now = i;
+        final int turn = ++loading;
+        final Album.Track t = album.tracks.get(shown.get(i));
+        player.stop();
+        sounding = true;
+        paused = false;
+        redraw();
+        loader.execute(() -> {
+            Wav w = null;
+            Throwable bad = null;
+            try {
+                w = t.sound();
+            } catch (IOException | RuntimeException | OutOfMemoryError e) {
+                bad = e;
+            }
+            final Wav got = w;
+            final Throwable why = bad;
+            app.ui.post(() -> {
+                if (isDestroyed() || turn != loading || album == null) return;
+                if (got == null) {
+                    sounding = false;
+                    status(why(why), Ui.WARN);
+                    redraw();
+                    return;
+                }
+                player.play(got.mono, got.sampleRate, () -> {
+                    if (turn != loading) return;
+                    if (going && now + 1 < shown.size()) app.ui.postDelayed(() -> { if (turn == loading) hearTrack(now + 1); }, 400);
+                    else {
+                        sounding = false;
+                        redraw();
+                    }
+                });
+                if (paused) player.pause(true);
+            });
+        });
+    }
+
+    private void redraw() {
+        if (tab == 2 && album != null) show(2);
+    }
+
+    private void listenPage() {
+        ui.add(page, ui.button("‹ 일괄 더빙으로", false, v -> { closeAlbum(); show(2); }), 8);
+        int known = 0;
+        for (Album.Track t : album.tracks) if (Boolean.TRUE.equals(t.dubbed)) known++;
+        final boolean some = known > 0 && known < album.tracks.size();
+        final int n = shown.size();
+        final Album.Track t = album.tracks.get(shown.get(now));
+        LinearLayout c = ui.card(page);
+        c.addView(ui.note(album.title));
+        ui.add(c, ui.title(t.name), 6);
+        if (!t.text.isEmpty()) ui.add(c, ui.text(t.text, 16, Ui.TEXT), 6);
+        ui.add(c, ui.note((now + 1) + " / " + n + (t.seconds > 0 ? String.format(Locale.ROOT, " · %.1f초", t.seconds) : "")
+                + (some ? Boolean.TRUE.equals(t.dubbed) ? " · 한국어" : " · 원본" : "")), 6);
+        LinearLayout b = ui.row();
+        TextView back = ui.button("이전", false, v -> hearTrack(now - 1)), next = ui.button("다음", false, v -> hearTrack(now + 1));
+        Ui.enable(back, now > 0);
+        Ui.enable(next, now + 1 < n);
+        ui.cell(b, back, 1);
+        ui.cell(b, ui.button(!sounding ? "▶ 듣기" : paused ? "▶ 계속" : "멈춤", true, v -> {
+            if (!sounding) {
+                hearTrack(now);
+                return;
+            }
+            paused = !paused;
+            player.pause(paused);
+            redraw();
+        }), 1);
+        ui.cell(b, next, 1);
+        ui.add(c, b, 10);
+        CheckBox go = ui.check("끝나면 다음 것 이어서 듣기", going);
+        go.setOnCheckedChangeListener((x, on) -> going = on);
+        ui.add(c, go, 6);
+        if (some) {
+            CheckBox only = ui.check("한국어로 만든 것만 듣기 (" + known + "개)", onlyDubbed);
+            only.setOnCheckedChangeListener((x, on) -> {
+                int at = shown.get(now);
+                onlyDubbed = on;
+                fillShown();
+                now = Math.max(0, shown.indexOf(at));
+                if (shown.get(now) != at) {   // 듣던 것이 목록에서 빠졌다
+                    loading++;
+                    player.stop();
+                    sounding = false;
+                }
+                redraw();
+            });
+            ui.add(c, only, 0);
+        }
+        c.setKeepScreenOn(sounding && !paused);
+
+        LinearLayout l = ui.card(page);
+        l.addView(ui.title("목록"));
+        int from = now / ROWS * ROWS, to = Math.min(n, from + ROWS);
+        for (int i = from; i < to; i++) {
+            final int k = i;
+            Album.Track x = album.tracks.get(shown.get(i));
+            String s = x.name + (x.text.isEmpty() ? "" : "  " + (x.text.length() > 24 ? x.text.substring(0, 24) + "…" : x.text));
+            ui.add(l, ui.button(s, i == now, v -> hearTrack(k)), i == from ? 10 : 6);
+        }
+        if (n <= ROWS) return;
+        LinearLayout p = ui.row();
+        TextView a = ui.button("앞 목록", false, v -> hearTrack(from - ROWS)), z = ui.button("뒤 목록", false, v -> hearTrack(from + ROWS));
+        Ui.enable(a, from > 0);
+        Ui.enable(z, to < n);
+        ui.cell(p, a, 1);
+        TextView w = ui.note((from / ROWS + 1) + " / " + ((n + ROWS - 1) / ROWS));
+        w.setGravity(Gravity.CENTER);
+        ui.cell(p, w, 1);
+        ui.cell(p, z, 1);
+        ui.add(l, p, 10);
+    }
+
     private void playMade(String file) {
         final Wav[] w = new Wav[1];
         player.stop();
@@ -1468,7 +1687,11 @@ public final class MainActivity extends Activity {
             try (OutputStream w = Files.create(this, out)) {
                 put[0] = n.pack(w, Narrator.howTo(n, n.made.size()));
             }
-        }, () -> status("한국어 대사 " + put[0] + "개를 담아 저장했습니다. ZIP을 풀어 나온 폴더를 SD카드의 mods 폴더에 넣으세요", Ui.OK));
+        }, () -> {
+            saved = out;
+            show(2);
+            status("한국어 대사 " + put[0] + "개를 담아 저장했습니다. ZIP을 풀어 나온 폴더를 SD카드의 mods 폴더에 넣으세요", Ui.OK);
+        });
     }
 
     // ---- 음성 꺼내기 ----
@@ -1711,6 +1934,7 @@ public final class MainActivity extends Activity {
             t.append("\n자세한 내용은 ZIP 안의 ‘더빙_결과.txt’에 있습니다.");
             for (String p : sc[0].problems) t.append("\n").append(p);
             batchResult = t.toString();
+            saved = out;
             show(2);
             status("더빙 ZIP을 저장했습니다", Ui.OK);
         });
@@ -1921,6 +2145,7 @@ public final class MainActivity extends Activity {
         if (u == null) return;
         if (code == SAVE_CPK) exportVoices(u);
         if (code == SAVE_MOD) saveMod(u);
+        if (code == PICK_LISTEN) listen(u);
         if (code == PICK_ORIGINAL) {
             final float[] x = spoken;
             if (x == null) return;

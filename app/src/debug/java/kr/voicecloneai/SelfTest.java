@@ -195,6 +195,13 @@ public final class SelfTest extends BroadcastReceiver {
             java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
             int put = n.pack(o, Narrator.howTo(n, n.made.size()));
             Log.i(TAG, "game pack " + put + " " + o.size());
+            java.io.File z = new java.io.File(app.getCacheDir(), "mod.zip");
+            VoiceStore.write(z, o.toByteArray());
+            try (kr.voicecloneai.core.Album a = kr.voicecloneai.core.Album.open(z, "mod.zip", new java.io.File(app.getCacheDir(), "listen.awb"), n, null)) {
+                kr.voicecloneai.core.Wav w = a.tracks.get(0).sound();
+                Log.i(TAG, "game listen " + a.tracks.size() + " " + a.tracks.get(0).name + " " + a.tracks.get(0).dubbed + " " + w.seconds() + "s | " + a.tracks.get(0).text);
+                if (a.tracks.size() != 5 || !Boolean.TRUE.equals(a.tracks.get(0).dubbed)) throw new IllegalStateException("완성된 파일을 듣지 못함");
+            }
             for (java.util.Map.Entry<String, java.io.File> f : n.made.entrySet()) {
                 kr.voicecloneai.core.Wav w = kr.voicecloneai.core.Wav.parse(VoiceStore.readFile(f.getValue()));
                 Log.i(TAG, "game " + f.getKey() + " " + w.describe() + " " + w.seconds() + "s | " + app.asr.run(w.mono, w.sampleRate, "ko").text);

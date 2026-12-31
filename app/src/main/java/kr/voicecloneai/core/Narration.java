@@ -141,30 +141,6 @@ public final class Narration {
         return Say.numbers(s.replaceAll("@/?c(\\(\\d+\\))?", "").replaceAll("[「」『』\"“”'‘’]", " ").replaceAll("\\s+", " ").trim());
     }
 
-    private static final class Pack {
-        final int[] at;
-        final int n;
-        final Cpk cpk;
-        final Cpk.Entry e;
-
-        Pack(Cpk cpk, Cpk.Entry e) throws IOException {
-            this.cpk = cpk;
-            this.e = e;
-            ByteBuffer h = ByteBuffer.wrap(cpk.part(e, 0, 16)).order(ByteOrder.LITTLE_ENDIAN);
-            if (h.getInt(0) != 0x32534641 || h.get(5) != 4 || h.getShort(6) != 2) throw new IOException("모르는 음성 묶음입니다");
-            n = h.getInt(8);
-            int align = h.getShort(12) & 0xFFFF;
-            if (n < 1 || n > 100000 || align < 1 || h.getShort(14) != 0) throw new IOException("모르는 음성 묶음입니다");
-            ByteBuffer t = ByteBuffer.wrap(cpk.part(e, 16 + 2L * n, 4 * (n + 1))).order(ByteOrder.LITTLE_ENDIAN);
-            at = new int[n + 1];
-            for (int i = 0; i <= n; i++) at[i] = i < n ? (t.getInt(4 * i) + align - 1) / align * align : t.getInt(4 * i);
-        }
-
-        byte[] get(int i) throws IOException {
-            return cpk.part(e, at[i], at[i + 1] - at[i]);
-        }
-    }
-
     /**
      * 해설 하나를 dir에 푼다. sound는 DRACRO.CPK, korean은 DRACRO_CK.CPK.
      * 모두 24kHz HCA로 바꿔 두고, 말이 든 소리는 24kHz WAV로도 둔다. 취소하면 false.
@@ -175,7 +151,8 @@ public final class Narration {
         String[] ko = text(korean.read(korean.find("msgsheet/EventMsg_KR.fms"))), ja = text(sound.read(sound.find("msgsheet/EventMsg.fms")));
         if (ko.length != ja.length || ja.length <= lines[lines.length - 1]) throw new IOException("일본어와 한국어 대사 글의 줄 수가 다릅니다. 같은 게임의 파일인지 확인하세요");
         byte[] acb = sound.read(sound.find(base + ".acb"));
-        Pack awb = new Pack(sound, sound.find(base + ".awb"));
+        Cpk.Entry sounds = sound.find(base + ".awb");
+        Awb awb = new Awb((at, n) -> sound.part(sounds, at, n));
         Cpk.Utf cue = new Cpk.Utf(new Cpk.Utf(acb.clone()).bytes(0, "CueTable"));
         if (awb.n != cues.length || cue.rows != cues.length) throw new IOException("음성 수가 달라 대사와 짝지을 수 없습니다(" + awb.n + "개)");
         for (int i = 0; i < cues.length; i++)
@@ -228,6 +205,38 @@ public final class Narration {
             d.fill(Batch.load(new File(dir, "script.tsv")));
             d.save();
         }
+    }
+
+    /** 음성 번호(파일 이름) → 읽을 글. 풀 때 적어 둔 것이라 나중에 고친 글은 들어 있지 않다. */
+    public Map<String, String> texts() throws IOException {
+        Map<String, String> m = new java.util.HashMap<>();
+        for (String l : new String(Batch.load(new File(dir, "script.tsv")), StandardCharsets.UTF_8).split("\n")) {
+            String[] c = l.split("\t", -1);
+            if (c.length > 1) m.put(c[0], c[1]);
+        }
+        return m;
+    }
+
+    /** 이 묶음에서 원본과 다른 소리(더빙한 것). 원본은 풀어 둔 것을 그대로 넣으므로 바이트까지 같다. */
+    boolean[] dubbed(Awb b) throws IOException {
+        String[] size = new String(Batch.load(new File(dir, "small.tab")), StandardCharsets.UTF_8).trim().split("\n");
+        boolean[] o = new boolean[b.n];
+        if (size.length != b.n) return null;
+        try (RandomAccessFile in = new RandomAccessFile(new File(dir, "small.bin"), "r")) {
+            long at = 0;
+            for (int i = 0; i < b.n; i++) {
+                int k = Integer.parseInt(size[i]);
+                // 길이가 우연히 같을 수 있으므로 가운데 한 토막을 견준다
+                int cut = Math.min(k, 4096);
+                byte[] want = new byte[cut];
+                in.seek(at + (k - cut) / 2);
+                in.readFully(want);
+                byte[] got = b.size(i) == k ? java.util.Arrays.copyOfRange(b.get(i), (k - cut) / 2, (k - cut) / 2 + cut) : null;
+                o[i] = !java.util.Arrays.equals(want, got);
+                at += k;
+            }
+        }
+        return o;
     }
 
     /** 만든 음성을 넣고 나머지는 원본으로 채워 스위치 모드 폴더 꼴의 ZIP으로 묶는다. 넣은 수를 돌려준다. */

@@ -196,6 +196,13 @@ public class CoreTest {
             for (int i = 0; i < 847; i++) { int s = (le(awb, 16 + 2 * 847 + 4 * i, 4) + 31) / 32 * 32, e = le(awb, 16 + 2 * 847 + 4 * i + 4, 4); float[] x = Hca.decode(Arrays.copyOfRange(awb, s, e), 0);
                 boolean dub = i < 2 || i == 3 || i == twin; if (x.length == (dub ? 48000 : i < 60 ? (i % 2 == 0 ? 24000 : 15000) : 2400) && wv.number(i, "NumSamples") == x.length && wv.number(i, "SamplingRate") == 24000 && cue.number(i, "Length") == x.length / 24) good++; }
             ok(good == 847, "묶은 해설 다시 읽기 " + good + "개");
+            File zf = new File(dir, "m.zip"), af = new File(dir, "narration_gm70000.awb"), cf = new File(dir, "x.acb"), tmp = new File(dir, "tmp.awb"); java.nio.file.Files.write(zf.toPath(), zo.toByteArray()); java.nio.file.Files.write(af.toPath(), awb); java.nio.file.Files.write(cf.toPath(), acb);
+            for (File f : new File[]{zf, af}) try (Album al = Album.open(f, f.getName(), tmp, nar, Collections.singletonMap("70001.wav", "고친 대사"))) {
+                int dub = 0; for (Album.Track q : al.tracks) if (q.dubbed) dub++; Album.Track q = al.tracks.get(1), e = al.tracks.get(2);
+                ok(al.tracks.size() == 60 && dub == 4 && q.name.equals("70001") && q.dubbed && !e.dubbed && q.text.equals("고친 대사") && !e.text.isEmpty() && q.sound().mono.length == 48000 && q.sound().sampleRate == 24000 && q.seconds == 2, "완성된 " + f.getName() + " 듣기: " + al.tracks.size() + "개 중 더빙 " + dub + "개"); }
+            try (Album al = Album.open(af, "아무이름", tmp, null, null)) { ok(al.tracks.size() == 60 && al.tracks.get(0).name.equals("1") && al.tracks.get(0).dubbed == null, "모르는 묶음도 듣기"); }
+            try (Album al = Album.of("만든 대사", nar.made, new HashMap<>())) { ok(al.tracks.size() == 4 && al.tracks.get(0).seconds == 2, "만든 대사 이어 듣기 " + al.tracks.size() + "개"); }
+            try { Album.open(cf, "x.acb", tmp, null, null); ok(false, "이름표"); } catch (IOException e) { ok(e.getMessage().contains(".awb"), "이름표를 고르면 알려 줌"); }
             ok(Arrays.equals(new Cpk.Utf(t.bytes(0, "StreamAwbHash")).bytes(0, "Hash"), java.security.MessageDigest.getInstance("MD5").digest(awb)) && Arrays.equals(new Cpk.Utf(t.bytes(0, "StreamAwbAfs2Header")).bytes(0, "Header"), Arrays.copyOf(awb, 5104)), "확인값과 머리 사본");
         }
     }
