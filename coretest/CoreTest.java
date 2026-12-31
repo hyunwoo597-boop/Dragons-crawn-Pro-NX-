@@ -162,8 +162,45 @@ public class CoreTest {
                 try (DataOutputStream o2 = new DataOutputStream(new FileOutputStream("/tmp/fb.bin"))) { for (float q : fb) o2.writeFloat(q); }
             }
         }
+        narration();
         System.out.println(n + "개 시험 통과");
     }
+
+    /** 가짜 게임 파일로 해설을 풀고, 몇 줄을 바꿔 다시 묶고, 묶은 것을 다시 읽는다. */
+    static void narration() throws Exception {
+        float[] st = new float[48000]; for (int i = 0; i < st.length; i++) st[i] = (float) (.3 * Math.sin(i * .05) + .1 * Math.sin(i * .31));
+        byte[] hb = Hca.encode(st, 48000, 341); float[] back = Hca.decode(hb, 0); double err = 0, pow = 0; for (int i = 0; i < st.length; i++) { err += Math.pow(st[i] - back[i], 2); pow += st[i] * st[i]; }
+        ok(back.length == st.length && 10 * Math.log10(pow / err) > 30, "HCA 왕복 SNR " + Math.round(10 * Math.log10(pow / err)) + "dB");
+        byte[] broken = hb.clone(); broken[500] ^= 1; try { Hca.decode(broken, 0); ok(false, "깨진 HCA"); } catch (IOException e) { ok(true, "깨진 HCA는 거절"); }
+        ok(Say.numbers("탈리스만 9개를 70세 노인 3명이 20명에게, 105호 2권").equals("탈리스만 아홉 개를 칠십 세 노인 세 명이 스무 명에게, 백오 호 두 권"), "숫자 읽기: " + Say.numbers("탈리스만 9개를 70세 노인 3명이 20명에게, 105호 2권"));
+        int[] cues = Narration.cues(), lines = Narration.lines(); boolean up = cues.length == 847 && lines.length == 847; for (int i = 1; i < cues.length; i++) up &= cues[i] > cues[i - 1] && lines[i] > lines[i - 1];
+        ok(up && cues[404 - 380] >= 0, "해설 번호 847개");
+        File dir = java.nio.file.Files.createTempDirectory("nar").toFile(), a = new File(dir, "a.cpk"), k = new File(dir, "k.cpk"), w = new File(dir, "w");
+        String[] ko = new String[60]; for (int i = 0; i < ko.length; i++) ko[i] = i % 7 == 3 ? "@c(17)같은 대사@/c입니다." : "「" + i + "번」 대사\n입니다.";
+        kr.voicecloneai.FakeGame.write(a, k, 70000, cues, 1045, new float[][]{st, Arrays.copyOf(st, 30000)}, ko);
+        try (RandomAccessFile ra = new RandomAccessFile(a, "r"); RandomAccessFile rk = new RandomAccessFile(k, "r")) {
+            Batch.Progress p = new Batch.Progress() { public void at(int d, int t, String f) {} public boolean cancelled() { return false; } };
+            ok(Narration.prepare(new Cpk(file(ra)), new Cpk(file(rk)), 70000, w, p), "해설 풀기");
+            Narration nar = new Narration(w); Draft d = Draft.open(nar.zip(), new File(dir, "d")); nar.fill(d);
+            ok(d.items.size() == 60 && d.items.get(0).file.equals("70000.wav") && d.items.get(3).ko.equals("같은 대사입니다.") && !d.items.get(0).en.isEmpty() && nar.name().equals("소서리스"), "대본 " + d.items.size() + "줄: " + d.items.get(1).ko);
+            d.items.get(1).ko = "고친 대사"; d.save(); Draft d2 = Draft.open(nar.zip(), new File(dir, "d")); new Narration(w).fill(d2); ok(d2.items.get(1).ko.equals("고친 대사"), "고친 대본을 덮어쓰지 않음");
+            int at = 4; while (!d.items.get(at).ko.equals(d.items.get(3).ko)) at++; final int twin = at;
+            int[] calls = new int[1]; Batch.Synth sy = new Batch.Synth() { public float[] speak(String t, String v, Wav o) { calls[0]++; float[] x = new float[24000 * 2]; for (int i = 0; i < x.length; i++) x[i] = (float) (.2 * Math.sin(i * .1)); return x; } public String voiceId(String v) { return "v"; } public double similarity(float[] x, String v) { return .5; } };
+            Batch.Options o = new Batch.Options(); o.exactLength = false; o.only = new HashSet<>(Arrays.asList("70000.wav", "70001.wav", d.items.get(3).file, d.items.get(twin).file)); o.made = nar::keep;
+            Batch.Report r = Batch.run(nar.zip(), Script.parse(d.toTsv()), sy, o, new File(dir, "made"), null, p);
+            ok(r.made == 3 && r.reused == 1 && calls[0] == 3 && r.failed == 0 && nar.made.size() == 4 && new Narration(w).made.size() == 4, "고른 줄만, 같은 대사는 한 번만 만듦: " + r.made + "+" + r.reused);
+            o.again = true; o.only = Collections.singleton("70000.wav"); r = Batch.run(nar.zip(), Script.parse(d.toTsv()), sy, o, new File(dir, "made"), null, p); ok(r.made == 1, "한 줄만 다시 만들기");
+            ByteArrayOutputStream zo = new ByteArrayOutputStream(); ok(nar.pack(zo, "글") == 4, "모드로 묶기"); byte[] acb = null, awb = null;
+            try (ZipInputStream zi = new ZipInputStream(new ByteArrayInputStream(zo.toByteArray()))) { for (ZipEntry e; (e = zi.getNextEntry()) != null; ) { if (e.getName().equals("KR_Narration_Sorceress/DRACRO.CPK/snd/narration_gm70000.acb")) acb = zi.readAllBytes(); if (e.getName().equals("KR_Narration_Sorceress/DRACRO.CPK/snd/narration_gm70000.awb")) awb = zi.readAllBytes(); } }
+            Cpk.Utf t = new Cpk.Utf(acb), cue = new Cpk.Utf(t.bytes(0, "CueTable")), wv = new Cpk.Utf(t.bytes(0, "WaveformTable")); int good = 0;
+            for (int i = 0; i < 847; i++) { int s = (le(awb, 16 + 2 * 847 + 4 * i, 4) + 31) / 32 * 32, e = le(awb, 16 + 2 * 847 + 4 * i + 4, 4); float[] x = Hca.decode(Arrays.copyOfRange(awb, s, e), 0);
+                boolean dub = i < 2 || i == 3 || i == twin; if (x.length == (dub ? 48000 : i < 60 ? (i % 2 == 0 ? 24000 : 15000) : 2400) && wv.number(i, "NumSamples") == x.length && wv.number(i, "SamplingRate") == 24000 && cue.number(i, "Length") == x.length / 24) good++; }
+            ok(good == 847, "묶은 해설 다시 읽기 " + good + "개");
+            ok(Arrays.equals(new Cpk.Utf(t.bytes(0, "StreamAwbHash")).bytes(0, "Hash"), java.security.MessageDigest.getInstance("MD5").digest(awb)) && Arrays.equals(new Cpk.Utf(t.bytes(0, "StreamAwbAfs2Header")).bytes(0, "Header"), Arrays.copyOf(awb, 5104)), "확인값과 머리 사본");
+        }
+    }
+
+    static Cpk.Source file(RandomAccessFile r) { return new Cpk.Source() { public long size() throws IOException { return r.length(); } public void read(long at, byte[] b) throws IOException { r.seek(at); r.readFully(b); } }; }
 
     static int le(byte[] b, int at, int n) { int v = 0; for (int i = 0; i < n; i++) v |= (b[at + i] & 255) << 8 * i; return v; }
 }

@@ -26,6 +26,8 @@ public final class App extends Application {
     java.io.File zip;
     String zipName;
     kr.voicecloneai.core.Draft draft;
+    /** 드래곤즈 크라운 해설을 더빙하는 중이면 그 해설. */
+    kr.voicecloneai.core.Narration narration;
     /** 자동 시험이 화면에 넣어 보는 소리. debug 빌드에서만 쓴다. */
     AudioIn.Clip testClip;
     boolean testDraft;

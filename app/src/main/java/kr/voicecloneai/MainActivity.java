@@ -42,13 +42,14 @@ import kr.voicecloneai.core.Cpk;
 import kr.voicecloneai.core.Draft;
 import kr.voicecloneai.core.Dsp;
 import kr.voicecloneai.core.GameVoice;
+import kr.voicecloneai.core.Narration;
 import kr.voicecloneai.core.Phrases;
 import kr.voicecloneai.core.Script;
 import kr.voicecloneai.core.Wav;
 
 public final class MainActivity extends Activity {
     private static final int PICK_MODEL = 1, PICK_SOUND = 2, PICK_ORIGINAL = 3, PICK_ZIP = 4, PICK_SCRIPT = 5, SAVE = 6,
-            SAVE_BATCH = 7, ASK_MIC = 8, PICK_CPK = 9, SAVE_CPK = 10;
+            SAVE_BATCH = 7, ASK_MIC = 8, PICK_CPK = 9, SAVE_CPK = 10, PICK_GAME = 11, SAVE_MOD = 12;
     private static final String[] TABS = {"목소리", "말하기", "일괄 더빙", "설정"};
     private static final String[] LANGS = {"ko", "en", "ja"}, LANG_NAMES = {"한국어", "영어", "일본어"};
     /** 엔진 2.1.0과 짝이 맞는 모델 판. */
@@ -189,7 +190,7 @@ public final class MainActivity extends Activity {
         }
         if (BuildConfig.DEBUG && app.testDraft) {
             app.testDraft = false;
-            draftOpen = true;
+            draftOpen = app.narration == null;
             show(2);
         }
     }
@@ -1043,10 +1044,24 @@ public final class MainActivity extends Activity {
             draftPage(d);
             return;
         }
+        final Narration na = d == null ? null : app.narration;
+        if (d == null) gameCard();
         LinearLayout f = ui.card(page);
-        f.addView(ui.title("1. 음성 ZIP"));
-        ui.add(f, ui.button(d == null ? "ZIP 고르기" : app.zipName, false, v -> pick(PICK_ZIP, "*/*", false)), 10);
-        ui.add(f, ui.note(d == null ? "영어나 일본어 WAV가 든 ZIP을 골라 주세요." : "WAV " + d.items.size() + "개"), 6);
+        if (na != null) {
+            f.addView(ui.title("드래곤즈 크라운 해설 · " + na.name()));
+            ui.add(f, ui.note("음성 " + d.items.size() + "개. 한국어 대사는 게임의 정식 자막으로 채웠습니다."), 6);
+            ui.add(f, ui.button("다른 해설이나 ZIP 고르기", false, v -> {
+                saveDraft();
+                app.draft = null;
+                app.narration = null;
+                batchResult = "";
+                show(2);
+            }), 10);
+        } else {
+            f.addView(ui.title("1. 음성 ZIP"));
+            ui.add(f, ui.button(d == null ? "ZIP 고르기" : app.zipName, false, v -> pick(PICK_ZIP, "*/*", false)), 10);
+            ui.add(f, ui.note(d == null ? "영어나 일본어 WAV가 든 ZIP을 골라 주세요." : "WAV " + d.items.size() + "개"), 6);
+        }
         if (d == null) {
             cpkCard();
             return;
@@ -1060,7 +1075,7 @@ public final class MainActivity extends Activity {
             else if (t.note.equals(Draft.SILENT)) silent++;
         }
         LinearLayout s = ui.card(page);
-        s.addView(ui.title("2. 한국어 대본"));
+        s.addView(ui.title(na != null ? "한국어 대본" : "2. 한국어 대본"));
         ui.add(s, ui.note("한국어 대사 " + ko + "개" + (silent > 0 ? " · 말소리 없음 " + silent + "개" : "")
                 + (hear + tr > 0 ? " · 남은 것 " + (hear + tr) + "개" : "")), 6);
         if (hear + tr > 0) {
@@ -1076,7 +1091,7 @@ public final class MainActivity extends Activity {
             ui.add(s, ui.button(ko > 0 ? "이어서 자동 번역" : "듣고 자동 번역", true, v -> auto()), 10);
             ui.add(s, ui.note("대사를 받아쓰고 한국어로 옮겨 대본을 채웁니다. 취소해도 다시 누르면 이어집니다. 하는 동안 앱을 켜 두세요."), 6);
         }
-        ui.add(s, ui.button("대사 보고 고치기", hear + tr == 0, v -> { draftOpen = true; draftPage = 0; show(2); }), 8);
+        ui.add(s, ui.button("대사 보고 고치기", hear + tr == 0 && na == null, v -> { draftOpen = true; draftPage = 0; show(2); }), 8);
         LinearLayout sr = ui.row();
         ui.cell(sr, ui.button("대본 불러오기", false, v -> pick(PICK_SCRIPT, "*/*", false)), 1);
         ui.cell(sr, ui.button("대본 저장", false, v -> {
@@ -1086,10 +1101,14 @@ public final class MainActivity extends Activity {
         ui.add(s, sr, 8);
 
         LinearLayout o = ui.card(page);
-        o.addView(ui.title("3. 더빙"));
+        o.addView(ui.title(na != null ? "더빙" : "3. 더빙"));
         if (!voicePicker(o)) return;
         ui.add(o, ui.note("대본에서 목소리를 따로 고른 줄은 그 목소리로 만듭니다."), 6);
         enginePicker(o);
+        if (na != null) {
+            narrationButtons(o, na, d);
+            return;
+        }
         CheckBox ex = ui.check("원본과 똑같은 길이로 맞추기", exact);
         ex.setOnCheckedChangeListener((b, on) -> exact = on);
         ui.add(o, ex, 6);
@@ -1103,11 +1122,14 @@ public final class MainActivity extends Activity {
         Ui.enable(go, ko > 0);
         ui.add(o, go, 10);
         ui.add(o, ui.note("도중에 취소하거나 앱이 꺼져도, 같은 ZIP과 대본으로 다시 시작하면 이어서 합니다. 하는 동안 앱을 켜 두세요."), 8);
-        if (!batchResult.isEmpty()) {
-            LinearLayout r = ui.card(page);
-            r.addView(ui.title("결과"));
-            ui.add(r, ui.text(batchResult, 15, Ui.TEXT), 6);
-        }
+        resultCard();
+    }
+
+    private void resultCard() {
+        if (batchResult.isEmpty()) return;
+        LinearLayout r = ui.card(page);
+        r.addView(ui.title("결과"));
+        ui.add(r, ui.text(batchResult, 15, Ui.TEXT), 6);
     }
 
     /** 대사를 한 화면에 몇 개씩 보며 고친다. */
@@ -1126,12 +1148,19 @@ public final class MainActivity extends Activity {
             EditText e = ui.field("한국어 대사", 2);
             e.setText(t.ko);
             TextView big = ui.text("원본보다 길어요. 줄이면 더 자연스러워요.", 14, Ui.WARN);
-            big.setVisibility(t.tooLong() ? View.VISIBLE : View.GONE);
-            watch(e, x -> { t.ko = x.replaceAll("\\s+", " ").trim(); big.setVisibility(t.tooLong() ? View.VISIBLE : View.GONE); });
+            big.setVisibility(t.tooLong() && app.narration == null ? View.VISIBLE : View.GONE);
+            watch(e, x -> { t.ko = x.replaceAll("\\s+", " ").trim(); big.setVisibility(t.tooLong() && app.narration == null ? View.VISIBLE : View.GONE); });
             ui.add(c, e, 8);
             ui.add(c, big, 6);
             LinearLayout r = ui.row();
             ui.cell(r, ui.button("원본 듣기", false, v -> playOriginal(t.file)), 1);
+            final Narration na = app.narration;
+            if (na != null) {
+                if (na.made.containsKey(t.file)) ui.cell(r, ui.button("더빙 듣기", true, v -> playMade(t.file)), 1);
+                ui.cell(r, ui.button(na.made.containsKey(t.file) ? "다시" : "만들기", false, v -> narrate(java.util.Collections.singleton(t.file), true)), 1);
+                ui.add(c, r, 8);
+                continue;
+            }
             if (voices.size() > 1) ui.cell(r, ui.button((t.voice.isEmpty() ? "기본 목소리" : t.voice) + "  ▾", false, v -> {
                 String[] n = new String[voices.size() + 1];
                 n[0] = "기본 목소리";
@@ -1188,6 +1217,167 @@ public final class MainActivity extends Activity {
         return prefs.getString("source", "en");
     }
 
+    // ---- 드래곤즈 크라운 해설 ----
+
+    private final Map<String, Uri> gameParts = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+    private boolean manyLines;
+
+    private static boolean korean(String name) {
+        return name.toUpperCase(Locale.ROOT).contains("_CK");
+    }
+
+    /** DRACRO.CPK(korean이 false)나 DRACRO_CK.CPK 조각들. 이름 순서대로다. */
+    private List<Uri> parts(boolean korean) {
+        List<Uri> l = new ArrayList<>();
+        for (Map.Entry<String, Uri> e : gameParts.entrySet()) if (korean(e.getKey()) == korean) l.add(e.getValue());
+        return l;
+    }
+
+    private void gameCard() {
+        LinearLayout c = ui.card(page);
+        c.addView(ui.title("드래곤즈 크라운 해설 더빙"));
+        ui.add(c, ui.note("일본어 해설을 그 목소리 그대로 한국어로 바꿉니다. 게임 파일 DRACRO.CPK와 DRACRO_CK.CPK를 함께 골라 주세요. 저장 공간이 1.5GB쯤 필요해요."), 6);
+        if (Narration.exists(Narrator.dir(app))) ui.add(c, ui.button("하던 해설 이어서 하기", true, v -> openNarration(0)), 10);
+        ui.add(c, ui.button("게임 파일 고르기", !Narration.exists(Narrator.dir(app)), v -> pick(PICK_GAME, "*/*", true)), 10);
+        if (!gameParts.isEmpty()) ui.add(c, ui.note((parts(false).isEmpty() ? "아직 없음: DRACRO.CPK" : "DRACRO.CPK 고름") + "\n"
+                + (parts(true).isEmpty() ? "아직 없음: DRACRO_CK.CPK" : "DRACRO_CK.CPK 고름")), 8);
+    }
+
+    private void pickedGame(List<Uri> us) {
+        for (Uri u : us) {
+            String n = Files.name(this, u);
+            if (n.toUpperCase(Locale.ROOT).contains("CPK")) gameParts.put(n, u);
+        }
+        show(2);
+        if (parts(false).isEmpty() || parts(true).isEmpty()) {
+            status((parts(true).isEmpty() ? "DRACRO_CK.CPK" : "DRACRO.CPK") + "도 골라 주세요", Ui.WARN);
+            return;
+        }
+        if (slow() == FAST) {
+            choose(NATURAL);
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("누구의 해설을 더빙할까요?").setItems(Narration.NAMES, (d, i) ->
+                new AlertDialog.Builder(this).setTitle(Narration.NAMES[i] + " 해설")
+                        .setMessage("성우의 목소리를 따라 만듭니다. 혼자 즐기는 용도로만 쓰고, 허락 없이 공개하거나 팔지 않아야 합니다.")
+                        .setNegativeButton("취소", null)
+                        .setPositiveButton("그렇게 할게요", (x, w) -> openNarration(Narration.IDS[i])).show()).show();
+    }
+
+    /** id가 0이면 전에 풀어 둔 해설을 이어서 연다. */
+    private void openNarration(int id) {
+        final File dir = Narrator.dir(app);
+        final Narration[] n = new Narration[1];
+        final Draft[] d = new Draft[1];
+        final VoiceStore.Voice[] v = new VoiceStore.Voice[1];
+        player.stop();
+        work("해설을 여는 중…", true, () -> {
+            app.draft = null;
+            app.narration = null;
+            if (id != 0) {
+                if (getFilesDir().getUsableSpace() < 1200L << 20) throw new IOException("저장 공간이 모자랍니다. 1.5GB쯤 비워 주세요");
+                withCpk(parts(false), s -> withCpk(parts(true), k -> {
+                    if (!Narration.prepare(s, k, id, dir, telling())) throw new Engine.Cancelled();
+                }));
+            }
+            n[0] = new Narration(dir);
+            d[0] = Draft.open(n[0].zip(), new File(getFilesDir(), "drafts"));
+            n[0].fill(d[0]);
+            v[0] = Narrator.voice(app, n[0], d[0], telling());
+        }, () -> {
+            app.narration = n[0];
+            app.zip = n[0].zip();
+            app.zipName = "해설 " + n[0].name() + ".zip";
+            app.draft = d[0];
+            prefs.edit().putString("voice", v[0].id).putInt("kind", kind() == FAST ? slow() : kind()).apply();
+            batchResult = "";
+            draftOpen = false;
+            show(2);
+            status("준비됐습니다. 처음 5줄부터 만들어 들어 보세요", Ui.OK);
+        });
+    }
+
+    private void narrationButtons(LinearLayout o, Narration n, Draft d) {
+        java.util.Set<String> first = new java.util.LinkedHashSet<>();
+        int all = 0;
+        for (Draft.Item t : d.items) {
+            if (t.ko.isEmpty()) continue;
+            all++;
+            if (first.size() < 5) first.add(t.file);
+        }
+        CheckBox mb = ui.check("대사마다 3번까지 만들어 가장 닮은 것 고르기 (느림)", manyLines);
+        mb.setOnCheckedChangeListener((b, on) -> manyLines = on);
+        ui.add(o, mb, 6);
+        ui.add(o, ui.note("만든 대사 " + n.made.size() + " / " + all), 8);
+        ui.add(o, ui.button("처음 5줄만 먼저 만들기", n.made.isEmpty(), v -> narrate(first, false)), 8);
+        ui.add(o, ui.button("전체 만들기", false, v -> narrate(null, false)), 8);
+        ui.add(o, ui.note("전체는 몇 시간이 걸립니다. 충전기를 꽂고 앱을 켜 두세요. 멈춰도 다시 누르면 이어집니다. 마음에 안 드는 줄은 ‘대사 보고 고치기’에서 그 줄만 다시 만들 수 있어요."), 8);
+        resultCard();
+        if (n.made.isEmpty()) return;
+        LinearLayout c = ui.card(page);
+        c.addView(ui.title("게임에 넣기"));
+        ui.add(c, ui.note("만든 대사는 한국어로, 나머지는 일본어 그대로 담습니다. 넣는 방법은 ZIP 안에 적혀 있어요."), 6);
+        ui.add(c, ui.button("스위치 모드로 저장", true, v -> saveAs(SAVE_MOD, "드래곤즈크라운_해설_" + n.name().replace(" ", "") + ".zip", "application/zip")), 10);
+    }
+
+    /** 해설을 만든다. only가 null이면 모두. again이면 전에 만든 것이 있어도 다시 만든다. */
+    private void narrate(java.util.Set<String> only, boolean again) {
+        final Narration n = app.narration;
+        final Draft d = app.draft;
+        final VoiceStore.Voice base = chosen();
+        if (n == null || d == null || base == null) return;
+        final int kind = kindFor(base, kind());
+        if (base.lang.equals("ja") && kind == FAST) { choose(NATURAL); return; }
+        if (!busy) workKind = kind;
+        final Batch.Options o = new Batch.Options();
+        o.exactLength = false;
+        o.tries = manyLines ? 3 : 1;
+        o.only = only;
+        o.again = again;
+        o.made = n::keep;
+        final Batch.Report[] rep = new Batch.Report[1];
+        player.stop();
+        work("준비하는 중…", true, () -> {
+            if (!n.zip().isFile()) throw new IOException("풀어 둔 해설이 없습니다. 게임 파일을 다시 골라 주세요");
+            d.save();
+            readyFor(kind);
+            Script sc = Script.parse(d.toTsv());
+            rep[0] = Batch.run(n.zip(), sc, synth(base, kind, again ? 3 : o.tries, again ? System.currentTimeMillis() & 0xFFFFFF : 0), o,
+                    Narrator.made(app), null, telling());
+        }, () -> {
+            Batch.Report r = rep[0];
+            StringBuilder t = new StringBuilder("이번에 만든 대사 " + r.made + "개");
+            if (r.reused > 0) t.append(", 전에 만든 것 ").append(r.reused).append("개");
+            if (r.scored > 0) t.append(String.format(Locale.ROOT, "\n닮은 정도 평균 %.2f", r.sum / r.scored));
+            if (r.low > 0) t.append("\n다른 목소리에 가까운 대사 ").append(r.low).append("개");
+            if (r.failed > 0) t.append("\n실패 ").append(r.failed).append("개: ").append(r.rows.stream().filter(x -> x.contains("\t실패\t")).findFirst().orElse("").replaceAll("\t+", " "));
+            batchResult = t.toString();
+            show(2);
+            if (r.failed > 0 && r.made + r.reused == 0) status("만들지 못했습니다", Ui.WARN);
+            else if (r.cancelled) status("멈췄습니다. 만든 것은 남아 있으니 다시 누르면 이어집니다", Ui.WARN);
+            else status(again ? "만들었습니다. ‘더빙 듣기’로 들어 보세요" : "다 만들었습니다. ‘대사 보고 고치기’에서 들어 보세요", Ui.OK);
+        });
+    }
+
+    private void playMade(String file) {
+        final Wav[] w = new Wav[1];
+        player.stop();
+        work("소리를 꺼내는 중…", false, () -> w[0] = Wav.parse(VoiceStore.readFile(app.narration.made.get(file))), () -> player.play(w[0].mono, w[0].sampleRate));
+    }
+
+    private void saveMod(Uri out) {
+        final Narration n = app.narration;
+        if (n == null) return;
+        final int[] put = new int[1];
+        work("모드 파일로 묶는 중…", false, () -> {
+            try (OutputStream w = Files.create(this, out)) {
+                put[0] = n.pack(w, Narrator.howTo(n, n.made.size()));
+            }
+        }, () -> status("한국어 대사 " + put[0] + "개를 담아 저장했습니다. ZIP을 풀어 나온 폴더를 SD카드의 mods 폴더에 넣으세요", Ui.OK));
+    }
+
+    // ---- 음성 꺼내기 ----
+
     /** 게임 묶음 파일에서 음성 꺼내기. */
     private void cpkCard() {
         LinearLayout c = ui.card(page);
@@ -1200,7 +1390,7 @@ public final class MainActivity extends Activity {
     private String cpkResult = "";
     private List<Uri> cpkParts = new ArrayList<>();
 
-    private static Cpk.Source source(java.nio.channels.FileChannel c) {
+    static Cpk.Source source(java.nio.channels.FileChannel c) {
         return new Cpk.Source() {
             @Override
             public long size() throws IOException { return c.size(); }
@@ -1222,11 +1412,11 @@ public final class MainActivity extends Activity {
         void run(Cpk c) throws Exception;
     }
 
-    private void withCpk(CpkJob j) throws Exception {
+    private void withCpk(List<Uri> parts, CpkJob j) throws Exception {
         List<android.os.ParcelFileDescriptor> open = new ArrayList<>();
         try {
             List<Cpk.Source> s = new ArrayList<>();
-            for (Uri u : cpkParts) {
+            for (Uri u : parts) {
                 android.os.ParcelFileDescriptor p = getContentResolver().openFileDescriptor(u, "r");
                 if (p == null) throw new IOException("파일을 열 수 없습니다");
                 open.add(p);
@@ -1251,7 +1441,7 @@ public final class MainActivity extends Activity {
     private void scanVoices() {
         final List<List<GameVoice.Item>> got = new ArrayList<>();
         cpkResult = "";
-        work("음성 파일을 찾는 중…", true, () -> withCpk(c -> {
+        work("음성 파일을 찾는 중…", true, () -> withCpk(cpkParts, c -> {
             got.add(GameVoice.scan(c, 100L << 20, telling()));
             if (cancelled) throw new Engine.Cancelled();
         }), () -> {
@@ -1271,7 +1461,7 @@ public final class MainActivity extends Activity {
 
     private void exportVoices(Uri out) {
         final int[] n = new int[1];
-        work("담는 중…", true, () -> withCpk(c -> {
+        work("담는 중…", true, () -> withCpk(cpkParts, c -> {
             try (OutputStream w = Files.create(this, out)) {
                 n[0] = GameVoice.export(c, cpkItems, w, telling());
             }
@@ -1291,6 +1481,7 @@ public final class MainActivity extends Activity {
             Files.copy(this, u, z);
             d[0] = Draft.open(z, new File(getFilesDir(), "drafts"));
         }, () -> {
+            app.narration = null;
             app.zip = z;
             app.zipName = name;
             app.draft = d[0];
@@ -1324,6 +1515,46 @@ public final class MainActivity extends Activity {
         });
     }
 
+    /** 이 모델만 남기고 다른 모델은 닫아 메모리를 비운다. */
+    private void readyFor(int kind) {
+        app.asr.close();
+        app.mt.close();
+        if (kind != HQ) app.hq.close();
+        if (kind != NATURAL) app.cb.close();
+        app.hq.step = learning;
+    }
+
+    /** 일괄 더빙에서 대사 하나를 만드는 일. base는 따로 고르지 않은 줄의 목소리. */
+    private Batch.Synth synth(VoiceStore.Voice base, int kind, int tries, long seed) {
+        final Map<String, VoiceStore.Voice> names = new HashMap<>();
+        for (VoiceStore.Voice v : app.voices.list()) names.put(v.name.toLowerCase(Locale.ROOT), v);
+        return new Batch.Synth() {
+            private VoiceStore.Voice of(String n) {
+                return n.isEmpty() ? base : names.get(n.toLowerCase(Locale.ROOT));
+            }
+
+            @Override
+            public float[] speak(String text, String voice, Wav orig) throws Exception {
+                VoiceStore.Voice v = of(voice);
+                Closest.Take t = Closest.find(maker(v, text, null, kind, orig), strengths(v, tries), seed, Similarity.VERY);
+                if (t == null || cancelled) throw new Engine.Cancelled();
+                return t.pcm;
+            }
+
+            @Override
+            public String voiceId(String voice) {
+                VoiceStore.Voice v = of(voice);
+                int k = kindFor(v, kind);
+                return v == null ? null : k == NATURAL ? v.id + " cb" + feel() : k == HQ ? v.id + " hq3" : v.id;
+            }
+
+            @Override
+            public double similarity(float[] speech, String voice) throws Exception {
+                return app.similarity.score(of(voice), speech, Engine.RATE);
+            }
+        };
+    }
+
     private void batch(Uri out) {
         final File copy = app.zip;
         final Draft d = app.draft;
@@ -1341,43 +1572,13 @@ public final class MainActivity extends Activity {
         batchResult = "";
         work("준비하는 중…", true, () -> {
             if (!copy.isFile()) throw new IOException("임시 파일이 지워졌습니다. ZIP을 다시 골라 주세요");
-            app.asr.close();
-            app.mt.close();
-            if (kind != HQ) app.hq.close();
-            if (kind != NATURAL) app.cb.close();
-            app.hq.step = learning;
+            readyFor(kind);
             sc[0] = Script.parse(d.toTsv());
             if (sc[0].lines.isEmpty()) throw new IOException("대본에 한국어 대사가 적힌 줄이 없습니다");
-            Map<String, VoiceStore.Voice> names = new HashMap<>();
-            for (VoiceStore.Voice v : app.voices.list()) names.put(v.name.toLowerCase(Locale.ROOT), v);
             File result = new File(getCacheDir(), "batch-out.zip");
             File done = new File(getFilesDir(), "batch");
             try {
-                Batch.Synth syn = new Batch.Synth() {
-                    private VoiceStore.Voice of(String n) {
-                        return n.isEmpty() ? base : names.get(n.toLowerCase(Locale.ROOT));
-                    }
-
-                    @Override
-                    public float[] speak(String text, String voice, Wav orig) throws Exception {
-                        VoiceStore.Voice v = of(voice);
-                        Closest.Take t = Closest.find(maker(v, text, null, kind, orig), strengths(v, o.tries), 0, Similarity.VERY);
-                        if (t == null || cancelled) throw new Engine.Cancelled();
-                        return t.pcm;
-                    }
-
-                    @Override
-                    public String voiceId(String voice) {
-                        VoiceStore.Voice v = of(voice);
-                        int k = kindFor(v, kind);
-                        return v == null ? null : k == NATURAL ? v.id + " cb" + feel() : k == HQ ? v.id + " hq3" : v.id;
-                    }
-
-                    @Override
-                    public double similarity(float[] speech, String voice) throws Exception {
-                        return app.similarity.score(of(voice), speech, Engine.RATE);
-                    }
-                };
+                Batch.Synth syn = synth(base, kind, o.tries, 0);
                 try (OutputStream w = new java.io.FileOutputStream(result)) {
                     rep[0] = Batch.run(copy, sc[0], syn, o, done, w, new Batch.Progress() {
                         @Override
@@ -1605,6 +1806,14 @@ public final class MainActivity extends Activity {
             });
             return;
         }
+        if (code == PICK_GAME) {
+            List<Uri> l = new ArrayList<>();
+            ClipData cd = d.getClipData();
+            if (cd != null) for (int i = 0; i < cd.getItemCount(); i++) l.add(cd.getItemAt(i).getUri());
+            else if (u != null) l.add(u);
+            pickedGame(l);
+            return;
+        }
         if (code == PICK_CPK) {
             cpkParts = new ArrayList<>();
             ClipData cd = d.getClipData();
@@ -1616,6 +1825,7 @@ public final class MainActivity extends Activity {
         }
         if (u == null) return;
         if (code == SAVE_CPK) exportVoices(u);
+        if (code == SAVE_MOD) saveMod(u);
         if (code == PICK_ORIGINAL) {
             final float[] x = spoken;
             if (x == null) return;

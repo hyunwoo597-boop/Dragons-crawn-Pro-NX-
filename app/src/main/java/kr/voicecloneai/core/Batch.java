@@ -48,6 +48,16 @@ public final class Batch {
         /** 한 대사를 몇 번까지 만들어 보고 고를지. */
         public int tries = 1;
         public boolean keepOthers = true;
+        /** 이 파일들만 만든다. null이면 모두. */
+        public Set<String> only;
+        /** 전에 만든 것이 있어도 다시 만든다. */
+        public boolean again;
+        /** 하나 만들 때마다 부른다. */
+        public Made made;
+    }
+
+    public interface Made {
+        void at(String file, File wav) throws IOException;
     }
 
     public static final class Report {
@@ -184,16 +194,17 @@ public final class Batch {
             List<ZipEntry> todo = new ArrayList<>();
             Set<Script.Line> used = new HashSet<>();
             for (ZipEntry e : all) {
+                if (o.only != null && !o.only.contains(e.getName())) continue;
                 Script.Line l = isWav(e.getName()) ? script.find(e.getName()) : null;
                 if (l != null) {
                     todo.add(e);
                     used.add(l);
                 }
             }
-            for (Script.Line l : script.lines.values()) if (!used.contains(l)) rep.unused.add(l.file);
+            if (o.only == null) for (Script.Line l : script.lines.values()) if (!used.contains(l)) rep.unused.add(l.file);
 
             // 1단계: 한 파일씩 만들어 저장한다. 중단돼도 여기까지는 남는다.
-            java.util.Map<String, File> ready = new java.util.HashMap<>();
+            java.util.Map<String, File> ready = new java.util.HashMap<>(), same = new java.util.HashMap<>();
             for (int i = 0; i < todo.size(); i++) {
                 if (p.cancelled()) {
                     rep.cancelled = true;
@@ -208,19 +219,30 @@ public final class Batch {
                     if (id == null) throw new IOException("목소리를 찾을 수 없음: " + l.voice);
                     String h = hash(e.getName(), e.getCrc(), e.getSize(), l.text, id, o.exactLength, o.maxSpeed, o.tries);
                     File ok = new File(cache, h + ".wav"), cutMark = new File(cache, h + ".cut"), sim = new File(cache, h + ".sim");
-                    if (ok.isFile()) rep.reused++;
+                    if (ok.isFile() && !o.again) rep.reused++;
                     else {
                         Wav orig = wav(z, e);
-                        boolean[] cut = new boolean[1];
-                        float[] speech = synth.speak(l.text, l.voice, orig);
-                        double q = synth.similarity(speech, l.voice);
-                        byte[] made = conform(speech, orig, o, cut);
-                        if (!Double.isNaN(q)) save(sim, String.format(Locale.ROOT, "%.3f", q).getBytes(StandardCharsets.UTF_8));
-                        if (cut[0]) save(cutMark, new byte[0]);
-                        save(ok, made);
-                        rep.made++;
+                        // 같은 대사를 여러 번 읽는 해설은 한 번만 만든다
+                        File twin = o.exactLength ? null : same.get(id + "\0" + l.text);
+                        if (twin != null) {
+                            save(ok, load(twin));
+                            File s = new File(twin.getPath().replaceAll("wav$", "sim"));
+                            if (s.isFile()) save(sim, load(s));
+                            rep.reused++;
+                        } else {
+                            boolean[] cut = new boolean[1];
+                            float[] speech = synth.speak(l.text, l.voice, orig);
+                            double q = synth.similarity(speech, l.voice);
+                            byte[] made = conform(speech, orig, o, cut);
+                            if (!Double.isNaN(q)) save(sim, String.format(Locale.ROOT, "%.3f", q).getBytes(StandardCharsets.UTF_8));
+                            if (cut[0]) save(cutMark, new byte[0]);
+                            save(ok, made);
+                            rep.made++;
+                        }
                     }
+                    same.put(id + "\0" + l.text, ok);
                     ready.put(e.getName(), ok);
+                    if (o.made != null) o.made.at(e.getName(), ok);
                     state = "완료";
                     if (sim.isFile()) {
                         like = new String(load(sim), StandardCharsets.UTF_8);
@@ -245,6 +267,7 @@ public final class Batch {
                 }
                 rep.rows.add(e.getName() + "\t" + state + "\t" + like + "\t" + note.replaceAll("[\\t\\r\\n]+", " "));
             }
+            if (out == null) return rep;
             p.at(todo.size(), todo.size(), "ZIP 만드는 중");
 
             // 2단계: 원본과 같은 구조로 묶는다. 실패한 파일은 원본을 넣는다.

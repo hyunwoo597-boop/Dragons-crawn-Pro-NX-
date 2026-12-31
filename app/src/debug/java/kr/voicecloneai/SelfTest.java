@@ -143,9 +143,73 @@ public final class SelfTest extends BroadcastReceiver {
         });
     }
 
+    /** 지어낸 게임 파일로 해설을 풀고 목소리를 만들어 화면에 띄울 준비를 한다. 만들기는 화면에서 눌러 본다. */
+    private static void game(App app) {
+        app.work(() -> {
+            kr.voicecloneai.core.Wav w = kr.voicecloneai.core.Wav.parse(asset(app, "jfk.wav"));
+            float[] x = kr.voicecloneai.core.Dsp.resample(w.mono, w.sampleRate, 48000);
+            java.io.File a = new java.io.File(app.getCacheDir(), "a.cpk"), k = new java.io.File(app.getCacheDir(), "k.cpk");
+            FakeGame.write(a, k, 70000, kr.voicecloneai.core.Narration.cues(), 1045,
+                    new float[][]{java.util.Arrays.copyOfRange(x, 0, 48000 * 7), java.util.Arrays.copyOfRange(x, 48000 * 3, 48000 * 10)},
+                    new String[]{"어둠이 내리면 성문이 닫힌다.", "그 전에 반드시 돌아와야 한다.", "「어둠이 내리면」\n성문이 닫힌다.", "어둠이 내리면 성문이 닫힌다.", "그 전에 반드시 돌아와야 한다."});
+            kr.voicecloneai.core.Batch.Progress p = new kr.voicecloneai.core.Batch.Progress() {
+                @Override
+                public void at(int n, int t, String what) { }
+
+                @Override
+                public boolean cancelled() { return false; }
+            };
+            long t0 = System.currentTimeMillis();
+            try (java.io.FileInputStream s = new java.io.FileInputStream(a); java.io.FileInputStream t = new java.io.FileInputStream(k)) {
+                kr.voicecloneai.core.Narration.prepare(new kr.voicecloneai.core.Cpk(MainActivity.source(s.getChannel())), new kr.voicecloneai.core.Cpk(MainActivity.source(t.getChannel())), 70000, Narrator.dir(app), p);
+            }
+            kr.voicecloneai.core.Narration n = new kr.voicecloneai.core.Narration(Narrator.dir(app));
+            kr.voicecloneai.core.Draft d = kr.voicecloneai.core.Draft.open(n.zip(), new java.io.File(app.getFilesDir(), "drafts"));
+            n.fill(d);
+            VoiceStore.Voice v = Narrator.voice(app, n, d, p);
+            Log.i(TAG, "game " + (System.currentTimeMillis() - t0) + "ms " + d.items.size() + " " + d.items.get(2).ko + " | " + v.name);
+            app.getSharedPreferences("app", 0).edit().putString("voice", v.id).apply();
+            app.narration = n;
+            app.zip = n.zip();
+            app.zipName = "해설.zip";
+            app.draft = d;
+            app.testDraft = true;
+        }, e -> {
+            if (e == null) Log.i(TAG, "GAME_OK");
+            else Log.e(TAG, "GAME_BAD", e);
+        });
+    }
+
+    /** 화면에서 만든 대사가 모드 파일에 들어가는지 본다. */
+    private static void pack(App app) {
+        app.work(() -> {
+            kr.voicecloneai.core.Narration n = new kr.voicecloneai.core.Narration(Narrator.dir(app));
+            java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+            int put = n.pack(o, Narrator.howTo(n, n.made.size()));
+            Log.i(TAG, "game pack " + put + " " + o.size());
+            for (java.util.Map.Entry<String, java.io.File> f : n.made.entrySet()) {
+                kr.voicecloneai.core.Wav w = kr.voicecloneai.core.Wav.parse(VoiceStore.readFile(f.getValue()));
+                Log.i(TAG, "game " + f.getKey() + " " + w.describe() + " " + w.seconds() + "s | " + app.asr.run(w.mono, w.sampleRate, "ko").text);
+            }
+            app.asr.close();
+            if (put != 5) throw new IllegalStateException("넣은 수가 다름");
+        }, e -> {
+            if (e == null) Log.i(TAG, "PACK_OK");
+            else Log.e(TAG, "PACK_BAD", e);
+        });
+    }
+
     @Override
     public void onReceive(Context c, Intent in) {
         App app = (App) c.getApplicationContext();
+        if (in.hasExtra("game")) {
+            game(app);
+            return;
+        }
+        if (in.hasExtra("pack")) {
+            pack(app);
+            return;
+        }
         if (in.hasExtra("hq")) {
             hq(app);
             return;

@@ -21,7 +21,7 @@ jobs:
       - name: 핵심 코드 시험
         run: |
           mkdir -p /tmp/ct
-          javac -encoding UTF-8 -d /tmp/ct app/src/main/java/kr/voicecloneai/core/*.java coretest/CoreTest.java
+          javac -encoding UTF-8 -d /tmp/ct app/src/main/java/kr/voicecloneai/core/*.java app/src/debug/java/kr/voicecloneai/FakeGame.java coretest/CoreTest.java
           java -Dfile.encoding=UTF-8 -cp /tmp/ct CoreTest
       - name: 안드로이드 도구
         run: |
@@ -117,7 +117,7 @@ jobs:
           "$BT/apksigner" verify "$APK"
           if unzip -l "$APK" | grep -q telemetry; then echo "텔레메트리 파일이 들어 있음"; exit 1; fi
           "$BT/zipalign" -c -P 16 4 "$APK"
-          cp "$APK" VoiceCloneAI-0.9.1-test.apk
+          cp "$APK" VoiceCloneAI-1.0.0-test.apk
           gradle --no-daemon -q -Pabi=x86_64 assembleDebug
           mkdir -p emu && cp app/build/outputs/apk/debug/*.apk emu/emulator-x86_64.apk
       - uses: actions/upload-artifact@v4
@@ -127,17 +127,17 @@ jobs:
           retention-days: 1
       - uses: actions/upload-artifact@v4
         with:
-          name: VoiceCloneAI-0.9.1
-          path: VoiceCloneAI-0.9.1-test.apk
+          name: VoiceCloneAI-1.0.0
+          path: VoiceCloneAI-1.0.0-test.apk
   smoke:
     needs: apk
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: VoiceCloneAI-0.9.1
+          name: VoiceCloneAI-1.0.0
       - uses: actions/download-artifact@v4
         with:
           name: emulator-only
@@ -176,4 +176,4 @@ jobs:
           disk-size: 12G
           cores: 4
           disable-animations: true
-          script: tools/smoke.sh emulator-x86_64.apk VoiceCloneAI-0.9.1-test.apk
+          script: tools/smoke.sh emulator-x86_64.apk VoiceCloneAI-1.0.0-test.apk

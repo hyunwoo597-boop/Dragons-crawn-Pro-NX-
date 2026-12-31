@@ -75,6 +75,28 @@ if [ -f chatterbox-mtl-q8_0.gguf ]; then
     adb shell am start -W -n $P/kr.voicecloneai.MainActivity > /dev/null; sleep 4
     adb shell input tap $(sed -n 2p taps.txt); sleep 2; shot cb_speak; adb shell input tap $(sed -n 3p taps.txt); sleep 2
     adb shell input swipe $((W / 2)) $((H * 7 / 10)) $((W / 2)) $((H * 3 / 10)) 300; sleep 2; shot cb_batch
+    # 드래곤즈 크라운 해설: 지어낸 게임 파일을 풀고, 화면에서 5줄을 만들고, 모드 파일로 묶는다
+    adb shell input keyevent HOME; sleep 2
+    adb shell am broadcast -n $P/kr.voicecloneai.SelfTest --ez game true
+    for _ in $(seq 1 100); do sleep 3; adb logcat -d -s VCA_SELFTEST | grep -qE 'GAME_OK|GAME_BAD' && break; done
+    adb logcat -d -s VCA_SELFTEST | grep -E 'game|GAME_' -A6
+    adb logcat -d -s VCA_SELFTEST | grep -q GAME_OK || { crash; exit 1; }
+    adb shell am start -W -n $P/kr.voicecloneai.MainActivity > /dev/null; sleep 4; shot game
+    find_text() { adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml | python3 -c "
+import re,sys
+m=[x for x in re.findall(r'text=\"([^\"]*)\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"',sys.stdin.read()) if sys.argv[1] in x[0]]
+if m: x=m[0]; print((int(x[1])+int(x[3]))//2,(int(x[2])+int(x[4]))//2)" "$1"; }
+    for _ in 1 2 3; do at=$(find_text '처음 5줄만'); [ -n "$at" ] && break; adb shell input swipe $((W / 2)) $((H * 7 / 10)) $((W / 2)) $((H * 4 / 10)) 300; sleep 2; done
+    [ -n "$at" ] || { echo "5줄 단추를 찾지 못함"; exit 1; }
+    adb shell input tap $at; sleep 20; shot game_busy; done5=
+    for _ in $(seq 1 120); do sleep 5; done5=$(find_text '다 만들었습니다'); [ -n "$done5" ] && break; done
+    adb shell input swipe $((W / 2)) $((H * 7 / 10)) $((W / 2)) $((H * 3 / 10)) 300; sleep 2; shot game_done
+    [ -n "$done5" ] || { echo "해설 5줄을 만들지 못함"; crash; exit 1; }
+    adb shell am broadcast -n $P/kr.voicecloneai.SelfTest --ez pack true
+    for _ in $(seq 1 60); do sleep 3; adb logcat -d -s VCA_SELFTEST | grep -qE 'PACK_OK|PACK_BAD' && break; done
+    adb logcat -d -s VCA_SELFTEST | grep -E 'game|PACK_' -A6 | tail -20
+    adb logcat -d -s VCA_SELFTEST | grep -q PACK_OK || { crash; exit 1; }
+    at=$(find_text '대사 보고 고치기'); [ -n "$at" ] && adb shell input tap $at; sleep 3; shot game_lines
 fi
 # 고품질 엔진 시험: 위와 같은 방법
 if [ -f qwen-talker-0.6b-base-Q8_0.gguf ]; then

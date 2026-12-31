@@ -17,6 +17,33 @@ public final class Say {
         return (Phrases.isJapanese(s) ? "[ja]" : "[ko]") + Normalizer.normalize(s.toLowerCase(Locale.ROOT), Normalizer.Form.NFKD);
     }
 
+    private static final String[] ONE = {"", "한", "두", "세", "네", "다섯", "여섯", "일곱", "여덟", "아홉"}, TEN = {"", "열", "스물", "서른", "마흔", "쉰", "예순", "일흔", "여든", "아흔"},
+            SINO = {"", "일", "이", "삼", "사", "오", "육", "칠", "팔", "구"};
+
+    /** 숫자를 읽는 대로 적는다. 3개 → 세 개, 70세 → 칠십 세. */
+    public static String numbers(String s) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+)\\s*(개|명|번|마리|권|가지|시간|살|곳|배|차례|사람)?").matcher(s);
+        StringBuffer b = new StringBuffer();
+        while (m.find()) {
+            String d = m.group(1), u = m.group(2);
+            if (d.length() > 4) continue;
+            int n = Integer.parseInt(d);
+            String r;
+            if (u != null && n > 0 && n < 100) r = (n == 20 ? "스무" : TEN[n / 10] + ONE[n % 10]) + " " + u;
+            else {
+                r = n == 0 ? "영" : "";
+                String[] place = {"천", "백", "십", ""};
+                for (int i = 0, k = 1000; i < 4; i++, k /= 10) {
+                    int x = n / k % 10;
+                    if (x > 0) r += (x == 1 && i < 3 ? "" : SINO[x]) + place[i];
+                }
+                r += u != null ? " " + u : m.end() < s.length() && Character.isLetter(s.charAt(m.end())) ? " " : "";
+            }
+            m.appendReplacement(b, java.util.regex.Matcher.quoteReplacement(r));
+        }
+        return m.appendTail(b).toString();
+    }
+
     public static int letters(String s) {
         int n = 0;
         for (int i = 0; i < s.length(); i++) if (Character.isLetterOrDigit(s.charAt(i))) n++;

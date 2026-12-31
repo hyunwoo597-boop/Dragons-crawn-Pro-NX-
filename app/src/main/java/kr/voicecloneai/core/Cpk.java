@@ -93,6 +93,17 @@ public final class Cpk {
         return b;
     }
 
+    public Entry find(String path) throws IOException {
+        for (Entry e : entries) if (e.path.equalsIgnoreCase(path)) return e;
+        throw new IOException("이 CPK에는 " + path + " 파일이 없습니다");
+    }
+
+    /** 압축하지 않은 파일의 일부만 읽는다. */
+    public byte[] part(Entry e, long at, int n) throws IOException {
+        if (at < 0 || at + n > e.stored) throw new IOException("파일이 짧습니다: " + e.path);
+        return get(e.offset + at, n);
+    }
+
     public byte[] read(Entry e) throws IOException {
         if (e.stored > 256L << 20) throw new IOException("너무 큰 파일입니다: " + e.path);
         byte[] b = get(e.offset, (int) e.stored);
@@ -193,7 +204,7 @@ public final class Cpk {
             }
             ByteBuffer p = ByteBuffer.wrap(b);
             try {
-                first = p.getInt(8) + 8;
+                first = (p.getShort(10) & 0xFFFF) + 8;   // 앞의 두 바이트는 판 번호
                 strings = p.getInt(12) + 8;
                 data = p.getInt(16) + 8;
                 int cols = p.getShort(24) & 0xFFFF;
@@ -246,6 +257,37 @@ public final class Cpk {
         public String string(int row, String column) {
             int[] c = columns.get(column);
             return c == null || c[0] != 10 || row >= rows ? "" : text(ByteBuffer.wrap(b).getInt(at(row, c)));
+        }
+
+        /** 숫자를 그 자리에서 고친다. */
+        public void set(int row, String column, long v) throws IOException {
+            int[] c = columns.get(column);
+            if (c == null || c[0] > 7 || c[2] != 1 || row >= rows) throw new IOException("고칠 수 없는 칸입니다: " + column);
+            for (int i = SIZE[c[0]] - 1, p = at(row, c); i >= 0; i--, v >>= 8) b[p + i] = (byte) v;
+        }
+
+        /** 모든 줄을 같은 숫자로 고친다. 줄마다 적지 않고 한 번만 적어 둔 칸에도 쓴다. */
+        public void setAll(String column, long v) throws IOException {
+            int[] c = columns.get(column);
+            if (c == null || c[0] > 7) throw new IOException("고칠 수 없는 칸입니다: " + column);
+            for (int r = 0; r < (c[2] == 1 ? rows : 1); r++) {
+                long x = v;
+                for (int i = SIZE[c[0]] - 1, p = at(r, c); i >= 0; i--, x >>= 8) b[p + i] = (byte) x;
+            }
+        }
+
+        /** 자료를 같은 길이의 다른 자료로 바꾼다. */
+        public void set(int row, String column, byte[] v) throws IOException {
+            int[] c = columns.get(column);
+            if (c == null || c[0] != 11 || row >= rows) throw new IOException("고칠 수 없는 칸입니다: " + column);
+            ByteBuffer p = ByteBuffer.wrap(b);
+            int q = at(row, c), a = data + p.getInt(q);
+            if (p.getInt(q + 4) != v.length) throw new IOException("길이가 달라 바꿀 수 없습니다: " + column);
+            System.arraycopy(v, 0, b, a, v.length);
+        }
+
+        public byte[] packet() {
+            return b;
         }
 
         /** 표 안에 든 자료. 없으면 빈 배열. */

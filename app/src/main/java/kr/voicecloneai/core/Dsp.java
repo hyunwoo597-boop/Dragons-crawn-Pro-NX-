@@ -9,23 +9,35 @@ public final class Dsp {
         if (from == to || x.length == 0) return x.clone();
         int n = (int) Math.max(1, Math.round(x.length * (double) to / from));
         float[] y = new float[n];
-        double step = (double) from / to;
         double cut = Math.min(1.0, (double) to / from) * 0.96;
-        int half = (int) Math.ceil(24 / cut);
+        int half = (int) Math.ceil(24 / cut), g = gcd(from, to), up = to / g, down = from / g;
+        // 같은 어긋남이 up개마다 되풀이되므로 창은 한 번씩만 계산한다
+        double[][] table = new double[Math.min(up, n)][];
         for (int i = 0; i < n; i++) {
-            double c = i * step;
-            int a = (int) Math.ceil(c - half), b = (int) Math.floor(c + half);
-            double sum = 0, norm = 0;
-            for (int j = a; j <= b; j++) {
-                double t = c - j, w = 0.5 + 0.5 * Math.cos(Math.PI * t / half);
-                double u = Math.PI * t * cut;
-                double h = (Math.abs(u) < 1e-9 ? 1 : Math.sin(u) / u) * w * w;
-                norm += h;
-                if (j >= 0 && j < x.length) sum += x[j] * h;
+            long at = (long) i * down;
+            int whole = (int) (at / up), phase = (int) (at % up), k = i % up;
+            double[] h = table[k];
+            if (h == null) {
+                h = table[k] = new double[2 * half + 2];
+                double norm = 0;
+                for (int j = 0; j < h.length; j++) {
+                    double t = (double) phase / up + half - j;
+                    if (Math.abs(t) > half) continue;
+                    double w = 0.5 + 0.5 * Math.cos(Math.PI * t / half), u = Math.PI * t * cut;
+                    norm += h[j] = (Math.abs(u) < 1e-9 ? 1 : Math.sin(u) / u) * w * w;
+                }
+                for (int j = 0; j < h.length; j++) h[j] /= norm;
             }
-            y[i] = (float) (sum / norm);
+            double sum = 0;
+            int first = whole - half;
+            for (int j = Math.max(0, -first), e = Math.min(h.length, x.length - first); j < e; j++) sum += x[first + j] * h[j];
+            y[i] = (float) sum;
         }
         return y;
+    }
+
+    private static int gcd(int a, int b) {
+        return b == 0 ? a : gcd(b, a % b);
     }
 
     public static double rms(float[] x) {
