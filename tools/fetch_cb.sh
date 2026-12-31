@@ -25,5 +25,5 @@ one() {   # one <abi> <이름> [CMake 옵션]
 }
 one arm64-v8a vccb
 one arm64-v8a vccb_dot -DGGML_CPU_ARM_ARCH=armv8.2-a+fp16+dotprod   # 2018년 이후 대부분의 폰
-[[ "${ABIS:-}" != *x86_64* ]] || one x86_64 vccb -DGGML_SSE42=ON -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON
+[[ "${ABIS:-}" != *x86_64* ]] || one x86_64 vccb -DGGML_AVX512=OFF -DGGML_SSE42=ON -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON
 ls -la "$OUT"/jniLibs/*

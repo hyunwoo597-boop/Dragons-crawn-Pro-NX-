@@ -60,10 +60,10 @@ def row(n,m,f,**k):
             if y is None: continue
             z=measure(y,24000,t);z['sim']=float(p@print_(y,24000)) if len(y)>30000 else float('nan')
             print('ROW\t%s\t%s\t%d\t%d\t'%(n,s,i,seed)+'\t'.join('%s=%.3f'%q for q in z.items()),flush=True)
-for st,pr in ((6,0),(4,0),(3,0),(4,6),(3,5)):
-    m=CB('cb-q8_0.gguf','co-q8_0.gguf',st,pr);m.voice(ref,11000,'v.gguf');n='%d단계 원본%d초'%(st,pr or 10);row(n,m,'v.gguf')
+for st,ps in ((6,0),(4,0),(3,0),(4,6),(3,5)):
+    m=CB('cb-q8_0.gguf','co-q8_0.gguf',st,ps);m.voice(ref,11000,'v.gguf');n='%d단계 원본%d초'%(st,ps or 10);row(n,m,'v.gguf')
     print('OUT',n,'문장당 %.1f초, 메모리 %dMB'%(np.mean(m.ms)/1000,m.mem),flush=True)
-    if st==4 and pr==0: M=m
+    if st==4 and ps==0: M=m
     else: m.close()
 m=M;A=1001+who*2;C={}
 for k in ['ITH_NEU_XX','TAI_NEU_XX','IWW_NEU_XX','DFA_NEU_XX','IEO_NEU_XX','IEO_ANG_HI','IEO_SAD_HI','IEO_FEA_HI','IEO_HAP_HI']:
