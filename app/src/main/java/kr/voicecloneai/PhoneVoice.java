@@ -72,12 +72,7 @@ final class PhoneVoice implements java.io.Closeable {
         for (TextToSpeech.EngineInfo e : engines) {
             String who = e.name.contains("google") ? "구글" : e.name.contains("samsung") || e.name.contains("SMT") ? "삼성" : e.label;
             try (PhoneVoice p = new PhoneVoice(c, e.name)) {
-                Set<Voice> all = null;
-                try {
-                    all = p.tts.getVoices();
-                } catch (RuntimeException ignored) {
-                    // 목록을 주지 못하는 음성 앱이 있다
-                }
+                Set<Voice> all = p.voices();
                 List<Voice> l = new ArrayList<>();
                 if (all != null) for (Voice v : all) {
                     if (v == null || !same(v.getLocale(), lang) || v.isNetworkConnectionRequired()) continue;
@@ -85,6 +80,9 @@ final class PhoneVoice implements java.io.Closeable {
                     l.add(v);
                 }
                 l.sort((a, b) -> a.getName().compareTo(b.getName()));
+                int mine = 0;
+                if (all != null) for (Voice v : all) if (v != null && same(v.getLocale(), lang)) mine++;
+                android.util.Log.i("VCA_PHONE", e.name + " 모두 " + (all == null ? -1 : all.size()) + " 이 언어 " + mine + " 쓸 수 있음 " + l.size());
                 for (int i = 0; i < l.size(); i++) o.add(new Kind(e.name, l.get(i).getName(), who + " 목소리 " + (i + 1)));
                 // 목록이 없더라도 언어를 할 줄 안다고 하면 기본 목소리로 쓴다
                 if ((all == null || all.isEmpty()) && p.tts.isLanguageAvailable(lang) >= TextToSpeech.LANG_AVAILABLE) o.add(new Kind(e.name, "", who + " 기본 목소리"));
@@ -93,6 +91,21 @@ final class PhoneVoice implements java.io.Closeable {
             }
         }
         return o;
+    }
+
+    /** 연결 직후에는 목록이 비어 있는 음성 앱이 있어 조금 기다린다. */
+    private Set<Voice> voices() {
+        Set<Voice> all = null;
+        for (int i = 0; i < 12; i++) {
+            try {
+                all = tts.getVoices();
+            } catch (RuntimeException ignored) {
+                // 목록을 주지 못하는 음성 앱이 있다
+            }
+            if (all != null && !all.isEmpty()) break;
+            android.os.SystemClock.sleep(400);
+        }
+        return all;
     }
 
     private static boolean same(Locale a, Locale b) {
@@ -109,7 +122,7 @@ final class PhoneVoice implements java.io.Closeable {
             if (k.voice.isEmpty()) p.tts.setLanguage(lang);
             else {
                 Voice hit = null;
-                Set<Voice> all = p.tts.getVoices();
+                Set<Voice> all = p.voices();
                 if (all != null) for (Voice v : all) if (v.getName().equals(k.voice)) hit = v;
                 if (hit == null || p.tts.setVoice(hit) != TextToSpeech.SUCCESS) throw new IOException("고른 폰 목소리를 찾을 수 없습니다. 다시 골라 주세요");
             }

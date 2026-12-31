@@ -11,11 +11,13 @@ import re,sys
 m=[x for x in re.findall(r'text=\"([^\"]*)\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"',sys.stdin.read()) if sys.argv[1] in x[0]]
 if m: x=m[0]; print((int(x[1])+int(x[3]))//2,(int(x[2])+int(x[4]))//2)" "$1"; }
 hunt() { local at; for _ in 1 2 3 4 5; do at=$(find_text "$1"); [ -n "$at" ] && { echo $at; return 0; }; adb shell input swipe $((W / 2)) $((H * 6 / 10)) $((W / 2)) $((H * 4 / 10)) 300 < /dev/null; sleep 2; done; return 1; }
-wait_log() { for _ in $(seq 1 "$2"); do sleep 3; adb logcat -d -s VCA_SELFTEST | grep -qE "$1_OK|$1_BAD" && break; done; adb logcat -d -s VCA_SELFTEST | tail -25; adb logcat -d -s VCA_SELFTEST | grep -q "$1_OK" || { crash; exit 1; }; adb logcat -c; }
+wait_log() { for _ in $(seq 1 "$2"); do sleep 3; adb logcat -d -s VCA_SELFTEST | grep -qE "$1_OK|$1_BAD" && break; done; adb logcat -d -s VCA_SELFTEST VCA_PHONE | tail -25; adb logcat -d -s VCA_SELFTEST | grep -q "$1_OK" || { crash; exit 1; }; adb logcat -c; }
 adb install -r "$1" || exit 1
 adb install -r "$2" || exit 1
 read -r W H < <(adb shell wm size | tail -1 | sed 's/.*: //' | tr 'x' ' ' | tr -d '\r')
-adb shell monkey -p com.reecedunn.espeak -c android.intent.category.LAUNCHER 1 > /dev/null; sleep 25; shot espeak
+adb root; sleep 5; adb wait-for-device
+adb shell am start -n com.reecedunn.espeak/.DownloadVoiceData; sleep 20   # 앱에 든 음성 자료를 푼다
+adb shell monkey -p com.reecedunn.espeak -c android.intent.category.LAUNCHER 1 > /dev/null; sleep 5; shot espeak
 adb logcat -c
 adb shell am start -W -n $P/kr.voicecloneai.MainActivity > /dev/null; sleep 5
 adb shell run-as $P sh -c "'mkdir -p files/model; for f in backbone decoder voice-encoder; do echo x > files/model/neutts-\$f-q8_0.gguf; done'"
