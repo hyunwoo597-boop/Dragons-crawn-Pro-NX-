@@ -138,3 +138,21 @@ index 4c8d0b8..d376383 100644
  
      // llama.cpp sampling (common_params_sampling defaults).  Segment i of a
      // long text uses seed + i (a random seed stays random); the seed also
+diff --git a/src/ops/lm_attn.cpp b/src/ops/lm_attn.cpp
+index b679ef6..542a45d 100644
+--- a/src/ops/lm_attn.cpp
++++ b/src/ops/lm_attn.cpp
+@@ -44,11 +44,8 @@ ggml_tensor * codec_op_attn_ct(
+     auto heads = [&](ggml_tensor * x) {   // [inner, t, n] -> [head_dim, t, n_heads, n] view
+         return ggml_permute(ctx, ggml_reshape_4d(ctx, x, head_dim, n_heads, t, nb), 0, 2, 1, 3);
+     };
+-    ggml_tensor * fa = ggml_flash_attn_ext(ctx, heads(q_ct), heads(k_ct), heads(v_ct), nullptr, scale, 0.0f, 0.0f);
+-    ggml_flash_attn_ext_set_prec(fa, GGML_PREC_F32);
+-    if (codec_graph_backend_supports(fa)) {
+-        return ggml_reshape_3d(ctx, fa, inner, t, nb);   // fa: [head_dim, n_heads, t, n]
+-    }
++    // CPU: ggml's flash attention walks the rows one dot product at a time; the
++    // composite below goes through the blocked matrix product and is far faster.
+     // Composite: the sequences ride along as extra heads.
+     auto folded = [&](ggml_tensor * x) {
+         return ggml_reshape_3d(ctx, ggml_cont(ctx, heads(x)), head_dim, t, n_heads * nb);
