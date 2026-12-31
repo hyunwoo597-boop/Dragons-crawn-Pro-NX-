@@ -1,0 +1,140 @@
+diff --git a/cmake/SetupTtsBackbone.cmake b/cmake/SetupTtsBackbone.cmake
+index 6e95bc0..86d8f51 100644
+--- a/cmake/SetupTtsBackbone.cmake
++++ b/cmake/SetupTtsBackbone.cmake
+@@ -21,9 +21,10 @@
+ 
+ include(ExternalProject)
+ 
++set(TTSBACKBONE_NAME "ttsbackbone" CACHE STRING "library name")
+ set(_ll_dir "${CMAKE_CURRENT_SOURCE_DIR}/common/third-party/llama.cpp")
+ set(TTS_BACKBONE_SO
+-    "${CMAKE_BINARY_DIR}/ttsbackbone/${CMAKE_SHARED_LIBRARY_PREFIX}ttsbackbone${CMAKE_SHARED_LIBRARY_SUFFIX}")
++    "${CMAKE_BINARY_DIR}/ttsbackbone/${CMAKE_SHARED_LIBRARY_PREFIX}${TTSBACKBONE_NAME}${CMAKE_SHARED_LIBRARY_SUFFIX}")
+ # What consumers link: the import library on Windows, the library elsewhere.
+ if(WIN32)
+     set(TTS_BACKBONE_LIB
+@@ -77,6 +78,7 @@ ExternalProject_Add(ttsbackbone
+     LIST_SEPARATOR  |
+     CMAKE_ARGS
+         -DLLAMA_DIR=${_ll_dir}
++        -DTTSBACKBONE_NAME=${TTSBACKBONE_NAME}
+         -DTTSBACKBONE_OUTPUT_DIR=${CMAKE_BINARY_DIR}/ttsbackbone
+         -DCMAKE_BUILD_TYPE=Release
+         -DBUILD_SHARED_LIBS=OFF
+@@ -103,7 +105,7 @@ ExternalProject_Add(ttsbackbone
+ # runs its own parallelism (Ninja: every core, whatever the outer -j), so side
+ # by side the two compile loads add up and a 16 GB machine runs out of memory.
+ # One after the other takes about as long, both being CPU-bound.
+-add_dependencies(ttsbackbone codec_shared)
++add_dependencies(ttsbackbone codec)
+ 
+ # Exported for the tts-cli target.  `common` is added so the runner can
+ # include common.h / sampling.h (the common_sampler API).
+diff --git a/cmake/ttsbackbone/CMakeLists.txt b/cmake/ttsbackbone/CMakeLists.txt
+index 1f0465c..9442883 100644
+--- a/cmake/ttsbackbone/CMakeLists.txt
++++ b/cmake/ttsbackbone/CMakeLists.txt
+@@ -9,6 +9,7 @@ cmake_minimum_required(VERSION 3.16)
+ project(ttsbackbone C CXX)
+ 
+ set(LLAMA_DIR "" CACHE PATH "llama.cpp source directory")
++set(TTSBACKBONE_NAME "ttsbackbone" CACHE STRING "library name")
+ set(TTSBACKBONE_OUTPUT_DIR "${CMAKE_BINARY_DIR}" CACHE PATH "where libttsbackbone goes")
+ 
+ add_subdirectory("${LLAMA_DIR}" llama EXCLUDE_FROM_ALL)
+@@ -24,6 +25,7 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/ttsbackbone.c" "")
+ add_library(ttsbackbone SHARED "${CMAKE_CURRENT_BINARY_DIR}/ttsbackbone.c")
+ set_target_properties(ttsbackbone PROPERTIES
+     LINKER_LANGUAGE CXX
++    OUTPUT_NAME "${TTSBACKBONE_NAME}"
+     LIBRARY_OUTPUT_DIRECTORY "${TTSBACKBONE_OUTPUT_DIR}")
+ target_link_libraries(ttsbackbone PRIVATE llama llama-common)
+ 
+@@ -62,5 +64,5 @@ else()
+     set(_exports "${CMAKE_CURRENT_BINARY_DIR}/ttsbackbone.map")
+     file(WRITE "${_exports}"
+         "{\n  global:\n    llama_*;\n    extern \"C++\" {\n      common_sampler*;\n    };\n  local:\n    *;\n};\n")
+-    target_link_options(ttsbackbone PRIVATE "LINKER:--version-script=${_exports}")
++    target_link_options(ttsbackbone PRIVATE "LINKER:--version-script=${_exports}" "LINKER:-z,max-page-size=16384")
+ endif()
+diff --git a/common/audio_lm_family_chatterbox.cpp b/common/audio_lm_family_chatterbox.cpp
+index c1cfd94..6573c4f 100644
+--- a/common/audio_lm_family_chatterbox.cpp
++++ b/common/audio_lm_family_chatterbox.cpp
+@@ -14,6 +14,7 @@
+ #include <cstring>
+ 
+ namespace codec_common {
++float chatterbox_emotion = -1.0f;   // < 0: the GGUF's
+ namespace {
+ 
+ class chatterbox_family : public alm_family {
+@@ -130,7 +131,8 @@ public:
+         const int32_t n_seq_cap = cfg_ > 0.0f ? 2 : 1;
+         std::vector<float> rows((size_t) seq_cap * n_seq_cap * hidden_);
+         int32_t seq_len = 0, n_seq = 0;
+-        if (codec_lm_chatterbox_build_prompt(lm_, text_ids.data(), n_text, cfg_, t3_emb, n_t3_emb, t3_tok, n_t3_tok, nullptr,
++        if (codec_lm_chatterbox_build_prompt(lm_, text_ids.data(), n_text, cfg_, t3_emb, n_t3_emb, t3_tok, n_t3_tok,
++                                             chatterbox_emotion >= 0.0f ? &chatterbox_emotion : nullptr,
+                                              nullptr, 0, 0, rows.data(), seq_cap * n_seq_cap, &seq_len, &n_seq) !=
+             CODEC_STATUS_SUCCESS) {
+             return fail(std::string("prompt: ") + codec_lm_get_last_error(lm_));
+diff --git a/common/tts_runner.cpp b/common/tts_runner.cpp
+index ad79f4f..8041985 100644
+--- a/common/tts_runner.cpp
++++ b/common/tts_runner.cpp
+@@ -29,6 +29,7 @@
+ #include <vector>
+ 
+ namespace codec_common {
++extern float chatterbox_emotion;
+ 
+ namespace {
+ 
+@@ -496,6 +497,7 @@ static bool run_one(tts_runner_session * s, tts_runner_slot * sl, const tts_runn
+             if (!codec_audio_lm_head_token(alm, id, &v)) return fail("head");
+         }
+         if (v.frame_done) ++frames;
++        if (v.frame_done && a.on_frame && !a.on_frame(frames)) { out->error = "cancelled"; return false; }
+         if (v.action == CODEC_AUDIO_LM_STOP) break;
+         bool ok = true;
+         if (v.action == CODEC_AUDIO_LM_FEED_TOKEN) {
+@@ -564,9 +566,9 @@ tts_runner_session * tts_runner_load(const tts_runner_params & a, std::string *
+         return fail(std::string("backbone: ") + codec_audio_lm_last_error(s->slots[0].alm));
+     }
+     llama_context_params cp = llama_context_default_params();
+-    cp.n_ctx        = (uint32_t) req.n_ctx;
++    cp.n_ctx        = (uint32_t) (a.n_ctx > 0 ? a.n_ctx : req.n_ctx);
+     cp.n_batch      = cp.n_ctx;
+-    cp.n_ubatch     = req.n_ubatch > 0 ? (uint32_t) req.n_ubatch : cp.n_ctx;
++    cp.n_ubatch     = a.n_ubatch > 0 ? (uint32_t) a.n_ubatch : req.n_ubatch > 0 ? (uint32_t) req.n_ubatch : cp.n_ctx;
+     cp.n_seq_max    = (uint32_t) std::max(1, req.n_seq_max);
+     cp.embeddings   = req.embeddings;
+     cp.pooling_type = LLAMA_POOLING_TYPE_NONE;
+@@ -614,7 +616,9 @@ static bool tts_runner_run_segments(tts_runner_session * s, tts_runner_slot * sl
+                                     tts_runner_result * out) {
+     codec_audio_lm * alm = sl->alm;
+     tts_runner_params ra = a;
+-    ra.max_frames = s->max_frames;   // the context was sized for the load-time cap
++    // the context was sized for the load-time cap
++    ra.max_frames = a.max_frames > 0 && a.max_frames < s->max_frames ? a.max_frames : s->max_frames;
++    chatterbox_emotion = a.emotion;
+     if (s->lmodel) sampling_from_model(s->lmodel, a.sampling_user_set, &ra.sampling, &ra.samplers);
+     const uint32_t base_seed = ra.sampling.seed;
+     std::vector<std::string> segments;
+diff --git a/common/tts_runner.h b/common/tts_runner.h
+index 4c8d0b8..d376383 100644
+--- a/common/tts_runner.h
++++ b/common/tts_runner.h
+@@ -96,6 +96,10 @@ struct tts_runner_params {
+     int32_t  n_parallel = 1;         // tts_runner_load: requests a session runs at once
+     int32_t  max_frames = 0;         // 0 → per-model default
+     int32_t  min_frames = -1;        // -1 → the model's own minimum
++    int32_t  n_ctx      = 0;         // tts_runner_load: backbone context, 0 → the model's
++    int32_t  n_ubatch   = 0;
++    float    emotion    = -1.0f;     // Chatterbox T3's emotion_adv, < 0 → the GGUF's
++    std::function<bool(int32_t)> on_frame;   // after every frame; false stops the run
+ 
+     // llama.cpp sampling (common_params_sampling defaults).  Segment i of a
+     // long text uses seed + i (a random seed stays random); the seed also

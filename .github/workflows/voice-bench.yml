@@ -26,11 +26,13 @@ jobs:
           sudo apt-get install -y -qq ninja-build > /dev/null
           H=https://huggingface.co
           curl -fsSL --retry 3 -o wespeaker.onnx $H/Wespeaker/wespeaker-voxceleb-resnet34/resolve/ff1ac5bca8ef11e90662b879aa923979e0bd277b/voxceleb_resnet34.onnx
-          Q=$H/Serveurperso/Qwen3-TTS-GGUF/resolve/b7ee2e8c7459c3bea99da23e3d178125a7d1713c
-          curl -fsSL -o t.gguf $Q/qwen-talker-0.6b-base-Q8_0.gguf; curl -fsSL -o c.gguf $Q/qwen-tokenizer-12hz-Q8_0.gguf
-          git init -q l; git -C l fetch -q --depth 1 https://github.com/ServeurpersoCom/qwentts.cpp.git f7e9ad57e01b2fb6a3f55785d683e09a19cc0153; git -C l checkout -q FETCH_HEAD; git -C l submodule update -q --init --depth 1 ggml
-          git -C l apply "$PWD/tools/qwentts_phone.patch"; git -C l/ggml apply "$PWD/tools/qwentts_ggml_phone.patch"
-          cmake -S app/src/main/cpp/hq -B h -G Ninja -DCMAKE_BUILD_TYPE=Release -DQWEN_SRC="$PWD/l" > c.log 2>&1 || { tail c.log; exit 1; }
-          cmake --build h --target vchq > b.log 2>&1 || { tail -30 b.log; exit 1; }
-          mkdir o; javac -encoding UTF-8 -d o app/src/main/java/kr/voicecloneai/HqNative.java app/src/main/java/kr/voicecloneai/core/*.java tools/bench/HqTool.java
+          curl -fsSL --retry 3 https://www.openslr.org/resources/12/dev-clean.tar.gz | tar xz
+          Q=$H/BricksDisplay/Chatterbox-Multilingual-TTS-GGUF/resolve/main
+          curl -sI $H/BricksDisplay/Chatterbox-Multilingual-TTS-GGUF/resolve/main/codec-q8_0.gguf | grep -i x-repo-commit | sed 's/^/OUT /'
+          for q in q8_0 q4_k_m; do curl -fsSL -o cb-$q.gguf $Q/chatterbox-mtl-$q.gguf; curl -fsSL -o co-$q.gguf $Q/codec-$q.gguf; done; sha256sum c*.gguf | sed 's/^/OUT /'; stat -c 'OUT %n %s' c*.gguf
+          git init -q l; git -C l fetch -q --depth 1 https://github.com/mybigday/codec.cpp.git c82abc2498bd5931289e6719548310032887c647; git -C l checkout -q FETCH_HEAD; git -C l submodule update -q --init --depth 1
+          git -C l apply "$PWD/tools/codec_phone.patch"
+          cmake -S app/src/main/cpp/cb -B h -G Ninja -DCMAKE_BUILD_TYPE=Release -DCODEC_SRC="$PWD/l" > c.log 2>&1 || { tail c.log; exit 1; }
+          cmake --build h --target vccb > b.log 2>&1 || { tail -30 b.log; exit 1; }
+          mkdir o; javac -encoding UTF-8 -d o app/src/main/java/kr/voicecloneai/CbNative.java app/src/main/java/kr/voicecloneai/core/*.java tools/bench/CbTool.java
           PYTHONPATH=tools/bench python tools/bench/accent.py ${{ matrix.n }}
