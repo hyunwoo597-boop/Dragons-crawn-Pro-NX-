@@ -53,17 +53,21 @@ def fleurs(l,sex):
     for r in csv.reader(open(f'{l}.tsv',encoding='utf-8'),delimiter='\t',quoting=csv.QUOTE_NONE):
         if r[-1].strip().upper()!=sex: continue
         f=glob.glob(f'{l}/**/{r[1]}',recursive=True)
-        if f: x,q=sf.read(f[0]);o.append((trim(x,q),q,r[2]))
+        if f: x,q=sf.read(f[0]);o.append((trim(x,q),q,r[2],r[1]))
     return o
 def move(x,r):
     f,_=pyworld.harvest(rs(x,r,16000).astype(np.float64),16000,70,500);f=f[f>0];return float(np.std(12*np.log2(f/np.median(f)))) if len(f)>50 else 0
-J=[c for c in fleurs('ja_jp','FEMALE') if 5<=len(c[0])/c[1]<=11][:120];E=np.stack([emb(rs(c[0],c[1],16000)) for c in J])
+J=[c for c in fleurs('ja_jp','FEMALE') if 5<=len(c[0])/c[1]<=13]
+def clean(c):
+    with torch.no_grad(): return mosm(torch.from_numpy(rs(c[0],c[1],16000).astype(np.float32))[None],16000).item()
+Q=[clean(c) for c in J];E=np.stack([emb(rs(c[0],c[1],16000)) for c in J]);print('OUT 일본어 여자',len(J),'음질 %.1f~%.1f'%(min(Q),max(Q)))
 used=set();groups=[]
-for i in range(len(J)):
+for i in np.argsort(-np.array(Q)):   # 음질 좋은 사람부터
     if i in used: continue
-    g=[k for k in np.argsort(-E@E[i]) if E[k]@E[i]>.62 and k not in used]
-    if len(g)>=6: groups.append(g[:8]);used|=set(g)
-print('OUT 일본어 여자 화자',len(groups),[len(g) for g in groups],flush=True);U=[J[k] for k in groups[who%len(groups)]]
+    g=[k for k in np.argsort(-E@E[i]) if E[k]@E[i]>.5 and k not in used]
+    used|=set(g)
+    if len(g)>=3: groups.append(g[:6])
+print('OUT 화자',len(groups),[(len(g),round(Q[g[0]],1)) for g in groups],flush=True);U=[J[k] for k in groups[who%len(groups)]]
 KF=[c for c in fleurs('ko_kr','FEMALE') if 6.4<=len(c[0])/c[1]<=9.5];KM=[c for c in fleurs('ko_kr','MALE') if 6.4<=len(c[0])/c[1]<=9.5]
 KF.sort(key=lambda c:-move(c[0],c[1]));KM.sort(key=lambda c:-move(c[0],c[1]));print('OUT 한국어',len(KF),len(KM),'움직임 %.1f %.1f'%(move(*KF[0][:2]),move(*KM[0][:2])),flush=True)
 def out(n,i,seed,y,r,t):
@@ -83,14 +87,11 @@ def row(n,f,seeds=(1,2),**k):
             y=m.say(f,t,seed=s,**k)
             if y is not None: o.append((out(n,i,s,y,24000,t),y))
     return o
-row('지금 적당히','some.gguf',g=.3);row('차분하게','v.gguf',g=.3)
-m.style('v.gguf',KF[0][0],KF[0][1],'kf.gguf');a=row('한국 여자 말투','kf.gguf',g=.3)
-row('한국 여자 말투 감정.8','kf.gguf',g=.3,e=.8);row('한국 여자 말투 세기.5','kf.gguf',g=.5)
-m.style('v.gguf',KF[1][0],KF[1][1],'kf2.gguf');row('한국 여자 말투2','kf2.gguf',g=.3)
-m.style('v.gguf',KM[0][0],KM[0][1],'km.gguf');row('한국 남자 말투','km.gguf',g=.3)
-a.sort(key=lambda q:-(q[0]['ko']+q[0]['pron']));x=np.concatenate(sum([[trim(q[1],24000),np.zeros(4800)] for q in a[:4]],[]));x=np.concatenate([x]*(1+int(6.2*24000/len(x))))
-m.style('v.gguf',x,24000,'re.gguf');row('만든 한국어로 다시','re.gguf',g=.3)
-for i,c in enumerate(KF[2:7]):
+row('지금 적당히','some.gguf',g=.3);for k in range(4):
+    print('OUT 말투',k,KF[k][3],'%.1f초'%(len(KF[k][0])/KF[k][1]),'움직임 %.1f'%move(*KF[k][:2]),'음질 %.1f'%clean(KF[k]),KF[k][2],flush=True)
+    m.style('v.gguf',KF[k][0],KF[k][1],f'k{k}.gguf');row(f'한국말투{k} 감정.8',f'k{k}.gguf',g=.3,e=.8)
+row('한국말투0 감정1.2','k0.gguf',g=.3,e=1.2)
+for i,c in enumerate(KF[4:7]):
     t=time.time();y=m.convert('v.gguf',c[0],c[1])
     if y is None: continue
     if i==0: print('OUT 목소리 바꾸기 %.1f초 (소리 %.1f초)'%(time.time()-t,len(c[0])/c[1]))

@@ -68,6 +68,12 @@ public final class Narration {
         }
     }
 
+    /** 직접 말해서 만든 대사인지. 한꺼번에 만들 때 덮어쓰지 않는다. */
+    public boolean own(String file) {
+        File f = made.get(file);
+        return f != null && f.getName().startsWith("own_");
+    }
+
     public static boolean exists(File dir) {
         return new File(dir, "id").isFile();
     }

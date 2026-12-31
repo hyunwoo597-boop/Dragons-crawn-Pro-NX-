@@ -137,11 +137,7 @@ final class Cb {
         stop = false;
         before = 0;
         if (app.hq.ram() < 6_800_000_000L) app.asr.close();   // 메모리가 적은 폰에서는 받아쓰기 모델과 함께 올리지 않는다
-        if (!v.cb().isFile()) {
-            File t = new File(v.cb().getPath() + ".part");
-            CbNative.voice(ctx, reference(v), RATE, u(t.getPath()));
-            if (!t.renameTo(v.cb())) throw new IOException("목소리를 저장하지 못했습니다");
-        }
+        ensure(v);
         if (line != null && !line.ready) prepare(v, line);
         File voice = line != null && line.voice != null ? line.voice : v.cb();
         List<String> l = Say.pieces(text);
@@ -158,6 +154,45 @@ final class Cb {
         }
         if (all == null || all.length < RATE / 5) throw new IOException("소리가 만들어지지 않았습니다");
         return all;
+    }
+
+    private void ensure(VoiceStore.Voice v) throws IOException {
+        if (v.cb().isFile()) return;
+        File t = new File(v.cb().getPath() + ".part");
+        CbNative.voice(ctx, reference(v), RATE, u(t.getPath()));
+        if (!t.renameTo(v.cb())) throw new IOException("목소리를 저장하지 못했습니다");
+    }
+
+    /** 누가 말한 소리를 이 목소리로 바꾼다. 억양, 쉼, 감정은 말한 그대로 남는다. */
+    float[] convert(VoiceStore.Voice v, float[] pcm, int rate) throws IOException, Engine.Cancelled {
+        open();
+        CbNative.cancel(false);
+        stop = false;
+        before = 0;
+        ensure(v);
+        float[] x = Dsp.trimSilence(Dsp.resample(pcm, rate, RATE), RATE, 0.15);
+        double p = Dsp.peak(x);
+        if (x.length < RATE / 2 || p < 0.01) throw new IOException("말소리가 너무 짧거나 작습니다");
+        for (int i = 0; i < x.length; i++) x[i] *= (float) (0.7 / p);
+        List<float[]> l = new java.util.ArrayList<>();
+        int n = 0;
+        for (int[] c : Say.chunks(x, RATE, 9)) {
+            if (stop) throw new Engine.Cancelled();
+            float[] y = Arrays.copyOfRange(x, c[0], c[1]);
+            int len = y.length;
+            if (len < RATE) y = Arrays.copyOf(y, RATE);   // 너무 짧으면 엔진이 받지 않는다
+            y = CbNative.convert(ctx, u(v.cb().getPath()), y, RATE);
+            y = Arrays.copyOf(y, Math.min(y.length, len));
+            l.add(y);
+            n += y.length;
+        }
+        float[] o = new float[n];
+        int at = 0;
+        for (float[] y : l) {
+            System.arraycopy(y, 0, o, at, y.length);
+            at += y.length;
+        }
+        return o;
     }
 
     static void cancel() {

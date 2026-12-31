@@ -17,6 +17,28 @@ public final class Say {
         return (Phrases.isJapanese(s) ? "[ja]" : "[ko]") + Normalizer.normalize(s.toLowerCase(Locale.ROOT), Normalizer.Form.NFKD);
     }
 
+    /** 소리를 max초보다 짧은 조각으로 나눌 자리. 가장 조용한 곳에서 자른다. */
+    public static List<int[]> chunks(float[] x, int rate, double max) {
+        List<int[]> o = new ArrayList<>();
+        int at = 0, most = (int) (max * rate), win = rate / 20;
+        while (x.length - at > most) {
+            int best = at + most;
+            double low = Double.MAX_VALUE;
+            for (int i = at + most / 2; i + win <= at + most; i += win / 2) {
+                double s = 0;
+                for (int k = i; k < i + win; k++) s += x[k] * x[k];
+                if (s < low) {
+                    low = s;
+                    best = i + win / 2;
+                }
+            }
+            o.add(new int[]{at, best});
+            at = best;
+        }
+        o.add(new int[]{at, x.length});
+        return o;
+    }
+
     private static final String[] ONE = {"", "한", "두", "세", "네", "다섯", "여섯", "일곱", "여덟", "아홉"}, TEN = {"", "열", "스물", "서른", "마흔", "쉰", "예순", "일흔", "여든", "아흔"},
             SINO = {"", "일", "이", "삼", "사", "오", "육", "칠", "팔", "구"};
 

@@ -1159,6 +1159,7 @@ public final class MainActivity extends Activity {
                 if (na.made.containsKey(t.file)) ui.cell(r, ui.button("더빙 듣기", true, v -> playMade(t.file)), 1);
                 ui.cell(r, ui.button(na.made.containsKey(t.file) ? "다시" : "만들기", false, v -> narrate(java.util.Collections.singleton(t.file), true)), 1);
                 ui.add(c, r, 8);
+                ui.add(c, ui.button(na.own(t.file) ? "직접 말한 대사 · 다시 말하기" : "직접 말하기", false, v -> act(t)), 8);
                 continue;
             }
             if (voices.size() > 1) ui.cell(r, ui.button((t.voice.isEmpty() ? "기본 목소리" : t.voice) + "  ▾", false, v -> {
@@ -1332,6 +1333,10 @@ public final class MainActivity extends Activity {
         final Batch.Options o = new Batch.Options();
         o.exactLength = false;
         o.tries = manyLines ? 3 : 1;
+        if (only == null) {
+            only = new java.util.HashSet<>();
+            for (Draft.Item t : d.items) if (!t.ko.isEmpty() && !n.own(t.file)) only.add(t.file);
+        }
         o.only = only;
         o.again = again;
         o.made = n::keep;
@@ -1356,6 +1361,65 @@ public final class MainActivity extends Activity {
             if (r.failed > 0 && r.made + r.reused == 0) status("만들지 못했습니다", Ui.WARN);
             else if (r.cancelled) status("멈췄습니다. 만든 것은 남아 있으니 다시 누르면 이어집니다", Ui.WARN);
             else status(again ? "만들었습니다. ‘더빙 듣기’로 들어 보세요" : "다 만들었습니다. ‘대사 보고 고치기’에서 들어 보세요", Ui.OK);
+        });
+    }
+
+    /** 사용자가 직접 연기한 대사를 해설자의 목소리로 바꾼다. */
+    private void act(Draft.Item t) {
+        if (busy) { toast("앞의 작업이 끝난 뒤에 해 주세요"); return; }
+        if (!app.cb.installed()) { choose(NATURAL); return; }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, ASK_MIC);
+            return;
+        }
+        player.stop();
+        new AlertDialog.Builder(this).setTitle("감정을 살려 말해 보세요")
+                .setMessage(t.ko + "\n\n억양과 감탄사는 말한 그대로 남고 목소리만 바뀝니다. 조용한 곳에서 말해 주세요.")
+                .setNegativeButton("취소", null).setPositiveButton("녹음 시작", (x, w) -> record(t)).show();
+    }
+
+    private void record(Draft.Item t) {
+        final Narration n = app.narration;
+        final VoiceStore.Voice v = chosen();
+        if (busy || n == null || v == null) return;
+        final AudioIn.Clip[] got = new AudioIn.Clip[1];
+        final boolean[] drop = new boolean[1], end = new boolean[1];
+        busy = true;
+        final AlertDialog box = new AlertDialog.Builder(this).setTitle("녹음 중").setMessage(t.ko).setCancelable(false)
+                .setNegativeButton("취소", (x, w) -> { drop[0] = end[0] = true; app.audioIn.stop(); })
+                .setPositiveButton("다 말했어요", (x, w) -> { end[0] = true; app.audioIn.stop(); }).show();
+        app.work(() -> got[0] = app.audioIn.record(30, (s, p) -> app.ui.post(() -> {
+            if (end[0]) app.audioIn.stop();   // 마이크가 켜지기 전에 누른 경우
+            if (app.audioIn.isRecording()) box.setTitle(String.format(Locale.ROOT, "녹음 중 %.0f초%s", s, p > 0.98 ? " · 너무 커요" : ""));
+        })), e -> {
+            busy = false;
+            if (isDestroyed()) return;
+            if (box.isShowing()) box.dismiss();
+            if (e != null) status(why(e), Ui.WARN);
+            else if (!drop[0]) change(n, v, t, got[0]);
+        });
+    }
+
+    private void change(Narration n, VoiceStore.Voice v, Draft.Item t, AudioIn.Clip k) {
+        final Wav[] out = new Wav[1];
+        work("해설자의 목소리로 바꾸는 중…", false, () -> {
+            readyFor(NATURAL);
+            Wav orig;
+            try (Batch.Source s = new Batch.Source(n.zip())) {
+                orig = s.wav(t.file);
+            }
+            Batch.Options o = new Batch.Options();
+            o.exactLength = false;
+            byte[] b = Batch.conform(app.cb.convert(v, k.x, k.rate), orig, o, new boolean[1]);
+            out[0] = Wav.parse(b);
+            File f = new File(Narrator.made(app), "own_" + t.file.replaceAll("\\W", "_") + "_" + System.currentTimeMillis() + ".wav");
+            f.getParentFile().mkdirs();
+            VoiceStore.write(f, b);
+            n.keep(t.file, f);
+        }, () -> {
+            show(2);
+            status("바꿨습니다. 마음에 안 들면 다시 말해 보세요", Ui.OK);
+            player.play(out[0].mono, out[0].sampleRate);
         });
     }
 
