@@ -748,8 +748,8 @@ public final class MainActivity extends Activity {
             ui.cell(f, ui.button(Cb.FEEL[i], feel == i, v -> { prefs.edit().putInt("feel", k).apply(); show(tab); }), 1);
         }
         ui.add(c, f, 8);
-        ui.add(c, ui.note(feel == Cb.CALM ? "고른 목소리의 차분한 말투로 읽습니다." : feel == Cb.SOME ? "대사마다 원본 영어의 말투를 조금 따라갑니다."
-                : "대사마다 원본 영어의 높낮이와 감정을 따라갑니다."), 4);
+        ui.add(c, ui.note(feel == Cb.CALM ? "고른 목소리와 가장 닮지만 감정이 적습니다." : feel == Cb.SOME ? "원본 대사의 감정을 따라가면서 목소리도 지킵니다."
+                : "감정이 가장 크지만 고른 목소리와는 덜 닮습니다."), 4);
     }
 
     private void choose(int k) {
@@ -769,7 +769,7 @@ public final class MainActivity extends Activity {
     }
 
     private int feel() {
-        return Math.max(0, Math.min(Cb.FEEL.length - 1, prefs.getInt("feel", Cb.SAME)));
+        return Math.max(0, Math.min(Cb.FEEL.length - 1, prefs.getInt("feel", Cb.SOME)));
     }
 
     /** 만들어 볼 세기들. 목소리를 만들 때 고른 세기를 중심으로 한다. */

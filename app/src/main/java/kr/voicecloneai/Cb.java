@@ -19,7 +19,7 @@ final class Cb {
     static final long[] SIZES = {537750272L, 318985600L};
     static final String URL = "https://huggingface.co/BricksDisplay/Chatterbox-Multilingual-TTS-GGUF/resolve/fe6b7d973a511d869b2a11ccd1d06d3d2483f0b3/";
     /** 일괄 더빙에서 원본 대사의 말투를 얼마나 따라갈지. 따라갈수록 감정이 살지만, 고른 목소리와는 덜 닮는다. */
-    static final String[] FEEL = {"차분하게", "조금", "원본처럼"};
+    static final String[] FEEL = {"차분하게", "적당히", "원본처럼"};
     static final int CALM = 0, SOME = 1, SAME = 2;
     /** 문장을 따르는 세기. 높이면 말이 빨라진다. 감정 값은 재 보니 차이가 없어 기본값을 쓴다. */
     private static final float GUIDE = 0.3f, EMOTION = 0.5f;
