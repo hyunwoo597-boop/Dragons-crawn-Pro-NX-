@@ -681,11 +681,15 @@ public final class MainActivity extends Activity {
 
     /** 이 목소리로 만들어 보고, 닮은 정도와 또렷함을 재는 일. what이 null이면 진행률을 따로 알리지 않는다. */
     private Closest.Maker maker(VoiceStore.Voice v, String text, String what, boolean hq) {
+        return maker(v, text, what, hq, null);
+    }
+
+    private Closest.Maker maker(VoiceStore.Voice v, String text, String what, boolean hq, Hq.Line line) {
         return new Closest.Maker() {
             @Override
             public float[] speak(double strength, long seed) throws Exception {
                 try {
-                    return hq ? app.hq.speak(v, text, seed) : app.engine.speak(v, text, seed, strength);
+                    return hq ? app.hq.speak(v, text, seed, line) : app.engine.speak(v, text, seed, strength);
                 } catch (Engine.Cancelled e) {
                     return null;
                 }
@@ -712,6 +716,8 @@ public final class MainActivity extends Activity {
             public boolean cancelled() { return cancelled; }
         };
     }
+
+    private final Hq.Step learning = (i, n) -> progress(i, n, "처음 한 번만 한국어 발음을 익히는 중");
 
     /** 빠른 모델과 고품질 모델 중 하나를 고르는 단추. */
     private void enginePicker(LinearLayout c) {
@@ -948,9 +954,10 @@ public final class MainActivity extends Activity {
         final double[] st = strengths(v, !manySpeak ? 1 : hq ? 4 : 6);
         final long s = seed;
         hqWork = hq && !busy;
-        work(hq ? (v.hq().isFile() ? "고품질로 만드는 중…" : "처음 한 번만 목소리를 분석하고 만드는 중…") : "음성을 만드는 중…", true, () -> {
+        work(hq ? (Hq.fresh(v) ? "처음 한 번만 한국어 발음을 익히는 중…" : "고품질로 만드는 중…") : "음성을 만드는 중…", true, () -> {
             app.mt.close();
             if (!hq) app.hq.close();
+            app.hq.step = learning;
             got[0] = Closest.find(maker(v, text, "가장 닮은 것을 찾는 중", hq), st, s, hq ? Similarity.VERY : 0.80);
             if (got[0] == null) throw new Engine.Cancelled();
         }, () -> {
@@ -1163,6 +1170,7 @@ public final class MainActivity extends Activity {
             app.asr.close();
             app.mt.close();
             if (!hq) app.hq.close();
+            app.hq.step = learning;
             sc[0] = Script.parse(d.toTsv());
             if (sc[0].lines.isEmpty()) throw new IOException("대본에 한국어 대사가 적힌 줄이 없습니다");
             Map<String, VoiceStore.Voice> names = new HashMap<>();
@@ -1176,9 +1184,9 @@ public final class MainActivity extends Activity {
                     }
 
                     @Override
-                    public float[] speak(String text, String voice) throws Exception {
+                    public float[] speak(String text, String voice, kr.voicecloneai.core.Wav orig) throws Exception {
                         VoiceStore.Voice v = of(voice);
-                        Closest.Take t = Closest.find(maker(v, text, null, hq), strengths(v, o.tries), 0, Similarity.VERY);
+                        Closest.Take t = Closest.find(maker(v, text, null, hq, hq ? new Hq.Line(orig) : null), strengths(v, o.tries), 0, Similarity.VERY);
                         if (t == null || cancelled) throw new Engine.Cancelled();
                         return t.pcm;
                     }
@@ -1186,7 +1194,7 @@ public final class MainActivity extends Activity {
                     @Override
                     public String voiceId(String voice) {
                         VoiceStore.Voice v = of(voice);
-                        return v == null ? null : hq ? v.id + " hq" : v.id;
+                        return v == null ? null : hq ? v.id + " hq3" : v.id;
                     }
 
                     @Override

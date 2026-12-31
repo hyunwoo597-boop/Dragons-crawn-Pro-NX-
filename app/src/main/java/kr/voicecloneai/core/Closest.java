@@ -49,7 +49,7 @@ public final class Closest {
                 break;
             }
             if (best.pcm != null && like <= best.value) continue;   // 들어 볼 필요도 없다
-            double value = strengths.length == 1 ? like : like - 0.5 * Math.max(0, m.miss(pcm) - 0.10);
+            double value = strengths.length == 1 ? like : like - Math.max(0, m.miss(pcm) - 0.05);
             if (best.pcm != null && value <= best.value) continue;
             best.pcm = pcm;
             best.like = like;

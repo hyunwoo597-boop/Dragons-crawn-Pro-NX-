@@ -68,7 +68,7 @@ public class CoreTest {
         Script job = Script.parse("v/a.wav\t가\nv/b.wav\t나나\nv/c.wav\t다\t없는목소리\nz.wav\t라".getBytes(StandardCharsets.UTF_8));
         int[] calls = {0}; boolean[] stop = {false};
         Batch.Synth syn = new Batch.Synth() {
-            public float[] speak(String x, String v) { calls[0]++; return tone(150, 24000, x.length() * 1.0, .2); }
+            public float[] speak(String x, String v, Wav o) { calls[0]++; return tone(150, 24000, x.length() * 1.0, .2); }
             public double similarity(float[] y, String v) { return 0.3; }
             public String voiceId(String v) { return v.isEmpty() ? "기본" : null; }
         };

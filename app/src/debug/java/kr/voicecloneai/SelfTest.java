@@ -91,7 +91,9 @@ public final class SelfTest extends BroadcastReceiver {
             double best = 1;
             for (int seed = 0; seed < 2; seed++) {
                 long t0 = System.currentTimeMillis();
-                float[] y = app.hq.speak(v, text, seed);
+                // 두 번째는 원본 대사의 말투까지 들려준다
+                app.hq.step = (i, n) -> Log.i(TAG, "hq learn " + i + "/" + n);
+                float[] y = app.hq.speak(v, text, seed, seed == 0 ? null : new Hq.Line(new kr.voicecloneai.core.Wav(11000, 16, 1, false, low)));
                 long ms = System.currentTimeMillis() - t0;
                 String heard = app.asr.run(y, Hq.RATE, "ko").text;
                 double miss = kr.voicecloneai.core.Closest.miss(text, heard);

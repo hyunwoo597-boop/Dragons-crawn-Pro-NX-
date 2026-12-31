@@ -25,9 +25,9 @@ public final class Batch {
     static final long MAX_ENTRY = 64L << 20, MAX_TOTAL = 2L << 30;
     static final int MAX_FILES = 20000;
 
-    /** 대사를 24kHz mono로 만든다. voice가 비어 있으면 화면에서 고른 목소리. */
+    /** 대사를 24kHz mono로 만든다. original은 바꿔 넣을 원본 대사. voice가 비어 있으면 화면에서 고른 목소리. */
     public interface Synth {
-        float[] speak(String text, String voice) throws Exception;
+        float[] speak(String text, String voice, Wav original) throws Exception;
 
         /** 같은 목소리인지 구별하는 값. 없는 목소리면 null. */
         String voiceId(String voice);
@@ -212,7 +212,7 @@ public final class Batch {
                     else {
                         Wav orig = wav(z, e);
                         boolean[] cut = new boolean[1];
-                        float[] speech = synth.speak(l.text, l.voice);
+                        float[] speech = synth.speak(l.text, l.voice, orig);
                         double q = synth.similarity(speech, l.voice);
                         byte[] made = conform(speech, orig, o, cut);
                         if (!Double.isNaN(q)) save(sim, String.format(Locale.ROOT, "%.3f", q).getBytes(StandardCharsets.UTF_8));
