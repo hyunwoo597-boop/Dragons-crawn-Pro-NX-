@@ -11,7 +11,7 @@ public class Bench {
         for (int f = 2; f < a.length; f++) for (String l : Files.readAllLines(Paths.get(a[f]))) {
             if (l.trim().isEmpty()) continue;
             t = System.currentTimeMillis();
-            byte[] r = MtNative.run(h, b(Prompt.head()), b(l), b(Prompt.tail()));
+            byte[] r = MtNative.run(h, b(Prompt.head(kr.voicecloneai.core.Phrases.isJapanese(l))), b(l), b(Prompt.tail()));
             System.out.println("OUT " + (System.currentTimeMillis() - t) + "ms | " + l + " | " + (r == null ? "NULL" : Prompt.clean(new String(r, StandardCharsets.UTF_8))));
         }
         MtNative.cancel(true);

@@ -2,7 +2,7 @@ name: 번역 시험
 on:
   push:
     branches: [voice-clone-ai]
-    paths: ['tools/bench/**', '.github/workflows/translate-bench.yml', 'app/src/main/cpp/mt/**', 'app/src/main/java/kr/voicecloneai/core/Prompt.java']
+    paths: ['tools/bench/lines_ja.txt', 'tools/bench/Bench.java', '.github/workflows/translate-bench.yml', 'app/src/main/cpp/mt/**', 'app/src/main/java/kr/voicecloneai/core/Prompt.java']
 permissions:
   contents: read
 jobs:
@@ -21,4 +21,4 @@ jobs:
           git init -q l; git -C l fetch -q --depth 1 https://github.com/ggml-org/llama.cpp.git e5a20b0c0a5a891c64dcd2b03514d39d8821fbe6; git -C l checkout -q FETCH_HEAD
           cmake -S app/src/main/cpp/mt -B h -G Ninja -DCMAKE_BUILD_TYPE=Release -DLLAMA_SRC="$PWD/l" > c.log; cmake --build h --target vcmt > b.log || { tail -30 b.log; exit 1; }
           mkdir o; javac -encoding UTF-8 -d o app/src/main/java/kr/voicecloneai/MtNative.java app/src/main/java/kr/voicecloneai/core/{Prompt,Phrases,Dsp}.java tools/bench/Bench.java
-          java -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8 -cp o Bench "$PWD/h/libvcmt.so" m.gguf tools/bench/lines.txt tools/bench/lines2.txt
+          java -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8 -cp o Bench "$PWD/h/libvcmt.so" m.gguf tools/bench/lines_ja.txt

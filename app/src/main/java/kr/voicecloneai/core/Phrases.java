@@ -102,6 +102,17 @@ public final class Phrases {
         return speech > 2 && n < speech * (korean ? 1.8 : 4.5);
     }
 
+    /** 가나가 있거나, 한글 없이 한자만 있으면 일본어로 본다. */
+    public static boolean isJapanese(String s) {
+        boolean han = false;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c >= 0x3041 && c <= 0x3096 || c >= 0x30A1 && c <= 0x30FA) return true;
+            han |= c >= 0x4E00 && c <= 0x9FFF;
+        }
+        return han && !hasHangul(s);
+    }
+
     public static boolean hasHangul(String s) {
         for (int i = 0; i < s.length(); i++) if (s.charAt(i) >= 0xAC00 && s.charAt(i) <= 0xD7A3) return true;
         return false;
