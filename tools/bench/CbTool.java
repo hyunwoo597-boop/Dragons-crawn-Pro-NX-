@@ -16,6 +16,12 @@ public class CbTool {
                 if (c[0].equals("V")) {
                     Wav w = Wav.parse(Files.readAllBytes(Paths.get(c[1])));
                     CbNative.voice(h, w.mono, w.sampleRate, c[2].getBytes("UTF-8"));
+                } else if (c[0].equals("M")) {   // M 목소리 말투wav 새목소리
+                    Wav w = Wav.parse(Files.readAllBytes(Paths.get(c[2])));
+                    CbNative.style(h, c[1].getBytes("UTF-8"), w.mono, w.sampleRate, c[3].getBytes("UTF-8"));
+                } else if (c[0].equals("C")) {   // C 목소리 wav 새wav
+                    Wav w = Wav.parse(Files.readAllBytes(Paths.get(c[2])));
+                    Files.write(Paths.get(c[3]), Wav.write(CbNative.convert(h, c[1].getBytes("UTF-8"), w.mono, w.sampleRate), 24000, 16, 1, false));
                 } else {
                     float[] y = CbNative.speak(h, c[1].getBytes("UTF-8"), c[2].getBytes("UTF-8"), Float.parseFloat(c[3]), Float.parseFloat(c[4]),
                             Long.parseLong(c[5]), Integer.parseInt(c[6]));

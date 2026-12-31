@@ -58,6 +58,32 @@ index 1f0465c..9442883 100644
 -    target_link_options(ttsbackbone PRIVATE "LINKER:--version-script=${_exports}")
 +    target_link_options(ttsbackbone PRIVATE "LINKER:--version-script=${_exports}" "LINKER:-z,max-page-size=16384")
  endif()
+diff --git a/common/audio_lm.cpp b/common/audio_lm.cpp
+index 1b5bd81..77c45a6 100644
+--- a/common/audio_lm.cpp
++++ b/common/audio_lm.cpp
+@@ -347,6 +347,8 @@ codec_model * load_codec_model(const std::string & path, codec_model_params mp,
+ 
+ static bool audio_lm_attach(audio_lm_context * ctx, std::string * err);
+ 
++codec_context * audio_lm_codec(audio_lm_context * ctx) { return ctx ? ctx->codec_ctx : nullptr; }
++
+ audio_lm_context * audio_lm_init(const audio_lm_params & p, std::string * err) {
+     if (p.codec_path.empty()) {
+         if (err) *err = "audio_lm_init: codec_path is empty";
+diff --git a/common/audio_lm_c.cpp b/common/audio_lm_c.cpp
+index 20e922e..4c98290 100644
+--- a/common/audio_lm_c.cpp
++++ b/common/audio_lm_c.cpp
+@@ -271,6 +271,8 @@ bool codec_audio_lm_save_voice(struct codec_audio_lm * ctx, const struct codec_s
+     return audio_lm_save_speaker(ctx->alm, voice, path, name ? name : "voice") || ctx->fail(audio_lm_last_error(ctx->alm));
+ }
+ 
++struct codec_context * codec_audio_lm_codec(struct codec_audio_lm * ctx) { return ctx ? audio_lm_codec(ctx->alm) : nullptr; }
++
+ struct codec_audio_lm_tts_request codec_audio_lm_default_tts_request(void) {
+     codec_audio_lm_tts_request r{};
+     r.lm_guidance = r.flow_guidance = -1.0f;
 diff --git a/common/audio_lm_family_chatterbox.cpp b/common/audio_lm_family_chatterbox.cpp
 index c1cfd94..6573c4f 100644
 --- a/common/audio_lm_family_chatterbox.cpp
@@ -80,6 +106,18 @@ index c1cfd94..6573c4f 100644
                                               nullptr, 0, 0, rows.data(), seq_cap * n_seq_cap, &seq_len, &n_seq) !=
              CODEC_STATUS_SUCCESS) {
              return fail(std::string("prompt: ") + codec_lm_get_last_error(lm_));
+diff --git a/common/codec_common.h b/common/codec_common.h
+index ada81d0..da95187 100644
+--- a/common/codec_common.h
++++ b/common/codec_common.h
+@@ -141,6 +141,7 @@ struct audio_lm_context;
+ // failure returns nullptr and writes the reason into `*err` if non-null.
+ 
+ audio_lm_context * audio_lm_init (const audio_lm_params & p, std::string * err = nullptr);
++codec_context * audio_lm_codec(audio_lm_context * ctx);
+ // Another context on `base`'s codec model (weights loaded once): its own codec
+ // context, codec_lm and generation state, so the two can run at the same
+ // time.  `base` must outlive it.
 diff --git a/common/tts_runner.cpp b/common/tts_runner.cpp
 index ad79f4f..8041985 100644
 --- a/common/tts_runner.cpp
@@ -138,6 +176,20 @@ index 4c8d0b8..d376383 100644
  
      // llama.cpp sampling (common_params_sampling defaults).  Segment i of a
      // long text uses seed + i (a random seed stays random); the seed also
+diff --git a/include/codec_audio_lm.h b/include/codec_audio_lm.h
+index 5fbde3b..15a0b39 100644
+--- a/include/codec_audio_lm.h
++++ b/include/codec_audio_lm.h
+@@ -200,6 +200,9 @@ struct codec_audio_lm_tts_request {
+     int32_t      flow_steps;    // steps of a flow / diffusion decoder
+ };
+ 
++// The codec behind the model, for voice conversion (tokens of one clip decoded with another voice).
++struct codec_context * codec_audio_lm_codec(struct codec_audio_lm * ctx);
++
+ struct codec_audio_lm_tts_request codec_audio_lm_default_tts_request(void);
+ 
+ // Seed of the model's own randomness in the prepared generation: the init
 diff --git a/src/ops/lm_attn.cpp b/src/ops/lm_attn.cpp
 index b679ef6..bd66fc8 100644
 --- a/src/ops/lm_attn.cpp

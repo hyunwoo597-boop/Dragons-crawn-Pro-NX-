@@ -16,4 +16,8 @@ public final class CbNative {
     public static native void voice(long h, float[] pcm, int rate, byte[] path) throws IOException;
     /** guide는 문장을 따르는 세기, emotion은 감정 세기(보통 0.5). 취소하면 null. */
     public static native float[] speak(long h, byte[] voice, byte[] text, float guide, float emotion, long seed, int frames) throws IOException;
+    /** voice의 음색은 그대로 두고 말투만 pcm(6초보다 길게)에서 뽑아, 새 목소리로 path에 저장한다. */
+    public static native void style(long h, byte[] voice, float[] pcm, int rate, byte[] path) throws IOException;
+    /** 말한 그대로 두고 목소리만 바꾼다. 한 번에 10초까지. */
+    public static native float[] convert(long h, byte[] voice, float[] pcm, int rate) throws IOException;
 }

@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <vector>
 #include "tts_runner.h"
@@ -80,6 +81,76 @@ JNIEXPORT void JNICALL Java_kr_voicecloneai_CbNative_voice(JNIEnv * env, jclass,
         });
         if (!err.empty()) fail(env, err);
     } catch (const std::exception & e) { fail(env, e.what()); } catch (...) { fail(env, ""); }
+}
+
+// 저장해 둔 목소리(음색)는 그대로 두고, 말투만 다른 소리에서 뽑아 바꾼다. 두 소리 모두 6초보다 길어야 한다.
+JNIEXPORT void JNICALL Java_kr_voicecloneai_CbNative_style(JNIEnv * env, jclass, jlong h, jbyteArray voice, jfloatArray pcm, jint rate, jbyteArray path) {
+    try {
+        std::vector<float> x((size_t) env->GetArrayLength(pcm));
+        env->GetFloatArrayRegion(pcm, 0, (jsize) x.size(), x.data());
+        const std::string from = str(env, voice), to = str(env, path);
+        std::string err;
+        tts_runner_with_audio_lm(reinterpret_cast<tts_runner_session *>(h), [&](codec_audio_lm * a) {
+            codec_speaker * v = codec_audio_lm_load_voice(a, from.c_str(), nullptr);
+            codec_speaker * s = v ? codec_audio_lm_create_voice(a, x.data(), (int32_t) x.size(), rate, nullptr) : nullptr;
+            if (!v || !s) err = codec_audio_lm_last_error(a);
+            else {
+                codec_speaker_slot_type t1, t2;
+                int64_t n1[4], n2[4];
+                const void * d1 = nullptr, * d2 = nullptr;
+                if (!codec_speaker_get_slot(v, "t3_cond_tokens", &t1, n1, &d1) || !codec_speaker_get_slot(s, "t3_cond_tokens", &t2, n2, &d2)
+                    || t1 != CODEC_SPEAKER_SLOT_I32 || t2 != t1 || n1[0] != n2[0]) err = "style";
+                else {
+                    std::memcpy(const_cast<void *>(d1), d2, (size_t) n1[0] * sizeof(int32_t));   // 방금 읽어 온 사본이라 고쳐도 된다
+                    if (!codec_audio_lm_save_voice(a, v, to.c_str(), "voice")) err = codec_audio_lm_last_error(a);
+                }
+            }
+            if (s) codec_speaker_free(s);
+            if (v) codec_speaker_free(v);
+        });
+        if (!err.empty()) fail(env, err);
+    } catch (const std::exception & e) { fail(env, e.what()); } catch (...) { fail(env, ""); }
+}
+
+// 말한 그대로 두고 목소리만 바꾼다. 한 번에 10초까지.
+JNIEXPORT jfloatArray JNICALL Java_kr_voicecloneai_CbNative_convert(JNIEnv * env, jclass, jlong h, jbyteArray voice, jfloatArray pcm, jint rate) {
+    std::vector<float> y;
+    try {
+        std::vector<float> x((size_t) env->GetArrayLength(pcm));
+        env->GetFloatArrayRegion(pcm, 0, (jsize) x.size(), x.data());
+        const std::string from = str(env, voice);
+        std::string err;
+        tts_runner_with_audio_lm(reinterpret_cast<tts_runner_session *>(h), [&](codec_audio_lm * a) {
+            codec_speaker * v = codec_audio_lm_load_voice(a, from.c_str(), nullptr);
+            codec_speaker * s = v ? codec_audio_lm_create_voice(a, x.data(), (int32_t) x.size(), rate, nullptr) : nullptr;
+            if (!v || !s) err = codec_audio_lm_last_error(a);
+            else {
+                codec_speaker_slot_type t;
+                int64_t n[4];
+                const void * d = nullptr;
+                if (!codec_speaker_get_slot(s, "prompt_token", &t, n, &d) || t != CODEC_SPEAKER_SLOT_I32) err = "convert";
+                else {
+                    std::vector<int32_t> tok(static_cast<const int32_t *>(d), static_cast<const int32_t *>(d) + n[0]);
+                    codec_token_buffer b{};
+                    b.data = tok.data();
+                    b.n_tokens = b.n_frames = (int32_t) tok.size();
+                    b.n_q = 1;
+                    codec_decode_params p = codec_decode_default_params();
+                    p.speaker = v;
+                    codec_pcm_buffer o{};
+                    if (codec_decode(codec_audio_lm_codec(a), &b, &o, p) != CODEC_STATUS_SUCCESS || !o.data) err = "convert decode";
+                    else y.assign(o.data, o.data + o.n_samples);
+                    codec_pcm_buffer_free(&o);
+                }
+            }
+            if (s) codec_speaker_free(s);
+            if (v) codec_speaker_free(v);
+        });
+        if (!err.empty()) { fail(env, err); return nullptr; }
+    } catch (const std::exception & e) { fail(env, e.what()); return nullptr; } catch (...) { fail(env, ""); return nullptr; }
+    jfloatArray o = env->NewFloatArray((jsize) y.size());
+    if (o) env->SetFloatArrayRegion(o, 0, (jsize) y.size(), y.data());
+    return o;
 }
 
 // 취소하면 null.
