@@ -87,7 +87,8 @@ def row(n,f,seeds=(1,2),**k):
             y=m.say(f,t,seed=s,**k)
             if y is not None: o.append((out(n,i,s,y,24000,t),y))
     return o
-row('지금 적당히','some.gguf',g=.3);for k in range(4):
+row('지금 적당히','some.gguf',g=.3)
+for k in range(4):
     print('OUT 말투',k,KF[k][3],'%.1f초'%(len(KF[k][0])/KF[k][1]),'움직임 %.1f'%move(*KF[k][:2]),'음질 %.1f'%clean(KF[k]),KF[k][2],flush=True)
     m.style('v.gguf',KF[k][0],KF[k][1],f'k{k}.gguf');row(f'한국말투{k} 감정.8',f'k{k}.gguf',g=.3,e=.8)
 row('한국말투0 감정1.2','k0.gguf',g=.3,e=1.2)
