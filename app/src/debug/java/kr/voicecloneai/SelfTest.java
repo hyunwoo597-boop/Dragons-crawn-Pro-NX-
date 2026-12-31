@@ -176,7 +176,7 @@ public final class SelfTest extends BroadcastReceiver {
             n.fill(d);
             if (phone) {
                 java.util.List<PhoneVoice.Kind> l = PhoneVoice.list(app, java.util.Locale.KOREAN);
-                for (PhoneVoice.Kind x : l) Log.i(TAG, "phone " + x.id().replace('\t', '|'));
+                for (PhoneVoice.Kind q : l) Log.i(TAG, "phone " + q.id().replace('\t', '|'));
                 if (l.isEmpty()) throw new IllegalStateException("한국어 목소리를 찾지 못함");
                 app.getSharedPreferences("app", 0).edit().putString("phoneVoice", l.get(0).id()).putInt("way", 1).apply();
                 app.narration = n;
