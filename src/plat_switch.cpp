@@ -23,6 +23,8 @@ void plat_init() {
     if (g_nsp) { nsp_env_open(g_dirs); ob_set_data_dir(g_dirs.data); if (!g_dirs.log.empty()) { const std::string p = g_dirs.log.substr(0, g_dirs.log.size() - 4) + ".prev.log"; remove(p.c_str()); rename(g_dirs.log.c_str(), p.c_str()); } ob_writer_start(g_dirs.log); }
     else { mkdir("sdmc:/switch", 0777); mkdir(DIR, 0777); std::string l = std::string(DIR) + "/ob64kr.log", p = std::string(DIR) + "/ob64kr.prev.log"; remove(p.c_str()); rename(l.c_str(), p.c_str()); ob_writer_start(l); }
     printf("[OB64] 시작. 실행 방식 %d%s\n", (int)appletGetAppletType(), g_nsp ? " 설치형" : ""); if (g_nsp) printf("%s\n", nsp_env_note());
+    if (g_nsp && g_dirs.files) {   // 업데이트는 본편의 롬을 그대로 읽는다. 다른 롬으로 만든 본편이면 확인값이 달라 여기서 막힌다
+        char t[400]; snprintf(t, sizeof t, "설치된 게임의 롬을 열 수 없습니다. (0x%x)\n\n업데이트가 설치된 게임과 맞지 않습니다.\nDBI에서 업데이트만 지우면 전처럼 실행됩니다. 세이브는 그대로입니다.\n\n제작기에서 '다른 롬'을 고르고, 설치할 때 쓴 롬으로 업데이트를 다시 만들어 주세요.", g_dirs.files); plat_fatal(t); plat_exit(); }
     if (g_nsp && !g_dirs.save_ok) plat_fatal("세이브 공간을 만들지 못했습니다.\n이번에는 SD카드(switch/ob64kr)에 저장합니다.");
     if (appletGetAppletType() != AppletType_Application && appletGetAppletType() != AppletType_SystemApplication) { plat_fatal("앨범에서 실행하면 메모리가 부족합니다.\nR 버튼을 누른 채 게임을 실행해 홈브루 메뉴를 열어 주세요."); plat_exit(); }
     padConfigureInput(1, HidNpadStyleSet_NpadStandard); padInitializeDefault(&g_pad);

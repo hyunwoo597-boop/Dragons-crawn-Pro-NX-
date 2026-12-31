@@ -29,7 +29,7 @@ static bool pick_user(AccountUid& uid) {   // 실행할 때 고른 사용자
     accountExit(); return R_SUCCEEDED(rc) && accountUidIsValid(&uid);
 }
 void nsp_env_open(NspDirs& d) {
-    svcGetInfo(&g_tid, InfoType_ProgramId, CUR_PROCESS_HANDLE, 0); Result rc = romfsInit(); if (R_FAILED(rc)) note("[설치형] 프로그램 안의 파일을 못 엶 0x%x", rc);
+    svcGetInfo(&g_tid, InfoType_ProgramId, CUR_PROCESS_HANDLE, 0); Result rc = romfsInit(); if (R_FAILED(rc)) note("[설치형] 프로그램 안의 파일을 못 엶 0x%x", rc); d.files = rc;
     d.asset = "romfs:"; AccountUid uid{};
     if (pick_user(uid)) {
         rc = fsdevMountSaveData("save", g_tid, uid);
