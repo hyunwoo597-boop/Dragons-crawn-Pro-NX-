@@ -29,3 +29,4 @@ public class CbTool {
         CbNative.close(h);
     }
 }
+// 마지막으로 잰 설정: 3단계, 원본 10초

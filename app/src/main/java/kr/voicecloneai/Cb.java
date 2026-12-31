@@ -23,9 +23,10 @@ final class Cb {
     static final int CALM = 0, SOME = 1, SAME = 2;
     /** 문장을 따르는 세기. 높이면 말이 빨라진다. 감정 값은 재 보니 차이가 없어 기본값을 쓴다. */
     private static final float GUIDE = 0.3f, EMOTION = 0.5f;
-    /** 소리를 다듬는 횟수와 원본 소리를 들려줄 길이(초). 기본값(6, 10)보다 두 배쯤 빠르고, 재 보니 품질은 거의 같다. */
+    /** 소리를 다듬는 횟수. 기본값(6)의 절반이라 빠르고, 재 보니 품질은 같다(닮음 0.66 → 0.65). */
     private static final int STEPS = 3;
-    private static final float PROMPT = 5;
+    /** 원본 소리를 들려줄 길이(초). 0이면 10초 모두. 5초로 줄이면 더 빠르지만 덜 닮는다(0.61). */
+    private static final float PROMPT = 0;
 
     private static boolean loaded;
     private static volatile boolean stop;
