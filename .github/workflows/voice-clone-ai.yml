@@ -186,3 +186,29 @@ jobs:
           cores: 4
           disable-animations: true
           script: tools/smoke.sh emulator-x86_64.apk VoiceCloneAI-1.3.0-test.apk
+  phone:   # 폰 목소리와 파일 넣기: 한국어를 읽는 공개 음성 앱(eSpeak)을 깔고 화면에서 끝까지 해 본다
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: emulator-only
+      - run: |
+          V=$(curl -fsSL --retry 3 https://f-droid.org/api/v1/packages/com.reecedunn.espeak | python3 -c 'import json,sys;print(json.load(sys.stdin)["suggestedVersionCode"])')
+          curl -fsSL --retry 3 -o espeak.apk "https://f-droid.org/repo/com.reecedunn.espeak_$V.apk"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sudo apt-get install -y -qq imagemagick > /dev/null
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          ram-size: 4096M
+          disk-size: 8G
+          cores: 4
+          disable-animations: true
+          script: tools/phone.sh emulator-x86_64.apk espeak.apk

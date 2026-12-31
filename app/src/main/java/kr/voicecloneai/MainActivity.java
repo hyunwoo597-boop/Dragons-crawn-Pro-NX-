@@ -197,6 +197,11 @@ public final class MainActivity extends Activity {
             app.testDraft = false;
             draftOpen = app.narration == null;
             show(2);
+            if (app.testBring != null) {
+                Uri b = app.testBring;
+                app.testBring = null;
+                bring(java.util.Collections.singletonList(b), null);
+            }
         }
     }
 

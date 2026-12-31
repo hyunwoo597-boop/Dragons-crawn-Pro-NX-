@@ -152,7 +152,7 @@ public final class SelfTest extends BroadcastReceiver {
     }
 
     /** 지어낸 게임 파일로 해설을 풀고 목소리를 만들어 화면에 띄울 준비를 한다. 만들기는 화면에서 눌러 본다. */
-    private static void game(App app) {
+    private static void game(App app, boolean phone) {
         app.work(() -> {
             kr.voicecloneai.core.Wav w = kr.voicecloneai.core.Wav.parse(asset(app, "jfk.wav"));
             float[] x = kr.voicecloneai.core.Dsp.resample(w.mono, w.sampleRate, 48000);
@@ -174,6 +174,18 @@ public final class SelfTest extends BroadcastReceiver {
             kr.voicecloneai.core.Narration n = new kr.voicecloneai.core.Narration(Narrator.dir(app));
             kr.voicecloneai.core.Draft d = kr.voicecloneai.core.Draft.open(n.zip(), new java.io.File(app.getFilesDir(), "drafts"));
             n.fill(d);
+            if (phone) {
+                java.util.List<PhoneVoice.Kind> l = PhoneVoice.list(app, java.util.Locale.KOREAN);
+                for (PhoneVoice.Kind x : l) Log.i(TAG, "phone " + x.id().replace('\t', '|'));
+                if (l.isEmpty()) throw new IllegalStateException("한국어 목소리를 찾지 못함");
+                app.getSharedPreferences("app", 0).edit().putString("phoneVoice", l.get(0).id()).putInt("way", 1).apply();
+                app.narration = n;
+                app.zip = n.zip();
+                app.zipName = "해설.zip";
+                app.draft = d;
+                app.testDraft = true;
+                return;
+            }
             VoiceStore.Voice v = Narrator.voice(app, n, d, p);
             Log.i(TAG, "game " + (System.currentTimeMillis() - t0) + "ms " + d.items.size() + " " + d.items.get(2).ko + " | " + v.name);
             app.getSharedPreferences("app", 0).edit().putString("voice", v.id).putInt("way", 0).apply();
@@ -185,6 +197,35 @@ public final class SelfTest extends BroadcastReceiver {
         }, e -> {
             if (e == null) Log.i(TAG, "GAME_OK");
             else Log.e(TAG, "GAME_BAD", e);
+        });
+    }
+
+    /** 만들어 둔 5줄을 한 파일로 이어, 다른 곳에서 만든 파일인 것처럼 가져오게 한다. */
+    private static void bring(App app) {
+        app.work(() -> {
+            java.util.List<AudioIn.Clip> l = new java.util.ArrayList<>();
+            StringBuilder names = new StringBuilder();
+            for (String f : new java.util.TreeSet<>(app.narration.made.keySet())) {
+                kr.voicecloneai.core.Wav w = kr.voicecloneai.core.Wav.parse(VoiceStore.readFile(app.narration.made.get(f)));
+                float[] x = java.util.Arrays.copyOf(kr.voicecloneai.core.Dsp.trimSilence(w.mono, w.sampleRate, 0.05), w.mono.length + w.sampleRate * 4 / 5);
+                l.add(new AudioIn.Clip(x, w.sampleRate));
+                names.append(f).append('\n');
+            }
+            int n = 0, at = 0;
+            for (AudioIn.Clip c : l) n += c.x.length;
+            float[] all = new float[n];
+            for (AudioIn.Clip c : l) {
+                System.arraycopy(c.x, 0, all, at, c.x.length);
+                at += c.x.length;
+            }
+            java.io.File f = new java.io.File(app.getCacheDir(), "이어 읽은 것.wav");
+            VoiceStore.write(f, kr.voicecloneai.core.Wav.write(all, l.get(0).rate, 16, 1, false));
+            app.getSharedPreferences("app", 0).edit().putString("copied", names.toString()).putInt("way", 2).apply();
+            app.testBring = android.net.Uri.fromFile(f);
+            app.testDraft = true;
+        }, e -> {
+            if (e == null) Log.i(TAG, "BRING_OK");
+            else Log.e(TAG, "BRING_BAD", e);
         });
     }
 
@@ -204,7 +245,7 @@ public final class SelfTest extends BroadcastReceiver {
             }
             for (java.util.Map.Entry<String, java.io.File> f : n.made.entrySet()) {
                 kr.voicecloneai.core.Wav w = kr.voicecloneai.core.Wav.parse(VoiceStore.readFile(f.getValue()));
-                Log.i(TAG, "game " + f.getKey() + " " + w.describe() + " " + w.seconds() + "s | " + app.asr.run(w.mono, w.sampleRate, "ko").text);
+                Log.i(TAG, "game " + f.getKey() + " " + f.getValue().getName().substring(0, 4) + " " + w.describe() + " " + w.seconds() + "s | " + app.asr.run(w.mono, w.sampleRate, "ko").text);
             }
             // 폰의 목소리: 한국어가 없는 가상 기기에서는 영어로라도 소리가 나오는지 본다
             java.util.List<PhoneVoice.Kind> ko = PhoneVoice.list(app, java.util.Locale.KOREAN), en = PhoneVoice.list(app, java.util.Locale.ENGLISH);
@@ -231,7 +272,15 @@ public final class SelfTest extends BroadcastReceiver {
     public void onReceive(Context c, Intent in) {
         App app = (App) c.getApplicationContext();
         if (in.hasExtra("game")) {
-            game(app);
+            game(app, false);
+            return;
+        }
+        if (in.hasExtra("phone")) {
+            game(app, true);
+            return;
+        }
+        if (in.hasExtra("bring")) {
+            bring(app);
             return;
         }
         if (in.hasExtra("pack")) {
