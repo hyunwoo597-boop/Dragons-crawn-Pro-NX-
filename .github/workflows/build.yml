@@ -3,7 +3,7 @@ on:
   push:
     branches: [n64-engine]
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -14,6 +14,9 @@ jobs:
         run: |
           docker run --rm -v "$PWD:$PWD" -w "$PWD" devkitpro/devkita64:latest bash -c 'source /etc/profile.d/devkit-env.sh; export PATH=$DEVKITPRO/devkitA64/bin:$DEVKITPRO/tools/bin:$DEVKITPRO/portlibs/switch/bin:$PATH; mkdir -p build && make -C core -f ../tools/core.mk -j$(nproc) nx platform=libnx OUT=$PWD/build/libn64core.a && $DEVKITPRO/portlibs/switch/bin/aarch64-none-elf-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j$(nproc) -- -k && elf2nso build/n64nsp.elf build/main && npdmtool switch/n64nsp.json build/main.npdm' > build.log 2>&1 || { grep -nE "error|undefined|Error " build.log | cut -c1-300 | head -60; tail -20 build.log | cut -c1-600; exit 1; }
           ls -l build/n64nsp.nro build/main
-      - run: mkdir out && cp build/n64nsp.nro build/main build/main.npdm out/ && xz -T0 -c build/n64nsp.elf > out/n64nsp.elf.xz
-      - uses: actions/upload-artifact@v4
-        with: {name: n64-engine, path: out, retention-days: 30}
+      - name: result branch   # 덮어쓰지 않고 앞의 결과 위에 쌓는다
+        run: |
+          U="https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}"
+          git clone -q --depth 1 -b n64-engine-out "$U" out || { mkdir out; git -C out init -q -b n64-engine-out; }
+          cp build/n64nsp.nro build/main build/main.npdm out/ && xz -T0 -c build/n64nsp.elf > out/n64nsp.elf.xz; echo "$GITHUB_SHA" > out/commit
+          cd out && git add -A && git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -q -m "build ${GITHUB_SHA}" && git push -q "$U" n64-engine-out
