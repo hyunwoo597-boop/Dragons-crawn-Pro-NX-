@@ -82,7 +82,6 @@ static void layout(uint8_t* rdram) {
             for (int j = 0; j < t.n; j++) { const float cell = t.x + j / 7 * 56 + j % 7 * 10.f; if (t.c[j] >= 0x25 && t.c[j] < 0x25 + 0x28) { t.c[j] = name_glyph[t.c[j] - 0x25]; t.gx[j] = cell - .5f; t.gw[j] = 11; } else t.gx[j] = cell + 1; } ends(t); }
         else if (t.id == 5241 && !confirm_short.empty()) { t.n = std::min<int>(t.n, (int)confirm_short.size()); std::copy_n(confirm_short.begin(), t.n, t.c); t.moved = t.fixed = true; put_lines(t, (float)t.x, 1e6f); }
         else if (t.id == (int)KEY_LABEL) { for (int j = 0; j < t.n && j < 5; j++) t.c[j] = LABEL[j]; t.moved = t.fixed = true; put_lines(t, t.x + 2.f, 1e6f); }
-        else if (t.id >= 5567 && t.id <= 5640 && t.r - t.l > 270) { put_lines(t, 25, 295); t.moved = t.fixed = true; }         // 승리·패배 조건: 화면 가운데에 놓는데 창(20~300)보다 길다
         else if (t.id == 1002 && t.r > t.x + 211) { int a = t.n; while (a > 0 && t.c[a - 1]) a--; const float x = t.gx[a] - 3, k = (t.x + 211 - x) / (t.gx[t.n - 1] + t.gw[t.n - 1] - t.gx[a]); for (float o = t.gx[a]; a < t.n; a++) { t.gx[a] = x + (t.gx[a] - o) * k; t.gw[a] *= k; } t.moved = t.fixed = true; ends(t); }     // 행동이 남은 유닛이 (수) 있습니다: 수가 들어가는 빈칸은 그대로 두고 마지막 낱말만 좁힌다
         else if ((t.id >= 487 && t.id < 936) || (t.id >= 1210 && t.id < 4040)) {                    // 기체 이름, 무기 이름(그림이 앞에 붙은 것은 무기 목록용으로 칸이 조금 더 넓다)
             const float room = t.id < 936 ? 126.f : t.n && (t.c[0] == 0xF3 || t.c[0] == 0xF4) ? 146.f : 128.f; if (t.r > t.x + room) { put_lines(t, (float)t.x, t.x + room); t.moved = true; } }
@@ -106,11 +105,18 @@ static void sr_code(recomp_context* ctx, uint32_t i, uint32_t p) { i &= 0xFF; if
 // 긴 문장을 글 칸에 옮길 때 칸을 넘어 다음 글의 번호와 자리를 덮어쓰지 않게 19글자에서 멈춘다 (나머지는 그릴 때 롬에서 읽는다)
 static void sr_copy(uint8_t*, recomp_context* ctx) { const uint32_t i = (uint32_t)ctx->r19 & 0xFF, last = OBJ + i * 52 + 12 + (LEN - 1) * 2; if (korean && i < OBJS && (uint32_t)ctx->r6 > last) ctx->r6 = (int32_t)last; }
 // 방금 쓴 사각형 명령(E4·E1·F1)의 가로 자리와 배율만 바꾼다
-static void sr_rect(uint8_t* rdram, recomp_context* ctx, uint32_t i, uint32_t p) {
-    uint32_t k; const Text* t = at(i, p, k); const gpr c = ctx->r8; if (!t || !t->c[k] || (uint32_t)MEM_W(-4, c) != 0xF1000000u || (uint32_t)MEM_W(-20, c) >> 24 != 0xE4) return;
-    const int l = std::max(0, (int)lroundf(t->gx[k] * 4)), r = std::max(l + 4, (int)lroundf((t->gx[k] + t->gw[k]) * 4));
+static void rect(uint8_t* rdram, gpr c, uint16_t code, float x, float w) {
+    if ((uint32_t)MEM_W(-4, c) != 0xF1000000u || (uint32_t)MEM_W(-20, c) >> 24 != 0xE4) return; const int l = std::max(0, (int)lroundf(x * 4)), r = std::max(l + 4, (int)lroundf((x + w) * 4));
     MEM_W(-20, c) = (int32_t)(((uint32_t)MEM_W(-20, c) & 0xFF000FFF) | (uint32_t)(r & 0xFFF) << 12); MEM_W(-16, c) = (int32_t)(((uint32_t)MEM_W(-16, c) & 0xFF000FFF) | (uint32_t)(l & 0xFFF) << 12);
-    MEM_W(0, c) = (int32_t)((uint32_t)lroundf(adv(t->c[k]) * 4096 / (r - l)) << 16 | 0x400);
+    MEM_W(0, c) = (int32_t)((uint32_t)lroundf(adv(code) * 4096 / (r - l)) << 16 | 0x400);
+}
+static void sr_rect(uint8_t* rdram, recomp_context* ctx, uint32_t i, uint32_t p) { uint32_t k; const Text* t = at(i, p, k); if (t && t->c[k]) rect(rdram, ctx->r8, t->c[k], t->gx[k], t->gw[k]); }
+// 설명 글(0x800FBAB0에 536바이트짜리 두 개): 정신 설명과 승리·패배 조건은 창(20~300)보다 긴 줄이 있다. 그런 줄만 폭을 줄인다
+static void sr_rect3(uint8_t* rdram, recomp_context* ctx) {
+    const uint32_t i = (uint32_t)ctx->r22 & 0xFF; if (!korean || i > 1) return; const gpr o = (int32_t)(0x800FBAB0 + i * 536), p = ctx->r20; const int id = MEM_HU(0, o); if (!((id >= 5150 && id <= 5181) || (id >= 5567 && id <= 5640))) return;
+    auto brk = [&](gpr q) { return MEM_HU(0, q) >= 0xFFFD; }; gpr a = p; while (a > o + 12 && !brk(a - 2)) a -= 2; const uint16_t c = MEM_HU(0, p); if (!c || c >= 0xFFFD) return;
+    float full = 0, x = 0; for (gpr q = a; q < o + 12 + 500 && !brk(q); q += 2) { if (q < p) x += adv(MEM_HU(0, q)); full += adv(MEM_HU(0, q)); }
+    const int x0 = MEM_W(4, o); if (x0 >= 16 && x0 + full <= 300) return; const float left = (float)std::max(x0, 24), k = std::min(1.f, (297 - left) / full); rect(rdram, ctx->r8, c, left + x * k, adv(c) * k);
 }
 static void sr_code1(uint8_t*, recomp_context* ctx) { sr_code(ctx, (uint32_t)ctx->r22, (uint32_t)ctx->r20); }
 static void sr_rect1(uint8_t* rdram, recomp_context* ctx) { sr_rect(rdram, ctx, (uint32_t)ctx->r22, (uint32_t)ctx->r20); }
@@ -128,11 +134,11 @@ static void sr_key_cursor(uint8_t* rdram, recomp_context* ctx) {
     MEM_W(0, (gpr)(int32_t)0x801005F0) = (int32_t)bits(48.f + c / 5 * 56 + c % 5 * 10); MEM_W(0, (gpr)(int32_t)0x801005FC) = (int32_t)bits(10.f);
 }
 }
-extern const LiveHook live_hooks[] = {{"main", 0x8008DCB4, "sr_layout"}, {"main", 0x8008EBC0, "sr_layout"}, {"main", 0x8008E3B0, "sr_code1"}, {"main", 0x8008E698, "sr_code1"}, {"main", 0x8008EE04, "sr_code2"}, {"main", 0x8008F0EC, "sr_code2"}, {"main", 0x8008D08C, "sr_copy"}, {"main", 0x8008D0BC, "sr_copy"}, {"main", 0x8008E68C, "sr_rect1"}, {"main", 0x8008F0E0, "sr_rect2"},
+extern const LiveHook live_hooks[] = {{"main", 0x8008DCB4, "sr_layout"}, {"main", 0x8008EBC0, "sr_layout"}, {"main", 0x8008E3B0, "sr_code1"}, {"main", 0x8008E698, "sr_code1"}, {"main", 0x8008EE04, "sr_code2"}, {"main", 0x8008F0EC, "sr_code2"}, {"main", 0x8008D08C, "sr_copy"}, {"main", 0x8008D0BC, "sr_copy"}, {"main", 0x8008E68C, "sr_rect1"}, {"main", 0x8008F0E0, "sr_rect2"}, {"main", 0x8008E234, "sr_rect3"},
     {"ov7", 0x801C2910, "sr_name_cursor"}, {"ov7", 0x801C2DE4, "sr_key_cursor"}};
 extern const size_t live_hook_count = sizeof live_hooks / sizeof *live_hooks;
 #define F(n) {#n, (void*)n}
-extern const ObImport game_imports[] = {F(ob_none), F(ob_pfs_is_plug), F(sr_layout), F(sr_code1), F(sr_code2), F(sr_copy), F(sr_rect1), F(sr_rect2), F(sr_name_cursor), F(sr_key_cursor)};
+extern const ObImport game_imports[] = {F(ob_none), F(ob_pfs_is_plug), F(sr_layout), F(sr_code1), F(sr_code2), F(sr_copy), F(sr_rect1), F(sr_rect2), F(sr_rect3), F(sr_name_cursor), F(sr_key_cursor)};
 extern const size_t game_import_count = sizeof game_imports / sizeof *game_imports;
 // 이름에 쓰는 히라가나 자리의 글자가 한글로 바뀌어 있으면 한글판이다 (문장 묶음: 롬 0x1A34980, 개수 다음에 {자리, 크기}, 문장마다 8바이트 뒤부터 글자)
 void game_rom_ready(std::vector<uint8_t>& rom, bool) {
