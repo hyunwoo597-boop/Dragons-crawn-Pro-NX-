@@ -1,0 +1,6 @@
+deps/
+build*/
+test/
+out/
+*.z64
+*.nsp

@@ -1,0 +1,36 @@
+name: N64 native engine (Switch)
+on:
+  push:
+    branches: [native-engine]
+permissions:
+  contents: write
+jobs:
+  converter-test:      # 변환기를 x86-64와 ARM64에서 무작위 코드로 시험한다 (게임 데이터 없음)
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tools/prep_runtime.sh
+      - run: bash tests/build.sh && /tmp/live_test.rsp 5000 && /tmp/live_test 40000
+      - name: 스위치처럼 쓰는 주소와 실행 주소가 다른 메모리로 다시
+        run: bash tests/build.sh /tmp/dual dual && /tmp/dual.rsp 5000 | tail -1 && /tmp/dual 40000
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tools/prep_runtime.sh
+      - name: build
+        run: |
+          for G in $(ls games); do
+            docker run --rm -v "$PWD:$PWD" -w "$PWD" devkitpro/devkita64:latest bash -c "/opt/devkitpro/portlibs/switch/bin/aarch64-none-elf-cmake -S . -B build-$G -DGAME=$G -DCMAKE_BUILD_TYPE=Release && cmake --build build-$G -j\$(nproc) -- -k && elf2nso build-$G/n64nx.elf build-$G/main && npdmtool switch/n64nx.json build-$G/main.npdm" > build.log 2>&1 || { grep -nE "error|undefined|Error " build.log | cut -c1-300 | head -60; tail -30 build.log | cut -c1-400; exit 1; }
+            ls -l build-$G/n64nx.nro
+          done
+      - name: result branch   # 덮어쓰지 않고 앞의 결과 위에 쌓는다
+        run: |
+          U="https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}"
+          git clone -q --depth 1 -b native-engine-out "$U" out || { mkdir out; git -C out init -q -b native-engine-out; }
+          for G in $(ls games); do mkdir -p out/$G; cp build-$G/n64nx.nro build-$G/main build-$G/main.npdm out/$G/; xz -T0 -c build-$G/n64nx.elf > out/$G/n64nx.elf.xz; done; echo "$GITHUB_SHA" > out/commit
+          cd out && git add -A && git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -q -m "build ${GITHUB_SHA}" && git push -q "$U" native-engine-out
