@@ -27,7 +27,7 @@ ul{list-style:none;margin:12px 0 0;padding:0}
 li button{display:flex;gap:12px;align-items:center;text-align:left;font-weight:400;background:transparent;color:var(--text);padding:10px 4px;border-radius:0;border-top:1px solid var(--line);min-height:60px}
 .mark{width:26px;height:26px;border-radius:50%;border:2px solid var(--line);flex:none;display:grid;place-items:center;font-size:15px;font-weight:700;line-height:1}
 .ok .mark{background:var(--ok);border-color:var(--ok);color:#10261a}.bad .mark{background:var(--bad);border-color:var(--bad);color:#3a0f08}
-li b{display:block}li small{color:var(--sub);font-size:14px;line-height:1.45;display:block}.bad small{color:var(--bad)}
+.hint.warn{color:var(--bad)}li b{display:block}li small{color:var(--sub);font-size:14px;line-height:1.45;display:block}.bad small{color:var(--bad)}
 summary{font-weight:700;cursor:pointer;min-height:32px}
 label{display:block;margin-top:14px;font-size:14px;color:var(--sub)}
 .check{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px;color:var(--text)}.check input{width:22px;height:22px;margin:0;accent-color:#f0b45a}
@@ -61,6 +61,7 @@ select:focus-visible{outline:3px solid #fff;outline-offset:2px}
 <h2>1. 무엇을 만들까요?</h2>
 <label class="choice"><input type="radio" name="kind" id="kindNew" checked><span><b>새로 설치할 게임</b><small>롬과 그 게임의 네이티브 엔진이 들어간 NSP</small></span></label>
 <label class="choice"><input type="radio" name="kind" id="kindUp"><span><b>이미 설치한 게임의 업데이트</b><small>엔진, 설정, 이름, 표지만 바꿉니다 · 세이브 그대로 · 설치할 때 쓴 롬과 패치가 필요합니다</small></span></label>
+<p class="hint warn" id="upWarn" hidden></p>
 </section>
 
 <section>
@@ -194,20 +195,26 @@ function pad() { // 고른 게임의 조작표. 고르기 전에는 공통 조�
   const E = items.rom.E || (items.rom.raw && items.rom.info.E), L = (E ? E.pad : []).concat([['− 버튼', '원래 비율 ↔ 꽉 찬 화면'], ['오른쪽 스틱 누르기', '화면 효과 켜고 끄기']]); $('pad').replaceChildren(...L.map(([k, v]) => { const li = document.createElement('li'), b = document.createElement('b'); b.textContent = k; li.append(b, v); return li; })); $('setRow').hidden = !!E && !E.options;
 }
 for (const E of Object.values(ENGINES)) { const li = document.createElement('li'), b = document.createElement('b'); b.textContent = E.title; li.append(b, E.note); $('games').append(li); }
-const ownPatch = () => { const R = items.rom, g = MINE && R.raw && MINE.games[R.info.id]; return g && g.patch; }, marked = (p, d) => !!p.mark && p.mark.every(([a, v]) => d[a] === v); // mark: 한글 패치가 들어간 롬이면 반드시 있는 바이트
+const ownPatch = () => { const R = items.rom, g = MINE && R.raw && MINE.games[R.info.id]; return g && g.patch; }, marked = (p, d) => !!p.mark && p.mark.every(([a, v]) => d[a] === v); // mark: 한글 패치가 들어간 롬이면 반드시 있는 바이트. data와 to는 차례로 입힐 패치와 그 결과의 값 (여럿이면 목록)
+const steps = M => [].concat(M.data), ends = M => [].concat(M.to), doneSteps = (M, c) => ends(M).lastIndexOf(c) + 1;
+function addOn(p, raw) { // 본인이 고른 패치. 들어 있는 첫 패치 위에 덧입히는 것이면 그것부터 적용한다 (base)
+  const g = MINE && MINE.games[items.rom.info.id], B = g && g.patch; let o = null, err = null; try { o = ANYPATCH.apply(p, raw); } catch (x) { err = x; } if (o && !(B && B.base && !marked(B, o))) return [o, ''];
+  if (B && B.base) try { const n = ANYPATCH.apply(p, doneSteps(B, ANYPATCH.crc(raw)) ? raw : ANYPATCH.apply(bytes(steps(B)[0]), raw)); if (marked(B, n)) return [n, B.base + ' 위에 ']; } catch (x) { }
+  if (o) return [o, '']; throw err;
+}
 async function combine() { // 고른 롬에 패치를 적용해 넣을 롬을 만든다
   const R = items.rom, P = items.patch; R.data = null; show('tip'); $('forceRow').hidden = true; const M = P.raw ? null : ownPatch(); $('patchRow').hidden = !P.raw && !M; $('patchOff').textContent = M && P.off ? '들어 있는 한글 패치 다시 쓰기' : '한글 패치 빼기'; if (!P.raw && !M) P.set(''); R.E = null; pad(); if (!R.raw) { if (P.raw) P.set('ok', P.file + ' · 롬을 고르면 적용합니다'); return; }
   R.set('ok', R.file + ' · ' + [R.info.name, R.info.where, mb(R.raw.length)].filter(Boolean).join(' · ')); let o = R.raw;
-  if (P.raw) { P.set('', '패치를 적용하는 중…'); await rest(); try { o = NSP.normalizeRom(ANYPATCH.apply(P.raw, R.raw)); if (!o) throw Error('패치 결과가 N64 롬이 아닙니다'); P.set('ok', P.file + ' · 적용됨'); } catch (x) { $('forceRow').hidden = !x.near; o = x.near && $('force').checked ? NSP.normalizeRom(x.near) : null; if (!o) { P.set('bad', P.file + ' — ' + x.message + '. 패치 설명에 적힌 원본 롬(지역, 버전)인지 확인해 주세요'); return; } P.set('ok', P.file + ' · 적용했지만 원본이 기준 롬과 다릅니다. 게임이 멈추면 다른 롬을 써 주세요'); } }
+  if (P.raw) { P.set('', '패치를 적용하는 중…'); await rest(); try { const [n, on] = addOn(P.raw, R.raw); o = NSP.normalizeRom(n); if (!o) throw Error('패치 결과가 N64 롬이 아닙니다'); P.set('ok', P.file + ' · ' + on + '적용됨'); } catch (x) { $('forceRow').hidden = !x.near; o = x.near && $('force').checked ? NSP.normalizeRom(x.near) : null; if (!o) { P.set('bad', P.file + ' — ' + x.message + '. 패치 설명에 적힌 원본 롬(지역, 버전)인지 확인해 주세요'); return; } P.set('ok', P.file + ' · 적용했지만 원본이 기준 롬과 다릅니다. 게임이 멈추면 다른 롬을 써 주세요'); } }
   R.ko = false; if (M && P.off) P.set('', '들어 있는 한글 패치를 쓰지 않습니다 · 원본 그대로 만듭니다');
   else if (M) { // 들어 있는 패치. 맞지 않는 롬이면 고른 롬 그대로 만든다
-    P.set('', '한글 패치를 적용하는 중…'); await rest(); const c = ANYPATCH.crc(R.raw);
-    if (c === M.to || marked(M, R.raw)) { R.ko = true; P.set('ok', '이미 한글 패치된 롬이라 그대로 씁니다'); }
-    else { let n = null; try { n = ANYPATCH.apply(bytes(M.data), R.raw); } catch (x) { if (x.near && marked(M, x.near)) n = x.near; } if (n) { o = NSP.normalizeRom(n); R.ko = true; P.set('ok', '들어 있는 ' + M.name + ' · 적용됨'); } else P.set('bad', M.name + ' — ' + (M.why || '이 롬에 맞지 않아 적용하지 못했습니다. 고른 롬 그대로 만듭니다')); } }
+    P.set('', '한글 패치를 적용하는 중…'); await rest(); const k = doneSteps(M, ANYPATCH.crc(R.raw)), L = steps(M);
+    if (k === L.length || (L.length === 1 && marked(M, R.raw))) { R.ko = true; P.set('ok', '이미 한글 패치된 롬이라 그대로 씁니다'); }
+    else { let n = R.raw; try { for (const d of L.slice(k)) n = ANYPATCH.apply(bytes(d), n); } catch (x) { n = L.length === 1 && x.near && marked(M, x.near) ? x.near : null; } if (n) { o = NSP.normalizeRom(n); R.ko = true; P.set('ok', '들어 있는 ' + M.name + ' · 적용됨'); } else P.set('bad', M.name + ' — ' + (M.why || '이 롬에 맞지 않아 적용하지 못했습니다. 고른 롬 그대로 만듭니다')); } }
   if (o.length > 0x4000000) { R.set('bad', R.file + ' — 롬이 너무 큽니다 (' + mb(o.length) + ', 64MB까지)'); return; }
   const g = about(o); if (!g.E) { R.set('bad', R.file + ' — ' + g.name + (g.where ? ' ' + g.where : '') + '. 아직 네이티브로 지원하지 않는 게임입니다'); return; }
   const sizes = [].concat(g.E.size); if (!sizes.includes(o.length)) { R.set('bad', R.file + ' — ' + g.name + ' 롬 크기가 다릅니다 (' + mb(o.length) + ', ' + sizes.map(mb).join(' 또는 ') + '여야 함). 덜 받아진 파일이 아닌지 확인해 주세요'); return; }
-  R.data = o; R.E = g.E; if (g.E.tip) show('tip', g.E.tip);
+  upNote(); R.data = o; R.E = g.E; if (g.E.tip) show('tip', g.E.tip);
 }
 async function take(name, d) { // 내용으로 종류를 알아낸다. 쓰지 않는 파일이면 이름을 돌려준다
   if (d[0] === 0x50 && d[1] === 0x4b && d[2] === 3 && d[3] === 4) { let used = false; for (const [n, b] of await unzip(d)) if (!await take(n, b)) used = true; return used ? '' : name; }
@@ -222,7 +229,7 @@ async function work(fn) { reading = true; for (const id of LOCK) $(id).disabled 
 $('file').onchange = e => { if (busy || reading) return; const fs = [...e.target.files]; show('pickErr'); work(async () => { const unknown = []; for (const f of fs) { try { const u = await take(f.name, new Uint8Array(await f.arrayBuffer())); if (u) unknown.push(u); } catch (x) { unknown.push(f.name + ' (' + x.message + ')'); } } if (unknown.length) show('pickErr', '쓰지 않는 파일: ' + unknown.join(', ')); }); };
 $('force').onchange = () => work(async () => {});
 $('patchOff').onclick = () => { if (busy || reading) return; const P = items.patch; if (P.raw) { P.raw = null; P.set(''); } else P.off = !P.off; reset(); work(async () => {}); };
-for (const id of ['kindNew', 'kindUp']) $(id).onchange = () => { $('optUp').hidden = !isUp(); reset(); refresh(); };
+for (const id of ['kindNew', 'kindUp']) $(id).onchange = () => { $('optUp').hidden = !isUp(); upNote(); reset(); refresh(); };
 $('fxOn').onchange = () => { reset(); refresh(); };
 for (const id of PICKS) $(id).onchange = () => { reset(); refresh(); };
 function show(id, t) { $(id).hidden = !t; $(id).textContent = t || ''; }
@@ -235,6 +242,7 @@ function refresh() {
   if (!busy) $('state').textContent = reading ? '파일을 읽는 중입니다…' : left.length ? '남은 파일: ' + left.join(', ') : bad ? '게임 정보를 확인해 주세요.' : !items.rom.data ? '위에 표시된 문제를 확인해 주세요.' : '준비됐습니다. 몇 초면 끝납니다.';
 }
 for (const id of ['title', 'author', 'version', 'tid']) $(id).oninput = () => { if (id === 'title') draw(); reset(); refresh(); };
+const upNote = () => { const M = ownPatch(), w = isUp() && M && !items.patch.raw && !items.patch.off && M.upwarn; $('upWarn').hidden = !w; $('upWarn').textContent = w || ''; }; // upwarn: 들어 있는 패치가 바뀌어 업데이트로는 안 되는 게임
 function reset() { $('done').hidden = true; $('make').className = 'main'; $('make').textContent = isUp() ? '업데이트 NSP 만들기' : 'NSP 만들기'; if (url) { URL.revokeObjectURL(url); url = null; } }
 // ---- 표지 ----
 function draw() { // 그림을 고르지 않았을 때 쓰는 표지: 게임 이름을 적은 팩
