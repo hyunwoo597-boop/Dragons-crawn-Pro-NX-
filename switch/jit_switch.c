@@ -17,3 +17,4 @@ int nx_code_memory(size_t size, void** rw, void** rx) {
     virtmemLock(); u64 x = near_rx(h, size); const int close = x != 0; if (!x) { void* a = virtmemFindCodeMemory(size, 0x1000); rc = a ? map_rx(h, (u64)(uintptr_t)a, size) : 1; if (R_SUCCEEDED(rc)) x = (u64)(uintptr_t)a; } virtmemUnlock(); if (!x) { printf("[변환] 실행 주소를 못 붙임 0x%x\n", rc); return 0; }
     printf("[변환] 코드 메모리 %zuMB, 쓰기 %p, 실행 0x%lx (%s, 프로그램에서 %ldMB)\n", size >> 20, w, x, close ? "가까이" : "멀리", (long)((s64)(x - (u64)(uintptr_t)&near_rx) >> 20)); *rw = w; *rx = (void*)(uintptr_t)x; return 1;
 }
+long sysconf(int name) { (void)name; return 0x1000; }   // 변환기가 페이지 크기를 물을 때만 쓴다
