@@ -1,5 +1,5 @@
 // 브라운관(CRT) 화면 효과. 다 그린 화면을 내보내기 직전에 한 번 거친다. 이 프로젝트에서 새로 만든 필터다 (다른 필터의 코드를 쓰지 않았다).
-// 원래 240줄에 맞춘 주사선, 살짝 볼록한 화면, 빛 번짐, 좌우 색 어긋남, 가장자리 어둡게. 0 끔, 1 켬, 2 켬 + 주사선이 천천히 흐름
+// 원래 240줄에 맞춘 주사선, 살짝 볼록한 화면, 빛 번짐, 좌우 색 어긋남, 가장자리 어둡게
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -7,11 +7,14 @@
 #include "plat.hpp"
 #include "video.hpp"
 #include "writer.h"
-#include "GL/glcorearb.h"
+#include "gl_keep.hpp"
 double ob_now();
+bool ob_filter_have(); bool ob_filter_draw(bool wide);   // filter.cpp: 사용자가 넣은 필터
+// 0 끔, 1 CRT, 2 CRT + 주사선 흐름, 3 사용자가 넣은 필터. 넣은 필터가 있으면 끔 -> 넣은 필터 -> CRT, 없으면 끔 -> CRT -> 흐름
 static std::atomic<int> g_mode{-1};
-static int mode() { int m = g_mode; if (m < 0) { m = 0; if (FILE* f = fopen((plat_dir() + "/crt.txt").c_str(), "r")) { const int c = fgetc(f); if (c == '1' || c == '2') m = c - '0'; fclose(f); } g_mode = m; } return m; }
-void ob_crt_next() { const int m = (mode() + 1) % 3; g_mode = m; ob_write_later(plat_dir() + "/crt.txt", std::string(1, char('0' + m)) + "\n"); printf("[화면] CRT 효과 %s\n", m == 0 ? "끔" : m == 1 ? "켬" : "켬 (주사선 흐름)"); }
+static int mode() { int m = g_mode; if (m < 0) { m = 0; if (FILE* f = fopen((plat_dir() + "/crt.txt").c_str(), "r")) { const int c = fgetc(f); if (c >= '1' && c <= '3') m = c - '0'; fclose(f); } if (m == 3 && !ob_filter_have()) m = 1; g_mode = m; } return m; }
+void ob_crt_next() {
+    const int m = mode(), n = ob_filter_have() ? (m == 0 ? 3 : m == 3 ? 1 : 0) : (m + 1) % 3; g_mode = n; ob_write_later(plat_dir() + "/crt.txt", std::string(1, char('0' + n)) + "\n"); static const char* name[] = {"끔", "CRT", "CRT (주사선 흐름)", "넣은 필터"}; printf("[화면] 효과: %s\n", name[n]); }
 
 static const char* VS = R"(#version 330 core
 out vec2 uv; void main() { vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); uv = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); })";
@@ -39,32 +42,12 @@ void main() {
     l = l / (1.0 + 0.10 * l * l); color = vec4(sqrt(clamp(l, 0.0, 1.0)), 1.0);
 })";
 
-#define GLF(T, n) static T n = (T)ob_gl_proc("gl" #n)
-void ob_crt_draw(bool wide) {
-    const int m = mode(); if (!m) return;
-    GLF(PFNGLCREATESHADERPROC, CreateShader); GLF(PFNGLSHADERSOURCEPROC, ShaderSource); GLF(PFNGLCOMPILESHADERPROC, CompileShader); GLF(PFNGLCREATEPROGRAMPROC, CreateProgram); GLF(PFNGLATTACHSHADERPROC, AttachShader); GLF(PFNGLLINKPROGRAMPROC, LinkProgram);
-    GLF(PFNGLGETPROGRAMIVPROC, GetProgramiv); GLF(PFNGLGETPROGRAMINFOLOGPROC, GetProgramInfoLog); GLF(PFNGLDELETESHADERPROC, DeleteShader); GLF(PFNGLGETUNIFORMLOCATIONPROC, GetUniformLocation); GLF(PFNGLUNIFORM1IPROC, Uniform1i); GLF(PFNGLUNIFORM1FPROC, Uniform1f); GLF(PFNGLUNIFORM2FPROC, Uniform2f);
-    GLF(PFNGLUSEPROGRAMPROC, UseProgram); GLF(PFNGLGENTEXTURESPROC, GenTextures); GLF(PFNGLBINDTEXTUREPROC, BindTexture); GLF(PFNGLACTIVETEXTUREPROC, ActiveTexture); GLF(PFNGLTEXIMAGE2DPROC, TexImage2D); GLF(PFNGLTEXPARAMETERIPROC, TexParameteri); GLF(PFNGLCOPYTEXSUBIMAGE2DPROC, CopyTexSubImage2D);
-    GLF(PFNGLGENVERTEXARRAYSPROC, GenVertexArrays); GLF(PFNGLBINDVERTEXARRAYPROC, BindVertexArray); GLF(PFNGLBINDSAMPLERPROC, BindSampler); GLF(PFNGLBINDFRAMEBUFFERPROC, BindFramebuffer); GLF(PFNGLVIEWPORTPROC, Viewport); GLF(PFNGLDRAWARRAYSPROC, DrawArrays);
-    GLF(PFNGLENABLEPROC, Enable); GLF(PFNGLDISABLEPROC, Disable); GLF(PFNGLISENABLEDPROC, IsEnabled); GLF(PFNGLGETINTEGERVPROC, GetIntegerv); GLF(PFNGLGETBOOLEANVPROC, GetBooleanv); GLF(PFNGLCOLORMASKPROC, ColorMask);
+static void own(bool wide, int m) {
     static GLuint prog, tex, vao; static int tw, th; static bool dead; static GLint uSize, uRoll; if (dead) return;
-    constexpr int UNIT = 15; const int w = ob_width(), h = ob_height(), pw = wide ? w : h * 4 / 3, x0 = (w - pw) / 2;
-    // GLideN64는 제가 켜 둔 값을 기억하고 있으므로 바꾼 것은 모두 되돌린다
-    static const GLenum caps[] = {GL_BLEND, GL_DEPTH_TEST, GL_CULL_FACE, GL_SCISSOR_TEST, GL_STENCIL_TEST}; GLboolean on[5], mask[4]; GLint op, ou, ot, os, ov, ord, odr, vp[4];
-    for (int i = 0; i < 5; i++) if ((on[i] = IsEnabled(caps[i]))) Disable(caps[i]);
-    GetIntegerv(GL_CURRENT_PROGRAM, &op); GetIntegerv(GL_ACTIVE_TEXTURE, &ou); GetIntegerv(GL_VERTEX_ARRAY_BINDING, &ov); GetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &ord); GetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &odr); GetIntegerv(GL_VIEWPORT, vp); GetBooleanv(GL_COLOR_WRITEMASK, mask);
-    ActiveTexture(GL_TEXTURE0 + UNIT); GetIntegerv(GL_TEXTURE_BINDING_2D, &ot); GetIntegerv(GL_SAMPLER_BINDING, &os);
-    if (!prog) {
-        const double t = ob_now(); GLuint s[2] = {CreateShader(GL_VERTEX_SHADER), CreateShader(GL_FRAGMENT_SHADER)}; prog = CreateProgram(); const char* src[2] = {VS, FS}; for (int i = 0; i < 2; i++) { ShaderSource(s[i], 1, &src[i], nullptr); CompileShader(s[i]); AttachShader(prog, s[i]); } LinkProgram(prog);
-        GLint ok = 0; GetProgramiv(prog, GL_LINK_STATUS, &ok); if (!ok) { char e[600] = ""; GetProgramInfoLog(prog, sizeof e, nullptr, e); printf("[화면] CRT 효과를 쓸 수 없음: %s\n", e); dead = true; }
-        for (GLuint q : s) DeleteShader(q); GenTextures(1, &tex); GenVertexArrays(1, &vao); uSize = GetUniformLocation(prog, "size"); uRoll = GetUniformLocation(prog, "roll"); if (ok) { UseProgram(prog); Uniform1i(GetUniformLocation(prog, "pic"), UNIT); printf("[화면] CRT 효과 준비 %.0fms\n", (ob_now() - t) * 1000); }
-    }
-    if (!dead) {
-        BindTexture(GL_TEXTURE_2D, tex); if (os) BindSampler(UNIT, 0); BindFramebuffer(GL_FRAMEBUFFER, 0);
-        if (tw != pw || th != h) { TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, tw = pw, th = h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr); for (GLenum f : {GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER}) TexParameteri(GL_TEXTURE_2D, f, GL_LINEAR); for (GLenum f : {GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T}) TexParameteri(GL_TEXTURE_2D, f, GL_CLAMP_TO_EDGE); }
-        CopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, x0, 0, pw, h);
-        ColorMask(1, 1, 1, 1); Viewport(x0, 0, pw, h); UseProgram(prog); BindVertexArray(vao); Uniform2f(uSize, pw, h); Uniform1f(uRoll, m == 2 ? (float)std::fmod(ob_now() * 1.5, 1.0) : 0.f); DrawArrays(GL_TRIANGLES, 0, 3);
-    }
-    BindTexture(GL_TEXTURE_2D, ot); if (os) BindSampler(UNIT, os); ActiveTexture(ou); UseProgram(op); BindVertexArray(ov); BindFramebuffer(GL_READ_FRAMEBUFFER, ord); BindFramebuffer(GL_DRAW_FRAMEBUFFER, odr); Viewport(vp[0], vp[1], vp[2], vp[3]); ColorMask(mask[0], mask[1], mask[2], mask[3]);
-    for (int i = 0; i < 5; i++) if (on[i]) Enable(caps[i]);
+    GlKeep keep; Gl& g = keep.g; constexpr int U = GlKeep::UNIT; const int w = ob_width(), h = ob_height(), pw = wide ? w : h * 4 / 3, x0 = (w - pw) / 2;
+    if (!prog) { const double t = ob_now(); std::string why; prog = g.program(&VS, 1, &FS, 1, why); if (!prog) { printf("[화면] CRT 효과를 쓸 수 없음: %s\n", why.c_str()); dead = true; return; } g.GenVertexArrays(1, &vao); uSize = g.GetUniformLocation(prog, "size"); uRoll = g.GetUniformLocation(prog, "roll"); g.UseProgram(prog); g.Uniform1i(g.GetUniformLocation(prog, "pic"), U); printf("[화면] CRT 효과 준비 %.0fms\n", (ob_now() - t) * 1000); }
+    if (!tex) tex = g.texture(U, GL_RGBA8, tw = pw, th = h, GL_LINEAR, GL_CLAMP_TO_EDGE); g.ActiveTexture(GL_TEXTURE0 + U); g.BindTexture(GL_TEXTURE_2D, tex); if (tw != pw || th != h) g.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, tw = pw, th = h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    g.BindFramebuffer(GL_FRAMEBUFFER, 0); g.CopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, x0, 0, pw, h);
+    g.Viewport(x0, 0, pw, h); g.UseProgram(prog); g.BindVertexArray(vao); g.Uniform2f(uSize, pw, h); g.Uniform1f(uRoll, m == 2 ? (float)std::fmod(ob_now() * 1.5, 1.0) : 0.f); g.DrawArrays(GL_TRIANGLES, 0, 3);
 }
+void ob_crt_draw(bool wide) { const int m = mode(); if (!m) return; if (m == 3 && ob_filter_draw(wide)) return; own(wide, m); }
