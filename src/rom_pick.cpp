@@ -1,5 +1,6 @@
 // 폴더에서 롬을 찾아 게임 코드가 엔진과 맞는지 확인하고 메모리에 올려 둔다. 사용자 롬은 건드리지 않는다.
 #include <cstdio>
+#include <cstdlib>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -25,8 +26,9 @@ static int normalize(std::vector<uint8_t>& d) {
     return -1;
 }
 static std::vector<uint8_t> g_rom;
-int ob_title_clean(uint8_t* rom, size_t n); struct OptionSlot { char mark[16]; unsigned flags, spare[3]; }; extern "C" volatile OptionSlot ob_option_slot;
-static void options() {   // 제작기에서 고른 설정을 메모리에 올린 롬에 적용한다. 한글판일 때만
+int ob_title_clean(uint8_t* rom, size_t n); bool ob_bubble_fix(uint8_t* rom, size_t n); struct OptionSlot { char mark[16]; unsigned flags, spare[3]; }; extern "C" volatile OptionSlot ob_option_slot;
+static void options(bool live) {   // 메모리에 올린 롬만 고친다: 말풍선 잘림 고치기, 제작기에서 고른 설정 (한글판일 때만)
+    if (live && !getenv("OB_NOFIX")) printf("[롬] 말풍선 자리 고침: %s\n", ob_bubble_fix(g_rom.data(), g_rom.size()) ? "예" : "코드가 달라 그대로 둠");
     static const uint8_t ko[] = {6, 0xd4, 0x66, 0xe4, 0xd0, 0xac, 0xd4, 0x78}; unsigned f = ob_option_slot.flags;
 #ifndef __SWITCH__
     if (getenv("OB_TITLE")) f |= 1;
@@ -61,7 +63,7 @@ bool ob_pick_rom(const std::string& dir, uint64_t& hash_out, bool any_ver) {
                 printf("[롬] %s 크기=%zu 순서=%d ID=%.4s 버전=%d CRC=%02X%02X%02X%02X 지문=%016llX 다른 코드=%d/%d%s\n", name.c_str(), d.size(), order, (const char*)&d[0x3B], d[0x3F], d[0x10], d[0x11], d[0x12], d[0x13], (unsigned long long)h, bad, total, diff.c_str());
                 // 기기에서 바꿀 때는 코드가 조금 다른 판(카트리지판, 새 패치)도 받는다. 열에 하나 넘게 다르면 다른 게임이거나 다른 판이다
                 if (!bad || (any_ver && !memcmp(&d[0x3B], "NOBJ", 4) && bad * 10 <= total)) {
-                    g_rom = std::move(d); options(); std::filesystem::remove(dir + "/ob64-kr.cache", ec); std::filesystem::remove(dir + "/ob64-kr.cache.txt", ec);   // 예전 판이 만든 사본 정리
+                    g_rom = std::move(d); options(any_ver); std::filesystem::remove(dir + "/ob64-kr.cache", ec); std::filesystem::remove(dir + "/ob64-kr.cache.txt", ec);   // 예전 판이 만든 사본 정리
                     hash_out = h; return true;
                 }
                 char t[200]; snprintf(t, sizeof t, "크기 %.1fMB, ID %.4s, 버전 %d\n게임 코드 %d곳 중 %d곳이 다릅니다", d.size() / 1048576.0, (const char*)&d[0x3B], d[0x3F], total, bad); why = t; if (bad == 1 && !any_ver) why += "\n1.5판이 아닌 예전 한글판입니다";
