@@ -1,0 +1,38 @@
+diff --git a/custom/mupen64plus-core/plugin/emulate_game_controller_via_libretro.c b/custom/mupen64plus-core/plugin/emulate_game_controller_via_libretro.c
+index 8a132d4..c7ce6a3 100644
+--- a/custom/mupen64plus-core/plugin/emulate_game_controller_via_libretro.c
++++ b/custom/mupen64plus-core/plugin/emulate_game_controller_via_libretro.c
+@@ -308,8 +308,10 @@ static void inputGetKeys_reuse(int16_t analogX, int16_t analogY, int Control, BU
+    }
+ }
+ 
++int nx_host_keys(int port, uint32_t* v);
+ void inputGetKeys_default( int Control, BUTTONS *Keys )
+ {
++   { uint32_t nx = 0; if (nx_host_keys(Control, &nx)) { Keys->Value = nx; return; } }
+    unsigned i;
+    bool cbuttons_mode = false;
+    int16_t ret        = 0;
+diff --git a/mupen64plus-core/src/device/r4300/new_dynarec/new_dynarec.c b/mupen64plus-core/src/device/r4300/new_dynarec/new_dynarec.c
+index 1e8f261..b5787ad 100644
+--- a/mupen64plus-core/src/device/r4300/new_dynarec/new_dynarec.c
++++ b/mupen64plus-core/src/device/r4300/new_dynarec/new_dynarec.c
+@@ -8704,7 +8704,7 @@ static void pagespan_ds(void)
+ 
+ /**** Recompiler ****/
+ #ifdef HAVE_LIBNX
+-ALIGN(4096, char jit_memory[33554432]) __attribute__((section(".text")));
++int nx_code_memory(size_t size, void** rw, void** rx);
+ #endif
+ void new_dynarec_init(void)
+ {
+@@ -8731,8 +8731,7 @@ void new_dynarec_init(void)
+ 
+ #if CACHE_ADDR==DOUBLE_CACHE_ADDR
+ #ifdef HAVE_LIBNX
+-  base_addr = mmap((u_char *)jit_memory, 1<<TARGET_SIZE_2, 0,0,0,0);
+-  base_addr_rx = (void*)jit_memory;
++  if (!nx_code_memory(1<<TARGET_SIZE_2, (void**)&base_addr, (void**)&base_addr_rx)) base_addr = (void*)-1;
+ #else
+   #include <unistd.h>
+   #include <sys/types.h>
