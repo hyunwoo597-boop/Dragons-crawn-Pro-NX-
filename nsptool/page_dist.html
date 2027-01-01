@@ -39,13 +39,14 @@ input[type=text]{width:100%;margin-top:4px;font:inherit;color:var(--text);backgr
 a.text{color:var(--gold)}footer{color:var(--sub);font-size:14px;padding:4px 4px 0}footer p{margin:0 0 8px}
 .err{color:var(--bad);font-size:14px;margin:6px 0 0}
 progress{width:100%;height:12px;margin-top:14px;accent-color:var(--gold)}
-ol{margin:10px 0 0;padding-left:22px}ol li{margin-bottom:8px}.keys li+li{margin-top:12px}
+ol{margin:10px 0 0;padding-left:22px}ol li{margin-bottom:8px}.keys li+li{margin-top:12px}.mine{margin:0 0 14px;padding:12px 14px;border:1px solid var(--gold);border-radius:14px;font-size:14px;line-height:1.5}
 [hidden]{display:none!important}
 </style>
 </head>
 <body><main>
 <header><img id="logo" alt=""><div><h1>오우거배틀 64<br>스위치 NSP 제작기</h1><p>엔진 @VER@ · 인터넷 연결 없이 동작</p></div></header>
 
+<p class="mine" id="mine" hidden><b>개인용 제작기</b><br>표지 그림과 필터가 들어 있고 타이틀의 번역자 표기를 지웁니다. 이 파일과 여기서 만든 NSP는 나눠 주지 마세요. 나눠 줄 때는 배포용 제작기를 쓰세요.</p>
 <section>
 <h2>1. 무엇을 만들까요?</h2>
 <label class="choice"><input type="radio" name="kind" id="kindNew" checked><span><b>새로 설치할 게임</b><small>롬이 들어간 게임 전체 · 약 47MB</small></span></label>
@@ -76,7 +77,7 @@ ol{margin:10px 0 0;padding-left:22px}ol li{margin-bottom:8px}.keys li+li{margin-
 </section>
 
 <section><details id="fx"><summary>화면 필터 넣기 (선택)</summary>
-<p class="hint">레트로아크용 필터 본체(.glsl) 하나를 넣을 수 있습니다. 게임에서 오른쪽 스틱을 눌러 켜고 끕니다. 여러 단계짜리와 slang 필터는 안 됩니다. 이 도구에는 필터가 들어 있지 않으니, 나눠 줄 때는 그 필터의 이용 조건을 확인해 주세요.</p>
+<p class="hint">레트로아크용 필터 본체(.glsl) 하나를 넣을 수 있습니다. 게임에서 오른쪽 스틱을 눌러 켜고 끕니다. 여러 단계짜리와 slang 필터는 안 됩니다.<span id="fxNote"> 이 도구에는 필터가 들어 있지 않으니, 나눠 줄 때는 그 필터의 이용 조건을 확인해 주세요.</span></p>
 <p class="hint" id="fxState" hidden></p>
 <div class="icon"><button class="plain" id="fxPick">필터 파일 고르기</button><button class="plain" id="fxOff" hidden>빼기</button></div>
 </details></section>
@@ -88,6 +89,7 @@ ol{margin:10px 0 0;padding-left:22px}ol li{margin-bottom:8px}.keys li+li{margin-
 <label>제작자<input type="text" id="author" value="루카" maxlength="60"></label>
 <label>버전<input type="text" id="version" value="@VER@.0" maxlength="15"></label>
 <label>타이틀 ID (바꾸면 다른 게임으로 설치되고 세이브도 따로 생깁니다)<input type="text" id="tid" value="01000B644B520000" maxlength="16" autocapitalize="characters" spellcheck="false"></label>
+<label class="check" id="mineRow" hidden><input type="checkbox" id="credit" checked> 타이틀 화면의 번역자 표기 지우기</label>
 <p class="err" id="optErr" hidden></p>
 </details></section>
 
@@ -139,7 +141,7 @@ ol{margin:10px 0 0;padding-left:22px}ol li{margin-bottom:8px}.keys li+li{margin-
 </script>
 <script>
 'use strict';
-const DATA = { main: '@MAIN@', npdm: '@NPDM@', icon: '@ICON@', fn: '@FN@', blk: '@BLK@', patched: @PATCHED@, root: @ROOT@, patch: @PATCHNO@ };   // fn: 게임 함수의 자리와 지문. blk: 원본 롬 16KB 구역의 지문(0 = 모름). patched: 한글 패치가 고치는 코드 자리. root: 최신 한글판으로 만든 본편의 확인값. patch: 업데이트 번호
+const DATA = { main: '@MAIN@', npdm: '@NPDM@', icon: '@ICON@', fn: '@FN@', blk: '@BLK@', patched: @PATCHED@, root: @ROOT@, patch: @PATCHNO@ }, MINE = @MINE@;   // fn: 게임 함수의 자리와 지문. blk: 원본 롬 16KB 구역의 지문(0 = 모름). patched: 한글 패치가 고치는 코드 자리. root: 최신 한글판으로 만든 본편의 확인값. patch: 업데이트 번호
 const $ = id => document.getElementById(id), bytes = b => { const s = atob(b), o = new Uint8Array(s.length); for (let i = 0; i < o.length; i++) o[i] = s.charCodeAt(i); return o; };
 let icon = bytes(DATA.icon), busy = false, url = null;
 $('logo').src = $('icon').src = 'data:image/jpeg;base64,' + DATA.icon;
@@ -232,7 +234,7 @@ async function take(name, d) { // 내용으로 종류를 알아낸다. 쓰지 �
 const RADIO = ['fxPick', 'fxOff', 'koYes', 'koNo', 'kindNew', 'kindUp', 'romStd', 'romOther'];
 async function work(fn) { reading = true; for (const id of ['pick', ...RADIO]) $(id).disabled = true; refresh(); try { await fn(); await combine(); } catch (x) { show('pickErr', /alloc|memory|length/i.test(x.message) ? '메모리가 부족합니다. 다른 앱과 탭을 닫고 다시 해 주세요.' : x.message); } reading = false; for (const id of ['pick', ...RADIO]) $(id).disabled = false; refresh(); }
 $('file').onchange = e => { if (busy || reading) return; const fs = [...e.target.files]; show('pickErr'); work(async () => { const unknown = []; for (const f of fs) { try { const u = await take(f.name, new Uint8Array(await f.arrayBuffer())); if (u) unknown.push(u); } catch (x) { unknown.push(f.name + ' (' + x.message + ')'); } } if (unknown.length) show('pickErr', '쓰지 않는 파일: ' + unknown.join(', ')); }); };
-const TITLES = ['오우거배틀 64 한글판', '오우거배틀 64'];
+const TITLES = MINE ? [MINE.title, MINE.title] : ['오우거배틀 64 한글판', '오우거배틀 64'];
 function setMode() {
   const u = isUp(), q = std(), k = q || wantKo(), t = $('title'); $('whichRom').hidden = $('howUp').hidden = $('optUp').hidden = !u; $('howNew').hidden = u; $('koBox').hidden = q; $('koHead').textContent = u ? '설치할 때 한글 패치를 적용했나요?' : '2. 한글 패치를 적용할까요?';
   $('by').hidden = !k; if (!t.value || TITLES.includes(t.value)) t.value = TITLES[k ? 0 : 1]; items.rom.li.hidden = items.rom.skip = q; items.patch.li.hidden = items.patch.skip = q || !k; reset();
@@ -259,12 +261,13 @@ $('make').onclick = async () => {
   const i = info(); if (busy || typeof i === 'string') return; busy = true; reset(); refresh(); show('err'); $('bar').hidden = false; $('bar').value = 0; $('state').textContent = '만드는 중입니다. 화면을 켜 두세요.';
   try {
     await rest();
-    const up = isUp(), kr = std() || items.rom.ko || wantKo(), j = { ...i, icon, main: fx ? NSP.withFilter(bytes(DATA.main), fx.data) : bytes(DATA.main), npdm: bytes(DATA.npdm), keys: items.keys.data }, files = std() ? null : [['rom.z64', items.rom.data]], bar = p => { $('bar').value = p; };
+    const up = isUp(), kr = std() || items.rom.ko || wantKo(), flags = MINE && kr && $('credit').checked ? 1 : 0, j = { ...i, icon, main: fx || flags ? NSP.withSlots(bytes(DATA.main), fx && fx.data, flags) : bytes(DATA.main), npdm: bytes(DATA.npdm), keys: items.keys.data }, files = std() ? null : [['rom.z64', items.rom.data]], bar = p => { $('bar').value = p; };
     const o = up ? await NSP.buildUpdate({ ...j, root: files ? await NSP.rootOf(files, p => bar(p * .8)) : DATA.root, patch: DATA.patch }, p => bar(files ? .8 + p * .2 : p)) : await NSP.build({ ...j, files }, bar);
     url = URL.createObjectURL(new Blob([o], { type: 'application/octet-stream' })); $('save').href = url; $('save').download = (kr ? 'OB64KR_' : 'OB64JP_') + (up ? 'update_v' : 'v') + i.version.replace(/[^0-9A-Za-z._-]/g, '_') + '_' + (up ? (i.tid + 0x800n).toString(16).toUpperCase().padStart(16, '0') : i.t) + '.nsp'; $('done').hidden = false; $('make').className = 'plain'; $('make').textContent = '다시 만들기'; saveKeys(); busy = false; refresh(); $('state').textContent = '완성됐습니다 (' + mb(o.length) + '). 아래 버튼으로 저장하세요.';
   } catch (x) { busy = false; refresh(); show('err', '만들지 못했습니다: ' + (/alloc|memory|length/i.test(x.message) ? '메모리가 부족합니다. 다른 앱과 탭을 닫고 다시 해 주세요.' : x.message)); }
   $('bar').hidden = true;
 };
+$('mine').hidden = $('mineRow').hidden = !MINE; if (MINE) { $('credit').onchange = () => { reset(); refresh(); }; $('fxNote').hidden = true; if (MINE.fx) { fxSet(MINE.fx[0], new TextDecoder().decode(bytes(MINE.fx[1]))); $('fx').open = false; } }
 setMode(); loadKeys(); refresh();
 </script>
 </body></html>
