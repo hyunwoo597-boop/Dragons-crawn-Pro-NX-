@@ -83,7 +83,8 @@ class Nca {
   constructor(type, tid) { this.h = new Uint8Array(0xC00); this.h.set(u8('NCA3'), 0x200); this.h[0x205] = type; p64(this.h, 0x210, tid); this.h[0x21D] = 17; this.h[0x21E] = 12; this.key = random(16); this.w = expand(this.key); this.n = 0; }
   section(a, b) { const e = 0x240 + this.n++ * 16; p32(this.h, e, a / 512); p32(this.h, e + 4, b / 512); this.h[e + 8] = 1; }
   pfsHead(i, table, off, size) { const f = 0x400 + i * 512, h = this.h; h[f] = 2; h[f + 2] = 1; h[f + 3] = 2; h[f + 4] = 3; h.set(sha256(table), f + 8); p32(h, f + 0x28, PB); p32(h, f + 0x2C, 2); p64(h, f + 0x30, 0); p64(h, f + 0x38, table.length); p64(h, f + 0x40, off); p64(h, f + 0x48, size); }
-  ivfcHead(i, g, master) { const f = 0x400 + i * 512, h = this.h; h[f] = 2; h[f + 3] = 3; h[f + 4] = 3; const v = f + 8; h.set(u8('IVFC'), v); p32(h, v + 4, 0x20000); p32(h, v + 8, 0x20); p32(h, v + 12, 7); for (let l = 0; l < 6; l++) { const o = v + 16 + l * 0x18; p64(h, o, g.lo[l]); p64(h, o + 8, g.hds[l]); p32(h, o + 16, 14); } h.set(master, v + 0xC0); }
+  ivfcHead(i, g, master, how = 3) { const f = 0x400 + i * 512, h = this.h; h[f] = 2; h[f + 3] = 3; h[f + 4] = how; const v = f + 8; h.set(u8('IVFC'), v); p32(h, v + 4, 0x20000); p32(h, v + 8, 0x20); p32(h, v + 12, 7); for (let l = 0; l < 6; l++) { const o = v + 16 + l * 0x18; p64(h, o, g.lo[l]); p64(h, o + 8, g.hds[l]); p32(h, o + 16, 14); } h.set(master, v + 0xC0); }
+  patchHead(i, tab, end, size) { const f = 0x500 + i * 512, h = this.h; [[tab, end - tab, 2], [end, size - end, 1]].forEach(([o, n, c], k) => { const e = f + k * 0x20; p64(h, e, o); p64(h, e + 8, n); h.set(u8('BKTR'), e + 16); p32(h, e + 20, 1); p32(h, e + 24, c); }); }
   finish(keys, size) { const h = this.h; p64(h, 0x208, size); for (let i = 0; i < this.n; i++) h.set(sha256(h.subarray(0x400 + i * 512, 0x600 + i * 512)), 0x280 + i * 32); h.set(this.key, 0x320); const k = expand(keys.area); for (let i = 0; i < 4; i++) ecb(k, h, 0x300 + i * 16); xts(keys.header, h); return h; }
 }
 const pfsLayout = n => { const ht = Math.ceil(n / PB) * 32, off = al(ht, 0x4000); return { ht, off, total: al(off + n, 512) }; };
@@ -106,20 +107,48 @@ function nacp(j) {
   n.set(cut(j.version, 0x10), 0x3060); p64(n, 0x3070, j.tid + 0x1000n); p64(n, 0x3078, j.tid); p32(n, 0x3080, SAVE); p32(n, 0x3088, JOURNAL); p64(n, 0x30B0, j.tid); n[0x30F0] = 2; return n;
 }
 // ---- 합치기 ----
+const hex16 = n => n.toString(16).padStart(16, '0');
+const control = j => { const cf = [['control.nacp', nacp(j)]]; for (let l = 0; l < 16; l++) if (LANGS >> l & 1) cf.push(['icon_' + ICONS[l] + '.dat', j.icon]); const r = romfs(cf), g = geometry(r.size); return { r, g, size: 0xC00 + al(g.total, 512) }; };
+async function putControl(j, c, out, o) { const n = new Nca(2, j.tid); await putIvfc(out, o + 0xC00, c.r, c.g, n, 0, 0xC00, async () => {}); n.section(0xC00, c.size); out.set(n.finish(j.keys, c.size), o); return sha256(out.subarray(o, o + c.size)); }
+const metaName = (j, up) => (up ? 'Patch_' : 'Application_') + hex16(j.tid + (up ? 0x800n : 0n)) + '.cnmt', metaBytes = up => up ? 0xC8 : 0xC0;
+const metaSize = (j, up) => 0xC00 + pfsLayout(pfs0([[metaName(j, up), new Uint8Array(metaBytes(up))]]).length).total;
+function putMeta(j, up, files, out, o) { // files: [지문, 크기, 종류]. up: 업데이트 번호 (없으면 본편)
+  const c = new Uint8Array(metaBytes(up)), id = j.tid + (up ? 0x800n : 0n), size = metaSize(j, up), x = up ? 0x18 : 0x10; p64(c, 0, id); p32(c, 8, up || 0); c[0xC] = up ? 0x81 : 0x80; c[0xE] = x; c[0x10] = files.length; p64(c, 0x20, up ? j.tid : j.tid + 0x800n);
+  files.forEach(([h, n, t], i) => { const e = 0x20 + x + i * 0x38; c.set(h, e); c.set(h.subarray(0, 16), e + 32); p32(c, e + 48, n >>> 0); c[e + 52] = Math.floor(n / 4294967296); c[e + 54] = t; });
+  const n = new Nca(1, id); putPfs(out, o + 0xC00, pfs0([[metaName(j, up), c]]), n, 0, 0xC00); n.section(0xC00, size); out.set(n.finish(j.keys, size), o); return sha256(out.subarray(o, o + size));
+}
+const HEAD = al(0x10 + 3 * 0x18 + 37 + 37 + 42, 0x20);
+function putHead(out, list) { out.set(u8('PFS0')); p32(out, 4, 3); p32(out, 8, HEAD - 0x10 - 3 * 0x18); let at = 0, so = 0; list.forEach(([h, n, x], i) => { const e = 0x10 + i * 0x18, nm = u8(hex(h.subarray(0, 16)) + x); p64(out, e, at); p64(out, e + 8, n); p32(out, e + 16, so); out.set(nm, 0x10 + 3 * 0x18 + so); at += n; so += nm.length + 1; }); }
+const ticker = (work, progress) => { let done = 0, last = 0; return async n => { done += n; const now = Date.now(); if (now - last > 60) { last = now; progress(Math.min(done / work, 1)); await new Promise(q => setTimeout(q)); } }; };
 // j: { tid(BigInt), title, author, version, icon, main, npdm, files:[[이름, 바이트]], keys:{header, area} }
 async function build(j, progress = () => {}) {
   const npdm = j.npdm.slice(); setNpdmTitle(npdm, j.tid); const exe = pfs0([['main', j.main], ['main.npdm', npdm]]), el = pfsLayout(exe.length), r = romfs(j.files), g = geometry(r.size), s1 = 0xC00 + el.total, progSize = s1 + al(g.total, 512);
-  const cf = [['control.nacp', nacp(j)]]; for (let l = 0; l < 16; l++) if (LANGS >> l & 1) cf.push(['icon_' + ICONS[l] + '.dat', j.icon]); const cr = romfs(cf), cg = geometry(cr.size), ctrlSize = 0xC00 + al(cg.total, 512);
-  const cname = 'Application_' + j.tid.toString(16).padStart(16, '0') + '.cnmt', metaSize = 0xC00 + pfsLayout(pfs0([[cname, new Uint8Array(0xC0)]]).length).total;
-  const head = al(0x10 + 3 * 0x18 + 37 + 37 + 42, 0x20), out = new Uint8Array(head + progSize + ctrlSize + metaSize), work = g.pad[5] + al(g.total, 512) + progSize; let done = 0, last = 0;
-  const tick = async n => { done += n; const now = Date.now(); if (now - last > 60) { last = now; progress(Math.min(done / work, 1)); await new Promise(q => setTimeout(q)); } };
-  const prog = new Nca(0, j.tid); let o = head; putPfs(out, o + 0xC00, exe, prog, 0, 0xC00); prog.section(0xC00, s1); await putIvfc(out, o + s1, r, g, prog, 1, s1, tick); prog.section(s1, progSize); out.set(prog.finish(j.keys, progSize), o);
+  const c = control(j), out = new Uint8Array(HEAD + progSize + c.size + metaSize(j)), tick = ticker(g.pad[5] + al(g.total, 512) + progSize, progress);
+  const prog = new Nca(0, j.tid); let o = HEAD; putPfs(out, o + 0xC00, exe, prog, 0, 0xC00); prog.section(0xC00, s1); await putIvfc(out, o + s1, r, g, prog, 1, s1, tick); prog.section(s1, progSize); out.set(prog.finish(j.keys, progSize), o);
   const sp = new Sha(); for (let p = 0; p < progSize; p += 0x200000) { const n = Math.min(0x200000, progSize - p); sp.update(out.subarray(o + p, o + p + n)); await tick(n); } const hp = sp.digest();
-  o += progSize; const ctl = new Nca(2, j.tid); await putIvfc(out, o + 0xC00, cr, cg, ctl, 0, 0xC00, async () => {}); ctl.section(0xC00, ctrlSize); out.set(ctl.finish(j.keys, ctrlSize), o); const hc = sha256(out.subarray(o, o + ctrlSize));
-  const c = new Uint8Array(0xC0); p64(c, 0, j.tid); c[0xC] = 0x80; c[0xE] = 0x10; c[0x10] = 2; p64(c, 0x20, j.tid + 0x800n); [[hp, progSize, 1], [hc, ctrlSize, 3]].forEach(([h, n, t], i) => { const e = 0x30 + i * 0x38; c.set(h, e); c.set(h.subarray(0, 16), e + 32); p32(c, e + 48, n >>> 0); c[e + 52] = Math.floor(n / 4294967296); c[e + 54] = t; });
-  o += ctrlSize; const mt = new Nca(1, j.tid); putPfs(out, o + 0xC00, pfs0([[cname, c]]), mt, 0, 0xC00); mt.section(0xC00, metaSize); out.set(mt.finish(j.keys, metaSize), o); const hm = sha256(out.subarray(o, o + metaSize));
-  out.set(u8('PFS0')); p32(out, 4, 3); p32(out, 8, head - 0x10 - 3 * 0x18); let at = 0, so = 0; [[hp, progSize, '.nca'], [hc, ctrlSize, '.nca'], [hm, metaSize, '.cnmt.nca']].forEach(([h, n, x], i) => { const e = 0x10 + i * 0x18, nm = u8(hex(h.subarray(0, 16)) + x); p64(out, e, at); p64(out, e + 8, n); p32(out, e + 16, so); out.set(nm, 0x10 + 3 * 0x18 + so); at += n; so += nm.length + 1; });
-  progress(1); return out;
+  o += progSize; const hc = await putControl(j, c, out, o); o += c.size; const hm = putMeta(j, 0, [[hp, progSize, 1], [hc, c.size, 3]], out, o);
+  putHead(out, [[hp, progSize, '.nca'], [hc, c.size, '.nca'], [hm, metaSize(j), '.cnmt.nca']]); progress(1); return out;
+}
+// ---- 업데이트 ----
+// 설치된 게임의 파일(롬)은 다시 넣지 않고 "본편의 것을 그대로 쓴다"는 표만 넣는다. 그래서 본편에 든 파일의 확인값(맨 위 해시 묶음)이 맞아야 열린다.
+async function rootOf(files, progress = () => {}) { // 본편 파일의 크기와 맨 위 해시 묶음
+  const r = romfs(files), g = geometry(r.size), b = new Uint8Array(g.total), tick = ticker(g.pad[5], progress); r.write(b, g.lo[5]);
+  for (let l = 5; l > 0; l--) for (let k = 0, n = g.pad[l] / BS; k < n; k++) { const s = g.lo[l] + k * BS; b.set(sha256(b.subarray(s, s + BS)), g.lo[l - 1] + k * 32); if (l === 5 && k % 128 === 127) await tick(128 * BS); }
+  let n = g.pad[0]; while (n && !b[n - 1]) n--; return { size: r.size, top: hex(b.subarray(0, al(n, 32))) };
+}
+// j: build와 같되 files 대신 root(rootOf의 결과)와 patch(업데이트 번호)
+async function buildUpdate(j, progress = () => {}) {
+  const npdm = j.npdm.slice(); setNpdmTitle(npdm, j.tid); const exe = pfs0([['main', j.main], ['main.npdm', npdm]]), el = pfsLayout(exe.length), g = geometry(j.root.size), s1 = 0xC00 + el.total, whole = al(g.total, 512);
+  const top = new Uint8Array(g.pad[0]); top.set(Uint8Array.from(j.root.top.match(/../g), x => parseInt(x, 16)));
+  // 구역: 새로 넣는 조각(맨 위 해시 묶음) | 어디서 읽을지 표 | 암호 표. 표는 0x4000짜리 마디 하나와 묶음 하나
+  const tab = top.length, end = tab + 2 * BS, size = end + 2 * BS, x = new Uint8Array(size), node = (o, n, last) => { p32(x, o, 0); p32(x, o + 4, n); p64(x, o + 8, last); }; x.set(top);
+  node(tab, 1, whole); node(tab + BS, 2, whole); const e = tab + BS + 16; p64(x, e, 0); p64(x, e + 8, 0); p32(x, e + 16, 1); p64(x, e + 20, top.length); p64(x, e + 28, top.length); p32(x, e + 36, 0); // 0 = 본편, 1 = 업데이트
+  node(end, 1, end); node(end + BS, 1, end);
+  const progSize = s1 + size, c = control(j), out = new Uint8Array(HEAD + progSize + c.size + metaSize(j, j.patch)); let o = HEAD;
+  const prog = new Nca(0, j.tid); putPfs(out, o + 0xC00, exe, prog, 0, 0xC00); prog.section(0xC00, s1); progress(.4); await new Promise(q => setTimeout(q));
+  ctr(prog.w, s1, x); out.set(x, o + s1); prog.ivfcHead(1, g, sha256(top), 4); prog.patchHead(1, tab, end, size); prog.section(s1, progSize); out.set(prog.finish(j.keys, progSize), o); const hp = sha256(out.subarray(o, o + progSize)); progress(.8); await new Promise(q => setTimeout(q));
+  o += progSize; const hc = await putControl(j, c, out, o); o += c.size; const hm = putMeta(j, j.patch, [[hp, progSize, 1], [hc, c.size, 3]], out, o);
+  putHead(out, [[hp, progSize, '.nca'], [hc, c.size, '.nca'], [hm, metaSize(j, j.patch), '.cnmt.nca']]); progress(1); return out;
 }
 // ---- 롬 ----
 function normalizeRom(d) { // 덤프 방식이 달라도 .z64 순서로 맞춘다. 원본은 바꾸지 않는다
@@ -127,6 +156,6 @@ function normalizeRom(d) { // 덤프 방식이 달라도 .z64 순서로 맞춘�
   if (m === 0x37804012) for (let i = 0; i < o.length; i += 2) { const t = o[i]; o[i] = o[i + 1]; o[i + 1] = t; } else for (let i = 0; i < o.length; i += 4) { const a = o[i], b = o[i + 1]; o[i] = o[i + 3]; o[i + 1] = o[i + 2]; o[i + 2] = b; o[i + 3] = a; } return o;
 }
 const checkRom = (d, ranges) => ranges.filter(([a, b, h]) => b > d.length || hex(sha256(d.subarray(a, b))).slice(0, 16) !== h).length;
-return { build, parseKeys, normalizeRom, checkRom, sha256, hex, xts, ctr, expand, setRandom: f => { random = f; } };
+return { build, buildUpdate, rootOf, parseKeys, normalizeRom, checkRom, sha256, hex, xts, ctr, expand, setRandom: f => { random = f; } };
 })();
 if (typeof module !== 'undefined') module.exports = NSP;

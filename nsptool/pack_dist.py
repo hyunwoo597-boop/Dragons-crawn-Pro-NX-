@@ -3,5 +3,5 @@
 import base64,sys,os,json
 A=[os.path.abspath(x) if i in (2,3,4,5) else x for i,x in enumerate(sys.argv)]; os.chdir(os.path.dirname(os.path.abspath(__file__)))
 R=lambda p:open(p,'rb').read(); b=lambda d:base64.b64encode(d).decode(); q=json.load(open('ranges_any.json')); s=open('page_dist.html').read()
-for k,v,n in (('@NSP@',open('nsp.js').read(),1),('@PATCH@',open('patch.js').read(),1),('@MAIN@',b(R(A[2])),1),('@NPDM@',b(R(A[3])),1),('@ICON@',b(R(A[5])),1),('@FN@',b(R('fnsum.bin')),1),('@BLK@',b(R('blksum.bin')),1),('@PATCHED@',json.dumps(q['patched']),1),('@LINK@',A[6],1),('@SRC@',A[7],1),('@VER@',A[1],2)): assert s.count(k)==n and '</script' not in v,k; s=s.replace(k,v)
+for k,x,n in (('@NSP@',open('nsp.js').read(),1),('@PATCH@',open('patch.js').read(),1),('@MAIN@',b(R(A[2])),1),('@NPDM@',b(R(A[3])),1),('@ICON@',b(R(A[5])),1),('@FN@',b(R('fnsum.bin')),1),('@BLK@',b(R('blksum.bin')),1),('@PATCHED@',json.dumps(q['patched']),1),('@LINK@',A[6],1),('@SRC@',A[7],1),('@ROOT@',open('root.json').read(),1),('@PATCHNO@',str(((v:=[int(x) for x in A[1].split('.')])[0]*100-100+v[1])*65536),1),('@VER@',A[1],3)): assert s.count(k)==n and '</script' not in x,k; s=s.replace(k,x)
 open(A[4],'w').write(s); print(len(s)//1024,'KB')
