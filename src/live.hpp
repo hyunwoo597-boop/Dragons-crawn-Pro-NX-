@@ -13,6 +13,7 @@ struct LiveBank { const char* name; uint32_t rom, ram, size, ram_end; const Live
 extern const bool live_preempt;    // 반복문에서 끼어들기 (게임마다)
 struct LiveSys { uint32_t ram; const char* name; };
 extern const LiveBank live_banks[]; extern const size_t live_bank_count, live_fixed;   // 0번은 시작 코드, 1번부터 live_fixed개는 한 번 올라오면 바뀌지 않는 구역 (다른 구역이 곧바로 부를 수 있다)
+struct LiveCave { uint32_t ram, rom, size; }; extern std::vector<LiveCave> live_caves;      // 한글 패치가 묶음 바깥에 따로 올리는 코드 (게임이 켤 때 채운다)
 extern const LiveSys live_sys[]; extern const size_t live_sys_count;
 extern const uint32_t live_patched[]; extern const size_t live_patched_count;  // 한글 패치가 고치는 코드 바이트 자리 (지문을 잴 때 0으로 본다)
 // 게임 코드가 기준과 다른 함수 수. where에는 앞의 몇 곳을 적는다
@@ -31,8 +32,8 @@ struct LiveOptions {
 struct LiveCode { void** fn = nullptr; void* code = nullptr; size_t size = 0; std::string error; std::vector<std::pair<uint32_t, void*>> extra; int changed = 0; };   // extra: 표에 없어 스스로 찾은 함수, changed: 기준과 다른 함수 수
 typedef void* (*LiveFind)(uint32_t ram);
 bool live_compile_bank(const LiveBank& b, const uint8_t* rom, const LiveOptions& o, LiveFind find_main, LiveCode& out);
-// 시험용: 임의의 코드 조각 하나를 바꾼다
-void* live_compile_words(const uint32_t* words_be, int n, uint32_t ram, const LiveOptions& o, std::string& err);
+// 시험용: 임의의 코드 조각 하나를 바꾼다. fn: 함수가 앞의 몇 명령인지 (나머지는 패치가 덧붙인 조각)
+void* live_compile_words(const uint32_t* words_be, int n, uint32_t ram, const LiveOptions& o, std::string& err, int fn = 0);
 extern "C" void live_rare(uint8_t* rdram, void* ctx, uint32_t w);
 const ObModule* live_build(const uint8_t* rom, size_t rom_size, LiveImport import, void (*progress)(int done, int total), std::string& err);
 bool live_build_rsp(const uint8_t* rom, void*& audio, void*& jpeg, std::string& err);

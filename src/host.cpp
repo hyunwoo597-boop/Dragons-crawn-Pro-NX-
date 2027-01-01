@@ -70,13 +70,13 @@ void ob_load_bank(uint32_t rom) {
 }
 static RspExitReason run_audio(uint8_t* r, uint32_t u) { ob_n_audio++; if (((RspUcodeFunc*)g_mod->audio_ucode)(r, u) != RspExitReason::Broke) printf("[rsp] 소리 작업 하나 건너뜀\n"); return RspExitReason::Broke; }
 static RspExitReason run_none(uint8_t*, uint32_t) { return RspExitReason::Broke; }
-bool ob_pick_rom(const std::string& dir, uint64_t& hash_out); const std::vector<uint8_t>& ob_rom_ref();
+bool ob_pick_rom(const std::string& dir, uint64_t& hash_out); const std::vector<uint8_t>& ob_code_ref(); void ob_code_free();
 void ob_save_commit() { plat_commit(plat_dir()); }
 std::string ob_data_dir(); std::filesystem::path ob_mod_base() { return ob_data_dir(); }
 int main(int argc, char** argv) {
     plat_init(); const std::string dir = plat_dir(), assets = plat_asset_dir(); std::string err; uint64_t rom_hash = 0;
     if (!ob_pick_rom(assets, rom_hash)) plat_exit();
-    auto t0 = std::chrono::steady_clock::now(); g_mod = live_build(ob_rom_ref().data(), ob_rom_ref().size(), ob_find_import, nullptr, err);
+    auto t0 = std::chrono::steady_clock::now(); g_mod = live_build(ob_code_ref().data(), ob_code_ref().size(), ob_find_import, nullptr, err); ob_code_free();
     if (!g_mod) { plat_fatal("게임 코드를 바꾸지 못했습니다.\n" + err); plat_exit(); }
     printf("[live] 걸린 시간 %.2f초\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
     recomp::register_config_path(dir);

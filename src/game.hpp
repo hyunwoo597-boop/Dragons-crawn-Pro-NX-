@@ -20,7 +20,7 @@ extern const GameInfo game;
 struct LiveHook { const char* bank; uint32_t pc; const char* name; };     // 이 명령 앞에서 엔진 함수를 부른다
 extern const LiveHook live_hooks[]; extern const size_t live_hook_count;
 void game_rom_ready(std::vector<uint8_t>& rom, bool live);        // 메모리에 올린 롬을 고칠 곳이 있으면 고친다
-void game_rom_expand(std::vector<uint8_t>& rom);                   // 압축된 게임 코드를 풀어 롬 뒤에 붙인다 (없으면 만들지 않아도 된다)
+void game_rom_expand(const std::vector<uint8_t>& rom, std::vector<uint8_t>& code);      // 압축된 게임 코드를 풀어 롬과 같은 배치로 따로 만든다 (없으면 만들지 않아도 된다)
 void ob_load_bank(uint32_t rom);                                  // 압축을 풀어 올린 구역을 등록한다
 void game_init(uint8_t* rdram);
 void game_frame(uint8_t* rdram);                                  // 조작을 읽을 때마다

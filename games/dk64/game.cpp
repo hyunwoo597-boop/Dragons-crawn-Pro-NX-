@@ -19,15 +19,21 @@ struct Packed { uint32_t code, data, out, code_size, data_size; };
 static const Packed packed[] = {
 #include "packed.inl"
 };
-static uint32_t g_rom_end;
-static bool unzip(const std::vector<uint8_t>& rom, uint32_t at, uint8_t* out, uint32_t size) {
-    if (at + 18 > rom.size() || rom[at] != 0x1F || rom[at + 1] != 0x8B || rom[at + 2] != 8 || rom[at + 3]) return false;
-    const size_t n = tinfl_decompress_mem_to_mem(out, size, &rom[at + 10], rom.size() - at - 10, 0); return n != TINFL_DECOMPRESS_MEM_TO_MEM_FAILED && n <= size && n + 16 > size;
+static uint32_t unzip(const std::vector<uint8_t>& rom, uint32_t at, uint8_t* out, uint32_t size) {       // 돌려주는 값: 압축된 덩어리의 끝 (0 = 실패)
+    if (at + 18 > rom.size() || rom[at] != 0x1F || rom[at + 1] != 0x8B || rom[at + 2] != 8 || rom[at + 3]) return 0;
+    tinfl_decompressor z; tinfl_init(&z); size_t in = rom.size() - at - 10, n = size;
+    if (tinfl_decompress(&z, &rom[at + 10], &in, out, out, &n, TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF) != TINFL_STATUS_DONE || n > size || n + 16 <= size) return 0;
+    return at + 10 + (uint32_t)in + 8;
 }
-void game_rom_expand(std::vector<uint8_t>& rom) {
-    if (rom.size() != 0x2000000) return; const Packed& l = packed[sizeof packed / sizeof *packed - 1]; std::vector<uint8_t> d(rom); d.resize(l.out + l.code_size + l.data_size);
-    for (const Packed& p : packed) if (!unzip(rom, p.code, &d[p.out], p.code_size) || !unzip(rom, p.data, &d[p.out + p.code_size], p.data_size)) { printf("[롬] 압축된 코드를 풀지 못함 %X\n", p.code); return; }
-    rom = std::move(d);
+// 본체와 소리 프로그램의 자리는 시작 코드의 명령에서 읽는다. 번역 패치는 본체를 옮기고, 본체 바로 앞 메모리(0x805F6000~)에 새 코드를 함께 올린다
+void game_rom_expand(const std::vector<uint8_t>& rom, std::vector<uint8_t>& d) {
+    if (rom.size() < 0x2000000) return; const Packed& l = packed[sizeof packed / sizeof *packed - 1]; const uint32_t end = l.out + l.code_size + l.data_size;
+    auto lo = [&](uint32_t at) { return (int32_t)(int16_t)(rom[at + 2] << 8 | rom[at + 3]); }; auto at = [&](uint32_t hi, uint32_t l) { return (uint32_t)(lo(hi) << 16) + lo(l); };
+    const uint32_t pre = at(0x1358, 0x139C), pre_end = at(0x1388, 0x1394), pre_ram = 0x805F0000u | (uint16_t)lo(0x1390), body = at(0x13D0, 0x13E8);
+    d.assign(end, 0); memcpy(d.data(), rom.data(), 0x11620); live_caves.clear();
+    for (const Packed& p : packed) { const uint32_t c = &p == packed ? body : p.code, e = unzip(rom, c, &d[p.out], p.code_size);
+        if (!e || !(unzip(rom, e, &d[p.out + p.code_size], p.data_size) || unzip(rom, p.data, &d[p.out + p.code_size], p.data_size))) { printf("[롬] 압축된 코드를 풀지 못함 %X\n", c); d.clear(); return; } }
+    if (pre_end > pre && pre_end - pre > 0xD0 && pre_end <= rom.size() && pre_end - pre <= 0x10000) { d.insert(d.end(), &rom[pre], &rom[pre] + (pre_end - pre)); live_caves.push_back({pre_ram, end, pre_end - pre}); printf("[롬] 덧붙인 코드 %08X %X바이트\n", pre_ram, pre_end - pre); }
 }
 static gpr g_mode;
 extern "C" {
@@ -41,7 +47,7 @@ static void dk_audio_tick(uint8_t* rdram, recomp_context* ctx) { if ((uint32_t)c
 static void dk_pi_raw_dma(uint8_t* rdram, recomp_context* ctx) { if (!(uint32_t)ctx->r4) recomp::do_rom_read(rdram, ctx->r6, recomp::rom_base + ((uint32_t)ctx->r5 & 0xFFFFFFF), (uint32_t)ctx->r7); ctx->r2 = 0; }
 static void dk_pi_read(uint8_t* rdram, recomp_context* ctx) {
     const uint32_t a = (uint32_t)ctx->r4 & 0x1FFFFFFF; uint32_t v = (a & 0xFFFF) * 0x10001u; const auto rom = recomp::get_rom();      // 아무것도 없는 자리는 주소가 되돌아온다
-    if (a >= recomp::rom_base && a - recomp::rom_base + 4 <= 0x2000000) { const uint8_t* p = &rom[a - recomp::rom_base]; v = (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
+    if (a >= recomp::rom_base && a - recomp::rom_base + 4 <= rom.size()) { const uint8_t* p = &rom[a - recomp::rom_base]; v = (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
     MEM_W(0, ctx->r5) = (int32_t)v; ctx->r2 = 0; }
 static void dk_vi_set_mode(uint8_t* rdram, recomp_context* ctx) { g_mode = ctx->r4; osViSetMode_recomp(rdram, ctx); }
 static void dk_vi_mode(uint8_t* rdram, recomp_context* ctx) { ctx->r2 = g_mode ? MEM_BU(0, g_mode) : 2; }

@@ -50,6 +50,7 @@ select:focus-visible{outline:3px solid #fff;outline-offset:2px}
 <body><main>
 <header><img id="logo" alt=""><div><h1>N64 네이티브<br>스위치 NSP 제작기</h1><p>제작기 @VER@ · 인터넷 연결 없이 동작</p></div></header>
 
+<p class="mine" id="mine" hidden><b>개인용</b> · 직접 고른 표지, 한글 패치, 화면 필터가 들어 있습니다. 롬만 고르면 한글로 만들어집니다. 다른 사람에게 주지 마세요.</p>
 <section>
 <h2>지원하는 게임</h2>
 <p class="hint">에뮬레이터가 아니라 게임마다 분석해서 옮긴 엔진이 들어갑니다. 아래 게임만 만들 수 있고, 하나씩 늘어납니다.</p>
@@ -96,6 +97,7 @@ select:focus-visible{outline:3px solid #fff;outline-offset:2px}
 <section><details id="fx"><summary>화면 필터 넣기 (선택)</summary>
 <p class="hint">레트로아크용 필터 본체(.glsl) 하나를 넣을 수 있습니다. 게임에서 오른쪽 스틱을 눌러 켜고 끕니다. 여러 단계짜리와 slang 필터는 안 됩니다.</p>
 <p class="hint" id="fxState" hidden></p>
+<div class="icon"><label class="check" id="fxOnRow" hidden style="margin:0;flex:1"><input type="checkbox" id="fxOn"> 처음 켤 때부터 필터 쓰기</label></div>
 <div class="icon"><button class="plain" id="fxPick">필터 파일 고르기</button><button class="plain" id="fxOff" hidden>빼기</button></div>
 </details></section>
 
@@ -124,7 +126,7 @@ select:focus-visible{outline:3px solid #fff;outline-offset:2px}
 
 <footer>
 <p>에뮬레이터는 들어 있지 않습니다. 게임을 켤 때 롬에 있는 게임 코드를 스위치용 기계어로 바꿔서 직접 실행합니다.</p>
-<p>이 도구에는 게임, 패치, 스위치 키가 들어 있지 않습니다. 본인이 가진 게임에서 뽑은 롬만 쓰고, 만든 NSP에는 게임이 들어 있으니 다른 사람에게 주지 마세요. 고른 파일과 키는 이 화면 안에서만 쓰이고 어디로도 전송되지 않습니다.</p>
+<p><span id="inNote">이 도구에는 게임, 패치, 스위치 키가 들어 있지 않습니다.</span> 본인이 가진 게임에서 뽑은 롬만 쓰고, 만든 NSP에는 게임이 들어 있으니 다른 사람에게 주지 마세요. 고른 파일과 키는 이 화면 안에서만 쓰이고 어디로도 전송되지 않습니다.</p>
 <p>제작: 디시인사이드 스위치CFW 갤러리 -루카-<br>엔진: N64ModernRuntime, N64Recomp, GLideN64 (GPL-3.0), <a class="text" href="@SRC@" target="_blank" rel="noopener noreferrer">소스 코드</a></p>
 </footer>
 <input type="file" id="file" multiple hidden><input type="file" id="iconFile" accept="image/*" hidden>
@@ -137,7 +139,7 @@ select:focus-visible{outline:3px solid #fff;outline-offset:2px}
 </script>
 <script>
 'use strict';
-const ENGINES = @ENGINES@, NAMES = @NAMES@; // ENGINES: 게임 번호별 엔진. NAMES: 지원하지 않는 게임의 이름을 알려 줄 때
+const ENGINES = @ENGINES@, NAMES = @NAMES@, MINE = @MINE@; // ENGINES: 게임 번호별 엔진. NAMES: 지원하지 않는 게임의 이름을 알려 줄 때. MINE: 개인용에만 들어 있는 표지, 패치, 필터 (배포용은 null)
 const $ = id => document.getElementById(id), bytes = b => { const s = atob(b), o = new Uint8Array(s.length); for (let i = 0; i < o.length; i++) o[i] = s.charCodeAt(i); return o; };
 let icon = null, ownIcon = false, busy = false, url = null, reading = false;
 const items = {
@@ -176,10 +178,10 @@ function fxSet(name, t) { // 필터면 true. 필터 같은데 쓸 수 없으면 
   if (/^\s*shaders\s*=/m.test(t) && /^\s*shader0\s*=/m.test(t)) throw Error('필터 설정 파일입니다. 그 안에 적힌 .glsl 본체를 골라 주세요'); if (/#pragma\s+stage/.test(t)) throw Error('slang 필터는 쓸 수 없습니다. 같은 이름의 .glsl을 골라 주세요');
   if (!/\bFRAGMENT\b/.test(t) || !/\bVERTEX\b/.test(t) || !/gl_Position/.test(t)) return false;
   const more = [...t.replace(/\/\/.*$/gm, '').matchAll(/uniform\s+(?:COMPAT_PRECISION\s+|lowp\s+|mediump\s+|highp\s+)?sampler2D\s+([^;]+);/g)].flatMap(m => m[1].split(',').map(v => v.trim())).filter(v => v !== 'Texture'); if (more.length) throw Error('다른 그림이나 앞 단계가 더 필요한 필터입니다 (' + more.join(', ') + ')');
-  const d = new TextEncoder().encode(t.replace(/\r/g, '')); if (d.length > 32768) throw Error('필터 파일이 너무 큽니다 (' + Math.ceil(d.length / 1024) + 'KB, 32KB까지)'); const why = fxTry(t); fx = { name, data: d }; reset(); $('fx').open = true; $('fxOff').hidden = false;
+  const d = new TextEncoder().encode(t.replace(/\r/g, '')); if (d.length > 32768) throw Error('필터 파일이 너무 큽니다 (' + Math.ceil(d.length / 1024) + 'KB, 32KB까지)'); const why = fxTry(t); fx = { name, data: d }; reset(); $('fx').open = true; $('fxOff').hidden = $('fxOnRow').hidden = false;
   show('fxState', '✓ ' + name + ' · 만들 때 함께 넣습니다' + (why ? '. 다만 이 폰에서 시험해 보니 오류가 나옵니다 (' + why.slice(0, 120) + '). 스위치에서도 안 되면 기본 CRT 효과가 대신 나옵니다' : '')); return true;
 }
-$('fxOff').onclick = () => { if (busy) return; fx = null; show('fxState', ''); $('fxOff').hidden = true; reset(); refresh(); };
+$('fxOff').onclick = () => { if (busy) return; fx = null; show('fxState', ''); $('fxOff').hidden = $('fxOnRow').hidden = true; reset(); refresh(); };
 // ---- 롬 ----
 const REGION = { A: '일본·북미 공용판', B: '브라질판', C: '중국판', D: '독일판', E: '북미판', F: '프랑스판', G: '북미판', H: '네덜란드판', I: '이탈리아판', J: '일본판', K: '한국판', L: '유럽판', N: '캐나다판', P: '유럽판', S: '스페인판', U: '호주판', W: '북유럽판', X: '유럽판', Y: '유럽판', Z: '유럽판' };
 function about(r) { // 머리말에서 이름, 게임 번호, 지역
@@ -191,13 +193,19 @@ function pad() { // 고른 게임의 조작표. 고르기 전에는 공통 조�
   const E = items.rom.E || (items.rom.raw && items.rom.info.E), L = (E ? E.pad : []).concat([['− 버튼', '원래 비율 ↔ 꽉 찬 화면'], ['오른쪽 스틱 누르기', '화면 효과 켜고 끄기']]); $('pad').replaceChildren(...L.map(([k, v]) => { const li = document.createElement('li'), b = document.createElement('b'); b.textContent = k; li.append(b, v); return li; })); $('setRow').hidden = !!E && !E.options;
 }
 for (const E of Object.values(ENGINES)) { const li = document.createElement('li'), b = document.createElement('b'); b.textContent = E.title; li.append(b, E.note); $('games').append(li); }
+const ownPatch = () => { const R = items.rom, g = MINE && R.raw && MINE.games[R.info.id]; return g && g.patch; }, marked = (p, d) => !!p.mark && p.mark.every(([a, v]) => d[a] === v); // mark: 한글 패치가 들어간 롬이면 반드시 있는 바이트
 async function combine() { // 고른 롬에 패치를 적용해 넣을 롬을 만든다
-  const R = items.rom, P = items.patch; R.data = null; show('tip'); $('forceRow').hidden = true; $('patchRow').hidden = !P.raw; R.E = null; pad(); if (!R.raw) { if (P.raw) P.set('ok', P.file + ' · 롬을 고르면 적용합니다'); return; }
+  const R = items.rom, P = items.patch; R.data = null; show('tip'); $('forceRow').hidden = true; const M = P.raw ? null : ownPatch(); $('patchRow').hidden = !P.raw && !M; $('patchOff').textContent = M && P.off ? '들어 있는 한글 패치 다시 쓰기' : '한글 패치 빼기'; if (!P.raw && !M) P.set(''); R.E = null; pad(); if (!R.raw) { if (P.raw) P.set('ok', P.file + ' · 롬을 고르면 적용합니다'); return; }
   R.set('ok', R.file + ' · ' + [R.info.name, R.info.where, mb(R.raw.length)].filter(Boolean).join(' · ')); let o = R.raw;
   if (P.raw) { P.set('', '패치를 적용하는 중…'); await rest(); try { o = NSP.normalizeRom(ANYPATCH.apply(P.raw, R.raw)); if (!o) throw Error('패치 결과가 N64 롬이 아닙니다'); P.set('ok', P.file + ' · 적용됨'); } catch (x) { $('forceRow').hidden = !x.near; o = x.near && $('force').checked ? NSP.normalizeRom(x.near) : null; if (!o) { P.set('bad', P.file + ' — ' + x.message + '. 패치 설명에 적힌 원본 롬(지역, 버전)인지 확인해 주세요'); return; } P.set('ok', P.file + ' · 적용했지만 원본이 기준 롬과 다릅니다. 게임이 멈추면 다른 롬을 써 주세요'); } }
+  R.ko = false; if (M && P.off) P.set('', '들어 있는 한글 패치를 쓰지 않습니다 · 원본 그대로 만듭니다');
+  else if (M) { // 들어 있는 패치. 맞지 않는 롬이면 고른 롬 그대로 만든다
+    P.set('', '한글 패치를 적용하는 중…'); await rest(); const c = ANYPATCH.crc(R.raw);
+    if (c === M.to || marked(M, R.raw)) { R.ko = true; P.set('ok', '이미 한글 패치된 롬이라 그대로 씁니다'); }
+    else { let n = null; try { n = ANYPATCH.apply(bytes(M.data), R.raw); } catch (x) { if (x.near && marked(M, x.near)) n = x.near; } if (n) { o = NSP.normalizeRom(n); R.ko = true; P.set('ok', '들어 있는 ' + M.name + ' · 적용됨'); } else P.set('bad', M.name + ' — ' + (M.why || '이 롬에 맞지 않아 적용하지 못했습니다. 고른 롬 그대로 만듭니다')); } }
   if (o.length > 0x4000000) { R.set('bad', R.file + ' — 롬이 너무 큽니다 (' + mb(o.length) + ', 64MB까지)'); return; }
   const g = about(o); if (!g.E) { R.set('bad', R.file + ' — ' + g.name + (g.where ? ' ' + g.where : '') + '. 아직 네이티브로 지원하지 않는 게임입니다'); return; }
-  if (g.E.size !== o.length) { R.set('bad', R.file + ' — ' + g.name + ' 롬 크기가 다릅니다 (' + mb(o.length) + ', ' + mb(g.E.size) + '여야 함). 덜 받아진 파일이 아닌지 확인해 주세요'); return; }
+  const sizes = [].concat(g.E.size); if (!sizes.includes(o.length)) { R.set('bad', R.file + ' — ' + g.name + ' 롬 크기가 다릅니다 (' + mb(o.length) + ', ' + sizes.map(mb).join(' 또는 ') + '여야 함). 덜 받아진 파일이 아닌지 확인해 주세요'); return; }
   R.data = o; R.E = g.E; if (g.E.tip) show('tip', g.E.tip);
 }
 async function take(name, d) { // 내용으로 종류를 알아낸다. 쓰지 않는 파일이면 이름을 돌려준다
@@ -212,8 +220,9 @@ const LOCK = ['pick', 'fxPick', 'fxOff', 'force', 'patchOff', 'kindNew', 'kindUp
 async function work(fn) { reading = true; for (const id of LOCK) $(id).disabled = true; refresh(); try { await fn(); await combine(); } catch (x) { show('pickErr', /alloc|memory|length/i.test(x.message) ? '메모리가 부족합니다. 다른 앱과 탭을 닫고 다시 해 주세요.' : x.message); } reading = false; for (const id of LOCK) $(id).disabled = false; pad(); refresh(); }
 $('file').onchange = e => { if (busy || reading) return; const fs = [...e.target.files]; show('pickErr'); work(async () => { const unknown = []; for (const f of fs) { try { const u = await take(f.name, new Uint8Array(await f.arrayBuffer())); if (u) unknown.push(u); } catch (x) { unknown.push(f.name + ' (' + x.message + ')'); } } if (unknown.length) show('pickErr', '쓰지 않는 파일: ' + unknown.join(', ')); }); };
 $('force').onchange = () => work(async () => {});
-$('patchOff').onclick = () => { if (busy || reading) return; items.patch.raw = null; items.patch.set(''); work(async () => {}); };
+$('patchOff').onclick = () => { if (busy || reading) return; const P = items.patch; if (P.raw) { P.raw = null; P.set(''); } else P.off = !P.off; reset(); work(async () => {}); };
 for (const id of ['kindNew', 'kindUp']) $(id).onchange = () => { $('optUp').hidden = !isUp(); reset(); refresh(); };
+$('fxOn').onchange = () => { reset(); refresh(); };
 for (const id of PICKS) $(id).onchange = () => { reset(); refresh(); };
 function show(id, t) { $(id).hidden = !t; $(id).textContent = t || ''; }
 function info() { // 입력한 게임 정보 검사
@@ -228,7 +237,7 @@ for (const id of ['title', 'author', 'version', 'tid']) $(id).oninput = () => { 
 function reset() { $('done').hidden = true; $('make').className = 'main'; $('make').textContent = isUp() ? '업데이트 NSP 만들기' : 'NSP 만들기'; if (url) { URL.revokeObjectURL(url); url = null; } }
 // ---- 표지 ----
 function draw() { // 그림을 고르지 않았을 때 쓰는 표지: 게임 이름을 적은 팩
-  if (ownIcon) return; const c = document.createElement('canvas'), g = c.getContext('2d'), name = $('title').value.trim() || 'N64', hue = [...name].reduce((a, ch) => (a * 31 + ch.codePointAt(0)) % 360, 7); c.width = c.height = 256;
+  if (ownIcon) return; const own = MINE && items.rom.raw && MINE.games[items.rom.info.id]; if (own && own.icon) return setIcon('data:image/jpeg;base64,' + own.icon); const c = document.createElement('canvas'), g = c.getContext('2d'), name = $('title').value.trim() || 'N64', hue = [...name].reduce((a, ch) => (a * 31 + ch.codePointAt(0)) % 360, 7); c.width = c.height = 256;
   g.fillStyle = `hsl(${hue} 42% 20%)`; g.fillRect(0, 0, 256, 256); g.fillStyle = `hsl(${hue} 45% 27%)`; for (let i = -256; i < 256; i += 44) { g.beginPath(); g.moveTo(i, 256); g.lineTo(i + 256, 0); g.lineTo(i + 278, 0); g.lineTo(i + 22, 256); g.fill(); }
   const box = (x, y, w, h, r, f) => { g.fillStyle = f; g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.fill(); };
   box(30, 36, 196, 194, 22, '#0006'); box(28, 28, 200, 194, 22, '#3b4248'); for (let i = 0; i < 5; i++) box(70 + i * 24, 200, 16, 22, 3, '#2a2f34'); box(44, 44, 168, 140, 12, '#f4f1e6'); box(44, 44, 168, 16, 8, `hsl(${hue} 70% 52%)`); g.fillRect(44, 52, 168, 8);
@@ -241,16 +250,17 @@ $('iconFile').onchange = e => { // 가운데를 정사각형으로 잘라 256x25
   const f = e.target.files[0]; if (!f) return; const im = new Image(), u = URL.createObjectURL(f); im.onerror = () => show('optErr', '그림을 열 수 없습니다.');
   im.onload = () => { const s = Math.min(im.width, im.height), c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, 256, 256); g.imageSmoothingQuality = 'high'; g.drawImage(im, (im.width - s) / 2, (im.height - s) / 2, s, s, 0, 0, 256, 256); URL.revokeObjectURL(u); ownIcon = true; setIcon(c.toDataURL('image/jpeg', .92)); reset(); refresh(); }; im.src = u;
 };
-const config = E => E.options ? ['res', 'wide'].map(k => k + '=' + $(k).value).join('\n') + '\n' : null;
+const config = E => E.options ? ['res', 'wide'].map(k => k + '=' + $(k).value).concat(fx && $('fxOn').checked ? ['fx=1'] : []).join('\n') + '\n' : null;
 $('make').onclick = async () => {
   const i = info(), E = items.rom.E; if (busy || typeof i === 'string' || !E) return; busy = true; reset(); refresh(); show('err'); $('bar').hidden = false; $('bar').value = 0; $('state').textContent = '만드는 중입니다. 화면을 켜 두세요.';
   try {
-    await rest(); const up = isUp(), bar = p => { $('bar').value = p; }, files = [['rom.z64', items.rom.data]], j = { ...i, icon, main: fx || config(E) ? NSP.withSlots(bytes(E.main), fx && fx.data, config(E)) : bytes(E.main), npdm: bytes(E.npdm), keys: items.keys.data };
+    await rest(); const own = MINE && MINE.games[items.rom.info.id], flags = own && own.flags && items.rom.ko ? own.flags : 0, up = isUp(), bar = p => { $('bar').value = p; }, files = [['rom.z64', items.rom.data]], j = { ...i, icon, main: fx || config(E) || flags ? NSP.withSlots(bytes(E.main), fx && fx.data, config(E), flags) : bytes(E.main), npdm: bytes(E.npdm), keys: items.keys.data };
     const o = up ? await NSP.buildUpdate({ ...j, root: await NSP.rootOf(files, p => bar(p * .8)), patch: E.patch }, p => bar(.8 + p * .2)) : await NSP.build({ ...j, files }, bar), safe = i.title.normalize('NFC').replace(/[^\p{L}\p{N} ._-]/gu, '').replace(/\s+/g, ' ').trim() || 'N64';
     url = URL.createObjectURL(new Blob([o], { type: 'application/octet-stream' })); $('saveBtn').href = url; $('saveBtn').download = safe + (up ? ' update ' : ' ') + (up ? (i.tid + 0x800n).toString(16).toUpperCase().padStart(16, '0') : i.t) + ' v' + i.version.replace(/[^0-9A-Za-z._-]/g, '_') + '.nsp'; $('done').hidden = false; $('make').className = 'plain'; $('make').textContent = '다시 만들기'; saveKeys(); busy = false; refresh(); $('state').textContent = '완성됐습니다 (' + mb(o.length) + '). 아래 버튼으로 저장하세요.';
   } catch (x) { busy = false; refresh(); show('err', '만들지 못했습니다: ' + (/alloc|memory|length/i.test(x.message) ? '메모리가 부족합니다. 다른 앱과 탭을 닫고 다시 해 주세요.' : x.message)); }
   $('bar').hidden = true;
 };
+if (MINE) { $('mine').hidden = false; $('inNote').textContent = '이 도구에는 본인이 가진 한글 패치와 표지, 필터가 들어 있습니다. 게임과 스위치 키는 들어 있지 않습니다.'; items.patch.help = '들어 있는 패치가 있으면 자동으로 적용합니다 · 새 버전이 나오면 그 파일을 고르세요'; items.patch.set(''); if (MINE.fx) { $('fxOn').checked = true; fxSet(MINE.fx[0], new TextDecoder().decode(bytes(MINE.fx[1]))); $('fx').open = false; } }
 draw(); pad(); loadKeys(); refresh();
 </script>
 </body></html>

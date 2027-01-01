@@ -32,6 +32,7 @@ int live_check(const uint8_t* rom, size_t size, int& total, std::string& where) 
 
 
 static size_t g_rom_size = ~size_t(0);
+std::vector<LiveCave> live_caves;
 namespace {
 typedef unsigned __int128 M;
 constexpr int HI = 32, LO = 33, CC = 34, F0 = 35, NR = 67;
@@ -196,13 +197,22 @@ struct Gen {
     int ccfuse = -1;
 
     Gen(const LiveBank& b_, const uint8_t* r, const LiveOptions& o_, LiveFind f, std::string& e) : b(b_), rom(r), o(o_), find_main(f), err(e) {}
-    uint32_t word(uint32_t a) const { const uint8_t* p = rom + b.rom + (a - b.ram); return (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
+    uint32_t word(uint32_t a) const { const LiveCave* v = in_bank(a) ? nullptr : cave(a); const uint8_t* p = v ? rom + v->rom + (a - v->ram) : rom + b.rom + (a - b.ram); return (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
     int find(uint32_t a) const { int l = 0, h = b.nfn; while (l < h) { int m = (l + h) / 2; if (b.fn[m].ram < a) l = m + 1; else h = m; } if (l < b.nfn && b.fn[l].ram == a) return l; for (size_t i = 0; i < extra.size(); i++) if (extra[i].ram == a) return b.nfn + (int)i; return -1; }
     // 기준과 코드가 다른 롬: 표에 없는 함수와 점프표를 스스로 찾는다
     std::vector<LiveFn> extra; std::vector<std::unique_ptr<LiveJt>> xjt; bool mod = false; int changed = 0;
     const LiveFn& fnat(int f) const { return f < b.nfn ? b.fn[f] : extra[f - b.nfn]; }
     uint32_t next_known(uint32_t a) const { for (int i = 0; i < b.nfn; i++) if (b.fn[i].ram > a && !(b.fn[i].size & 1)) return b.fn[i].ram; return b.ram + b.size; }
-    int add_extra(uint32_t t) { if ((t & 3) || t < b.ram || t >= b.ram + b.size) return -1; extra.push_back({t, next_known(t) - t, 0}); flabel.push_back(nullptr); return b.nfn + (int)extra.size() - 1; }
+    // 패치가 덧붙인 코드: 함수 중간에서 j로 나갔다가 다른 중간으로 돌아온다. 그런 조각은 부르지 않고 함수 뒤에 이어 붙여 한 함수로 바꾼다
+    static const LiveCave* cave(uint32_t a) { if (!(a & 3)) for (auto& v : live_caves) if (a >= v.ram && a < v.ram + v.size) return &v; return nullptr; }
+    struct Piece { uint32_t ram; int at, cnt; }; std::vector<Piece> pieces; int nm = 0;     // nm: 함수 본래의 명령 수
+    int T(uint32_t a) const { if (a >= ram && a < ram + nm * 4) return (int)((a - ram) / 4); for (auto& q : pieces) if (a >= q.ram && a < q.ram + q.cnt * 4) return q.at + (int)((a - q.ram) / 4); return -1; }
+    uint32_t pc(int i) const { if (i < nm) return ram + i * 4; for (auto& q : pieces) if (i >= q.at && i < q.at + q.cnt) return q.ram + (i - q.at) * 4; return 1; }
+    int run_len(uint32_t t) const {     // t부터 되돌아갈 수 없는 점프까지 (그 너머로 건너뛰는 분기가 있으면 거기까지)
+        uint32_t far = t; for (int k = 0; k < 2048; k++) { const uint32_t a = t + k * 4; if (!in_bank(a) && !cave(a)) return k; In x; decode(word(a), a, x);
+            if (x.k == BAD) return k + 1; if (x.k == BR && x.target > far && x.target < t + 0x2000) far = x.target; if ((x.k == J || x.k == JR || (x.k == BR && !x.link && x.op == 4 && !x.rs && !x.rt)) && a + 4 >= far) return k + 2; }
+        return 2048; }
+    int add_extra(uint32_t t) { if (!in_bank(t) && cave(t)) { extra.push_back({t, (uint32_t)run_len(t) * 4, 0}); flabel.push_back(nullptr); return b.nfn + (int)extra.size() - 1; } if ((t & 3) || t < b.ram || t >= b.ram + b.size) return -1; extra.push_back({t, next_known(t) - t, 0}); flabel.push_back(nullptr); return b.nfn + (int)extra.size() - 1; }
     bool in_bank(uint32_t a) const { return !(a & 3) && a >= b.ram && a < b.ram + b.size; }
     const LiveJt* jtab(int i);
     bool fail(const char* m) { char t[160]; snprintf(t, sizeof t, "%s %08X+%X: %s", b.name, ram, idx * 4, m); err = t; return false; }
@@ -297,7 +307,7 @@ struct Gen {
     }
     bool call_addr(uint32_t t, bool tail, M liveafter) {
         flush(tail ? (GP | FP) : OUT | (liveafter & LOCAL)); forget();
-        if (t >= b.ram && t < b.ram + b.size && b.nfn) {
+        if (((t >= b.ram && t < b.ram + b.size) || (cave(t) && !(find_main && find_main(t)))) && b.nfn) {
             int f = find(t); if (f < 0) f = add_extra(t); if (f < 0) return fail("모르는 함수를 부름");
             if (fnat(f).size) { args(); calls.push_back({sljit_emit_call(c, SLJIT_CALL, AVV), f}); return true; }
         }
@@ -317,7 +327,7 @@ struct Gen {
         icall(i_getfn, SLJIT_ARGS1(P, W)); lookup_go();
     }
     void leave() { flush(OUT); sljit_emit_return_void(c); }
-    bool off_end() { uint32_t t = ram + n * 4; if (t < b.ram + b.size && find(t) >= 0 && !call_addr(t, true, 0)) return false; leave(); return true; }   // 끝까지 흘러가면 다음 함수로 이어진다
+    bool off_end() { uint32_t t = ram + n * 4; if (pieces.empty() && t < b.ram + b.size && find(t) >= 0 && !call_addr(t, true, 0)) return false; leave(); return true; }   // 끝까지 흘러가면 다음 함수로 이어진다
 
     // -------- 명령 하나
     int fkind(int r) { return H[r]; }
@@ -343,12 +353,12 @@ struct Gen {
 
     bool one(int i) {
         const In& x = in[i]; idx = i; if (sljit_get_compiler_error(c)) return fail("변환기 오류");
-        if (o.hooks) hook(ram + i * 4);
+        if (o.hooks) hook(pc(i));
         switch (x.k) {
         case NOP: return true;
         case RARE: rare(x.w); return true;
         case BAD: return fail("모르는 명령");
-        case BRK: flush(~(M)0); forget(); op1(SLJIT_MOV, T0, 0, SLJIT_IMM, (int32_t)(ram + i * 4)); icall(i_break, SLJIT_ARGS1V(W)); return true;
+        case BRK: flush(~(M)0); forget(); op1(SLJIT_MOV, T0, 0, SLJIT_IMM, (int32_t)pc(i)); icall(i_break, SLJIT_ARGS1V(W)); return true;
         case ALU: return alu(i, x);
         case LOADG: case STOREG: loadstore(x); return true;
         case UNAL: unal(x); return true;
@@ -554,7 +564,7 @@ struct Gen {
 
     // 다른 스레드나 장치를 기다리며 도는 짧은 반복문인가 (메모리만 되풀이해 읽고 아무것도 바뀌지 않는 것)
     bool wait_loop(int i) const {
-        int t = (int)(in[i].target - ram) / 4; if (t > i || i - t > 10 || i + 1 >= n) return false; M mod = 0, def = 0; bool ld = false;
+        int t = T(in[i].target); if (t < 0 || t > i || i - t > 10 || i + 1 >= n) return false; M mod = 0, def = 0; bool ld = false;
         const In& y = in[i + 1]; auto load = [](const In& x) { return x.k == LOADG && x.op != 49 && x.op != 53; };
         for (int q = t; q <= i + 1; q++) mod |= in[q].rdm;
         if (load(y)) { if (y.ru & mod) return false; ld = true; def = y.rdm; }      // 지연 자리에서 다시 읽는 꼴: 읽기부터 시작하는 반복문으로 본다
@@ -601,9 +611,9 @@ struct Gen {
 
 // 점프표를 찾는다. 표에 있으면 그것을, 기준과 다른 함수면 명령을 거슬러 올라가 (lui + addu + lw + jr) 표의 자리를 알아낸다
 const LiveJt* Gen::jtab(int i) {
-    const uint32_t pc = ram + i * 4; for (auto& q : xjt) if (q->jr == pc) return q->count ? q.get() : nullptr;
+    const uint32_t pc = this->pc(i); for (auto& q : xjt) if (q->jr == pc) return q->count ? q.get() : nullptr;
     if (!mod) { for (int q = 0; q < b.njt; q++) if (b.jt[q].jr == pc) return &b.jt[q]; return nullptr; }
-    auto T = [&](uint32_t a) { return in_bank(a) && a >= ram && a < ram + n * 4; };
+    auto T = [&](uint32_t a) { return in_bank(a) && a >= ram && a < ram + nm * 4; };
     auto def = [&](int at, int r) { for (int k = at - 1; k >= 0; k--) if (in[k].rdm >> r & 1) return k; return -1; };       // 반복문 밖에서 미리 구해 두기도 한다
     auto konst = [&](int at, int r, uint32_t& v) { int k = def(at, r); if (k < 0) return false; if (in[k].op == 15) { v = (uint32_t)in[k].imm << 16; return true; } if (in[k].op == 9 || in[k].op == 13) { int m = def(k, in[k].rs); if (m >= 0 && in[m].op == 15) { v = ((uint32_t)in[m].imm << 16) + (in[k].op == 9 ? (uint32_t)in[k].imm : (uint32_t)(uint16_t)in[k].imm); return true; } } return false; };
     auto q = std::make_unique<LiveJt>(LiveJt{pc, 0, 0}); int l = def(i, in[i].rs); uint32_t base = 0;
@@ -618,7 +628,6 @@ const LiveJt* Gen::jtab(int i) {
 bool Gen::analyze() {
     // 분기 목적지 모으기
     lead.assign(n + 2, 0); lead[0] = 1; liveaft.assign(n + 1, 0);
-    auto T = [&](uint32_t a) { return a >= ram && a < ram + n * 4 ? (int)((a - ram) / 4) : -1; };
     for (int i = 0; i < n; i++) {
         const In& x = in[i];
         if (x.k == BR || x.k == J) { int t = T(x.target); if (t >= 0) lead[t] = 1; }
@@ -646,7 +655,7 @@ bool Gen::analyze() {
             if (x.k == BR) {
                 int t = T(x.target); if (t >= 0) taken = push(t); else { call = true; ex = true; }
                 int nx = !x.likely && i + 1 < n && lead[i + 1] ? i + 1 : i + 2; if (nx < n) fall = push(nx); else ex = true; i = std::min(i + 2, n); break; }
-            if (x.k == J) { if (x.target == ram + i * 4) { i++; if (i < n && lead[i]) { fall = push(i); break; } continue; }    // 제자리 무한 반복 = 스레드 쉬기
+            if (x.k == J) { if (x.target == pc(i)) { i++; if (i < n && lead[i]) { fall = push(i); break; } continue; }    // 제자리 무한 반복 = 스레드 쉬기
                 int t = T(x.target); if (t >= 0) taken = push(t); else { call = true; ex = true; } i = std::min(i + 2, n); break; }
             if (x.k == BR || x.k == JR) {
                 ex = true; if (x.rs != 31) { bool tab = false; if (const LiveJt* q = jtab(i)) { tab = true; for (int e = 0; e < q->count; e++) { int z = T(word(q->table + e * 4)); if (z < 0) continue; int t = push(z); bl[t].table = true; } } if (tab) ex = false; else call = true; }
@@ -679,20 +688,21 @@ void Gen::allocate() {
         if (x.k == JAL || x.k == JALR) l = OUT | (l & LOCAL);
         if (x.k == RARE || x.k == BRK) l |= OUT | B(1);
         return (l & ~x.rdm & ~(x.md & ~x.mu)) | x.ru | x.mu; };
+    // 지연 자리로 들어오는 길이 따로 있으면 한 명령이 두 묶음에 든다. 그래서 liveaft는 덮어쓰지 않고 모은다
     auto live = [&](Block& q, bool rec) {
         M ex = q.exit ? OUT | B(1) : 0, lt = q.taken >= 0 ? bl[q.taken].live : ex, lf = q.fall >= 0 ? bl[q.fall].live : ex, l; int i = q.e - 1;
         const int k = q.e - 2 >= q.s ? q.e - 2 : -1; const In* z = k >= 0 ? &in[k] : nullptr; const In* z1 = q.e - 1 >= q.s && q.e <= n ? &in[q.e - 1] : nullptr;
-        if (z && (z->k == BR || z->k == JR || z->k == J) && !(z->k == J && z->target == ram + k * 4)) {
+        if (z && (z->k == BR || z->k == JR || z->k == J) && !(z->k == J && z->target == pc(k))) {
             if (z->k == JR) lt = lf = z->rs != 31 && !q.exit ? tabs_live : OUT | B(1); if (z->k == J) lf = lt;
-            bool split = z->k == BR && (z->likely || lead[k + 1]); M d = step(in[k + 1], split ? lt : lt | lf); if (rec) liveaft[k + 1] = lt | lf;
-            l = split ? d | lf : d; if (rec) liveaft[k] = l; l = step(*z, l); i = k - 1;
+            bool split = z->k == BR && (z->likely || lead[k + 1]); M d = step(in[k + 1], split ? lt : lt | lf); if (rec) liveaft[k + 1] |= lt | lf;
+            l = split ? d | lf : d; if (rec) liveaft[k] |= l; l = step(*z, l); i = k - 1;
         } else if (z1 && (z1->k == BR || z1->k == JR || z1->k == J)) { l = lt | lf | OUT | B(1); }     // 끝에 걸친 분기
         else l = q.taken >= 0 ? lt | lf : lf;
         for (; i >= q.s; i--) {
             if (i >= n) continue;
             if (i > q.s && (in[i - 1].k == JAL || in[i - 1].k == JALR)) {     // 부르기의 지연 자리는 부르기보다 먼저 실행된다
-                if (rec) liveaft[i - 1] = l; l = OUT | in[i - 1].ru | (l & LOCAL); if (rec) liveaft[i] = l; l = step(in[i], l); i--; continue; }
-            if (rec) liveaft[i] = l; l = step(in[i], l); }
+                if (rec) liveaft[i - 1] |= l; l = OUT | in[i - 1].ru | (l & LOCAL); if (rec) liveaft[i] |= l; l = step(in[i], l); i--; continue; }
+            if (rec) liveaft[i] |= l; l = step(in[i], l); }
         return l; };
     while (ch) { ch = false; tabs_live = 0; for (auto& z : bl) if (z.table) tabs_live |= z.live;
         for (int i = (int)bl.size() - 1; i >= 0; i--) { Block& q = bl[i]; M l = live(q, false); if (l != q.live) { q.live = l; ch = true; } } }
@@ -716,20 +726,27 @@ void Gen::allocate() {
 }
 
 bool Gen::function(int fi, sljit_label*& lab) {
-    fidx = fi; const LiveFn F = fnat(fi); ram = F.ram; n = F.size / 4; idx = 0; xjt.clear();
+    fidx = fi; const LiveFn F = fnat(fi); ram = F.ram; nm = n = F.size / 4; idx = 0; xjt.clear(); pieces.clear();
     mod = fi >= b.nfn || (F.sum && code_sum(rom, b.rom + ram - b.ram, n * 4) != F.sum); changed += mod;
     for (;;) {
-        in.resize(n); m64 = false; useSP = false; const uint32_t end = ram + n * 4;
-        for (int i = 0; i < n; i++) decode(word(ram + i * 4), ram + i * 4, in[i]);
+        in.resize(n); m64 = false; useSP = false; const uint32_t end = ram + nm * 4;
+        for (int i = 0; i < n; i++) { const uint32_t a = pc(i); if (a != 1) decode(word(a), a, in[i]); else { in[i] = In{}; in[i].k = NOP; } }
+        if (!pieces.empty()) { in[nm + 1].k = J; in[nm + 1].target = end; }     // 본래의 끝을 지나면 덧붙인 조각이 아니라 다음 함수로 간다
         // 표의 끝을 넘어가면 자료를 명령으로 읽을 수 있다. 말이 안 되는 자리는 실제로 닿았을 때 멈추게 한다
         if (mod) for (int i = n - 1; i >= 0; i--) { auto jmp = [&](int k) { return in[k].k >= BR && in[k].k <= JALR; };
             if (in[i].k == BAD || (in[i].k == BR && in[i].link) || (jmp(i) && i && jmp(i - 1))) { const uint32_t w = in[i].w; in[i] = In{}; in[i].k = BRK; in[i].w = w; } }
         if (!analyze()) return false;
-        if (!mod || end >= b.ram + b.size) break;
+        if (!mod) break;
+        if (pieces.empty() && in_bank(ram) && end < b.ram + b.size) {
         // 기준과 다른 함수가 표의 끝을 넘어 이어지면 다음 함수 앞까지 늘린다
         uint32_t to = end; for (auto& q : bl) { if (q.reach && q.e >= n && q.exit && q.s < n) { const In& z = in[n >= 2 ? n - 2 : 0]; if (!(z.k == JR || z.k == J) && find(end) < 0) to = std::max(to, end + 4); }
             for (int i = q.s; i < q.e && i < n; i++) if (in[i].k == BR || in[i].k == J) { uint32_t t = in[i].target; if (t >= end && t < end + 0x4000 && in_bank(t) && find(t) < 0) to = std::max(to, t + 4); } }
-        if (to == end) break; n = (int)(next_known(to - 4) - ram) / 4; xjt.clear();
+        if (to != end) { nm = n = (int)(next_known(to - 4) - ram) / 4; xjt.clear(); continue; } }
+        const size_t had = pieces.size();
+        for (size_t z = 0; z < bl.size(); z++) { const Block q = bl[z]; if (!q.reach) continue;
+            for (int i = q.s; i < q.e && i < n; i++) if ((in[i].k == BR || in[i].k == J) && !in[i].link) { const uint32_t t = in[i].target; if (T(t) >= 0 || t == end || (!in_bank(t) && !cave(t)) || find(t) >= 0) continue;
+                const int k = run_len(t); if (k < 2 || n + k > 6000) continue; if (pieces.empty()) n = nm + 3; pieces.push_back({t, n, k}); n += k; } }
+        if (pieces.size() == had) break; xjt.clear();
     }
     for (auto& q : bl) for (int i = q.s; i < q.e && i < n; i++) { const In& x = in[i]; m64 |= x.m64; if ((x.k == LOADG || x.k == STOREG || x.k == UNAL) && x.rs == 29) useSP = true; }
     allocate();
@@ -740,7 +757,6 @@ bool Gen::function(int fi, sljit_label*& lab) {
     st = St{}; forget(); if (useSP) { op1(SLJIT_MOV32, SPH, 0, SLJIT_MEM1(CX), home(29)); op2(SLJIT_XOR32, SPH, SPH, 0, SLJIT_IMM, (sljit_sw)(int32_t)K0); op2(SLJIT_ADD, SPH, SPH, 0, RD, 0); }
     std::vector<int> ord; for (size_t i = 0; i < bl.size(); i++) if (bl[i].reach) ord.push_back((int)i);
     std::sort(ord.begin(), ord.end(), [&](int x, int y) { return bl[x].s < bl[y].s; });
-    auto T = [&](uint32_t a) { return a >= ram && a < ram + n * 4 ? (int)((a - ram) / 4) : -1; };
     bool dead = false; edge(ord[0]);
     for (size_t oi = 0; oi < ord.size(); oi++) {
         cur = ord[oi]; Block& q = bl[cur]; int nxt = oi + 1 < ord.size() ? ord[oi + 1] : -1;
@@ -751,7 +767,7 @@ bool Gen::function(int fi, sljit_label*& lab) {
             if (i >= n) { if (!off_end()) return false; break; }
             if (i >= q.e) { if (!fallto(q.fall)) return false; break; }
             const In& x = in[i]; idx = i;
-            if (o.hooks && x.k >= BR && x.k <= JALR) hook(ram + i * 4);
+            if (o.hooks && x.k >= BR && x.k <= JALR) hook(pc(i));
             bool hasd = i + 1 < n;
             switch (x.k) {
             case JAL: case JALR:
@@ -760,7 +776,7 @@ bool Gen::function(int fi, sljit_label*& lab) {
                 check_sp(); i += 2; if (i >= n) { if (!off_end()) return false; done = true; } else if (i >= q.e || lead[i - 1]) { if (!fallto(q.fall)) return false; done = true; }
                 break;
             case J:
-                if (x.target == ram + i * 4) { flush(~(M)0); forget(); op1(SLJIT_MOV, T0, 0, RD, 0); icall(i_pause, SLJIT_ARGS1V(P)); i++; break; }
+                if (x.target == pc(i)) { flush(~(M)0); forget(); op1(SLJIT_MOV, T0, 0, RD, 0); icall(i_pause, SLJIT_ARGS1V(P)); i++; break; }
                 if (hasd && !one(i + 1)) return false; idx = i;
                 if (q.taken >= 0) { if (call_loop(T(x.target), i)) preempt(); go(q.taken, q.taken == nxt); }
                 else { if (!call_addr(x.target, true, 0)) return false; leave(); }
@@ -775,14 +791,14 @@ bool Gen::function(int fi, sljit_label*& lab) {
                 if (lo > hi) return fail("점프표가 비어 있음");
                 { Op p = src(x.rs); op2(SLJIT_SUB32, T0, p.a, p.w, SLJIT_IMM, (sljit_sw)(int32_t)lo); }
                 { M l = 0; for (auto& z : bl) if (z.table) l |= z.live; flush(l); }
-                errs.push_back({sljit_emit_cmp(c, SLJIT_GREATER | SLJIT_32, T0, 0, SLJIT_IMM, (sljit_sw)(hi - lo)), ram + i * 4, jt->table, (int)tabs.size()});
+                errs.push_back({sljit_emit_cmp(c, SLJIT_GREATER | SLJIT_32, T0, 0, SLJIT_IMM, (sljit_sw)(hi - lo)), pc(i), jt->table, (int)tabs.size()});
                 Tab tb; tb.l.assign((hi - lo) / 4 + 1, nullptr); tb.out = new void*[tb.l.size()]; tb.base = nullptr;
                 op1(SLJIT_MOV_U32, T0, 0, T0, 0); op1(SLJIT_MOV, T1, 0, SLJIT_IMM, (sljit_sw)tb.out); op1(SLJIT_MOV_P, T0, 0, SLJIT_MEM2(T1, T0), 1); sljit_emit_ijump(c, SLJIT_JUMP, T0, 0);
                 tabs.push_back(std::move(tb)); jts.push_back({(int)tabs.size() - 1, jt, lo}); done = true; break; }
             case BR: {
                 int t = T(x.target);
                 if (x.link) return fail("bal");
-                if (x.target == ram + i * 4 && hasd && in[i + 1].k == NOP && word(x.target) >> 16 == 0x1000) { flush(~(M)0); forget(); op1(SLJIT_MOV, T0, 0, RD, 0); icall(i_pause, SLJIT_ARGS1V(P)); i += 2; done = i >= n; if (done && !off_end()) return false; break; }   // 영원히 도는 빈 반복문: 쉬는 스레드
+                if (x.target == pc(i) && hasd && in[i + 1].k == NOP && word(x.target) >> 16 == 0x1000) { flush(~(M)0); forget(); op1(SLJIT_MOV, T0, 0, RD, 0); icall(i_pause, SLJIT_ARGS1V(P)); i += 2; done = i >= n; if (done && !off_end()) return false; break; }   // 영원히 도는 빈 반복문: 쉬는 스레드
                 M cr = cond_regs(i); bool dl = hasd && in[i + 1].k != NOP; const In* y = hasd ? &in[i + 1] : nullptr;
                 bool split = !x.likely && hasd && lead[i + 1];        // 지연 자리로 들어오는 길이 따로 있음
                 bool hoist = !x.likely && !split && dl && y->k != RARE && y->k != BRK && !((y->rdm | y->md) & cr);
@@ -797,7 +813,7 @@ bool Gen::function(int fi, sljit_label*& lab) {
                 } else if (t <= i || x.likely) {        // 반복문의 되돌이: 그 자리에서 처리
                     sljit_jump* sk = cond_jump(i, true); St keep = st;
                     const bool late = wait && dl && in[i + 1].k == LOADG;      // 기다린 다음에 읽어야 새 값을 본다
-                    if (!late && dl && !one(i + 1)) return false; idx = i; if (pre) preempt(); if (wait) { flush(~(M)0); forget(); op1(SLJIT_MOV, T0, 0, RD, 0); icall(i_yield, SLJIT_ARGS1V(P)); if (getenv("OB_WAITS")) printf("[live] 기다림 %s %08X\n", b.name, ram + i * 4); } if (late && !one(i + 1)) return false; idx = i;
+                    if (!late && dl && !one(i + 1)) return false; idx = i; if (pre) preempt(); if (wait) { flush(~(M)0); forget(); op1(SLJIT_MOV, T0, 0, RD, 0); icall(i_yield, SLJIT_ARGS1V(P)); if (getenv("OB_WAITS")) printf("[live] 기다림 %s %08X\n", b.name, pc(i)); } if (late && !one(i + 1)) return false; idx = i;
                     go(q.taken, false);
                     st = keep; if (sk) sljit_set_label(sk, sljit_emit_label(c)); else { done = true; break; }
                 } else {
@@ -814,7 +830,7 @@ bool Gen::function(int fi, sljit_label*& lab) {
     for (auto& s : slow) { sljit_set_label(s.j, sljit_emit_label(c)); op1(SLJIT_MOV, SLJIT_MEM1(CX), SPILL, T0, 0); op2(SLJIT_ADD32, T1, s.h, 0, SLJIT_IMM, s.off); slow_jumps.push_back(sljit_emit_jump(c, SLJIT_FAST_CALL)); op2(SLJIT_SUB, s.h, T1, 0, SLJIT_IMM, s.off); op1(SLJIT_MOV, T0, 0, SLJIT_MEM1(CX), SPILL); sljit_set_label(sljit_emit_jump(c, SLJIT_JUMP), s.back); }
     for (auto& e : errs) { tabs[e.t].base = sljit_emit_label(c); sljit_set_label(e.j, tabs[e.t].base); op1(SLJIT_MOV, T0, 0, SLJIT_IMM, (sljit_sw)b.name); op1(SLJIT_MOV, T1, 0, SLJIT_IMM, (sljit_sw)e.jr); op1(SLJIT_MOV, SLJIT_R2, 0, SLJIT_IMM, (sljit_sw)e.tab); icall(i_swerr, SLJIT_ARGS3V(P, 32, 32)); sljit_emit_return_void(c); }
     for (auto& p : todo) { if (!bl[p.second].label) return fail("갈 곳이 없는 분기"); sljit_set_label(p.first, bl[p.second].label); }
-    for (auto& z : jts) { Tab& tb = tabs[z.tab]; for (int e = 0; e < z.jt->count; e++) { uint32_t t = word(z.jt->table + e * 4); if (T(t) >= 0) tb.l[(t - z.lo) / 4] = bl[bat[(t - ram) / 4]].label; } }
+    for (auto& z : jts) { Tab& tb = tabs[z.tab]; for (int e = 0; e < z.jt->count; e++) { uint32_t t = word(z.jt->table + e * 4); if (T(t) >= 0) tb.l[(t - z.lo) / 4] = bl[bat[T(t)]].label; } }
     jts.clear();
     if (sljit_get_compiler_error(c)) return fail("변환기 오류");
     return true;
@@ -855,9 +871,9 @@ bool Gen::run(LiveCode& out) {
 } // namespace
 
 bool live_compile_bank(const LiveBank& b, const uint8_t* rom, const LiveOptions& o, LiveFind f, LiveCode& out) { Gen g(b, rom, o, f, out.error); return g.run(out); }
-void* live_compile_words(const uint32_t* w, int n, uint32_t ram, const LiveOptions& o, std::string& err) {
+void* live_compile_words(const uint32_t* w, int n, uint32_t ram, const LiveOptions& o, std::string& err, int fn) {
     std::vector<uint8_t> r(n * 4); for (int i = 0; i < n; i++) for (int k = 0; k < 4; k++) r[i * 4 + k] = w[i] >> (24 - 8 * k);
-    LiveFn f{ram, (uint32_t)n * 4, 0}; LiveBank b{"test", 0, ram, (uint32_t)n * 4, ram + n * 4, &f, 1, nullptr, 0}; LiveCode c;
+    LiveFn f{ram, (uint32_t)(fn ? fn : n) * 4, (uint16_t)(fn ? 1 : 0)}; LiveBank b{"test", 0, ram, (uint32_t)n * 4, ram + n * 4, &f, 1, nullptr, 0}; LiveCode c;
     if (!live_compile_bank(b, r.data(), o, nullptr, c)) { err = c.error; return nullptr; } return c.fn[0];
 }
 

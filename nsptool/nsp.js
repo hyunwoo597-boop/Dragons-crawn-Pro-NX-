@@ -153,10 +153,10 @@ async function buildUpdate(j, progress = () => {}) {
 // ---- 화면 필터 ----
 // 실행 파일(NSO)의 빈자리에 사용자가 고른 필터를 써넣는다. 자리가 든 마지막 구역만 풀어서 압축하지 않은 채로 다시 넣고 확인값을 고친다
 function lz4(d, size) { const o = new Uint8Array(size); let p = 0, q = 0; for (;;) { const t = d[p++]; let n = t >> 4; if (n === 15) { let c; do { c = d[p++]; n += c; } while (c === 255); } o.set(d.subarray(p, p + n), q); p += n; q += n; if (p >= d.length) break; const back = d[p] | d[p + 1] << 8; p += 2; n = (t & 15) + 4; if ((t & 15) === 15) { let c; do { c = d[p++]; n += c; } while (c === 255); } for (let i = 0; i < n; i++, q++) o[q] = o[q - back]; } if (q !== size) throw Error('실행 파일을 풀지 못했습니다'); return o; }
-function withSlots(main, text, conf) { // text: 필터 (없으면 null). conf: 설정 글 (한 줄에 이름=값)
+function withSlots(main, text, conf, flags = 0) { // text: 필터 (없으면 null). conf: 설정 글 (한 줄에 이름=값). flags: 오우거배틀 엔진의 설정
   const g = o => (main[o] | main[o + 1] << 8 | main[o + 2] << 16 | main[o + 3] << 24) >>> 0, at = g(0x30), size = g(0x38), packed = g(0x0C) & 4, find = m => { m = u8(m); for (let i = 0; i < size; i += 16) if (seg[i] === m[0] && m.every((v, k) => seg[i + k] === v)) return i; throw Error('이 엔진에는 설정을 넣을 자리가 없습니다'); }, seg = packed ? lz4(main.subarray(at, at + g(0x68)), size) : main.slice(at, at + size);
   const put = (mark, d, what) => { const i = find(mark), cap = seg[i + 16] | seg[i + 17] << 8 | seg[i + 18] << 16; if (d.length > cap) throw Error(what + ' 너무 큽니다'); p32(seg, i + 20, d.length); seg.fill(0, i + 24, i + 24 + cap); seg.set(d, i + 24); };
-  if (text) put('OB64FILTERSLOT1\0', text, '필터 파일이'); if (conf) put('OB64CONFIGSLOT1\0', u8(conf), '설정이');
+  if (text) put('OB64FILTERSLOT1\0', text, '필터 파일이'); if (conf) put('OB64CONFIGSLOT1\0', u8(conf), '설정이'); if (flags) p32(seg, find('OB64OPTIONSLOT1\0') + 16, flags);
   const o = new Uint8Array(at + size); o.set(main.subarray(0, at)); o.set(seg, at); p32(o, 0x0C, g(0x0C) & ~4); p32(o, 0x68, size); o.set(sha256(seg), 0xE0); return o;
 }
 // ---- 롬 ----

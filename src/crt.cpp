@@ -8,11 +8,12 @@
 #include "video.hpp"
 #include "writer.h"
 #include "gl_keep.hpp"
-double ob_now();
+double ob_now(); std::string game_option(const char* name);
 bool ob_filter_have(); bool ob_filter_draw(bool wide);   // filter.cpp: 사용자가 넣은 필터
 // 0 끔, 1 CRT, 2 CRT + 주사선 흐름, 3 사용자가 넣은 필터. 넣은 필터가 있으면 끔 -> 넣은 필터 -> CRT, 없으면 끔 -> CRT -> 흐름
 static std::atomic<int> g_mode{-1};
-static int mode() { int m = g_mode; if (m < 0) { m = 0; if (FILE* f = fopen((plat_dir() + "/crt.txt").c_str(), "r")) { const int c = fgetc(f); if (c >= '1' && c <= '3') m = c - '0'; fclose(f); } if (m == 3 && !ob_filter_have()) m = 1; g_mode = m; } return m; }
+static int mode() { int m = g_mode; if (m < 0) { m = 0; if (FILE* f = fopen((plat_dir() + "/crt.txt").c_str(), "r")) { const int c = fgetc(f); if (c >= '1' && c <= '3') m = c - '0'; fclose(f); } else if (game_option("fx") == "1") m = 3;      // 한 번도 바꾼 적이 없으면 제작기에서 고른 대로
+    if (m == 3 && !ob_filter_have()) m = 1; g_mode = m; } return m; }
 void ob_crt_next() {
     const int m = mode(), n = ob_filter_have() ? (m == 0 ? 3 : m == 3 ? 1 : 0) : (m + 1) % 3; g_mode = n; ob_write_later(plat_dir() + "/crt.txt", std::string(1, char('0' + n)) + "\n"); static const char* name[] = {"끔", "CRT", "CRT (주사선 흐름)", "넣은 필터"}; printf("[화면] 효과: %s\n", name[n]); }
 
