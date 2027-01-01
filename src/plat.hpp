@@ -25,4 +25,8 @@ extern uint8_t* ob_rdram;
 uint16_t ob_scene();
 void* ob_turbo_hook(const char* bank, int32_t ram, void* f);   // 필드 계산 함수만 바꿔치기
 bool ob_turbo_key();                           // 필드 네 배 속도 켜고 끄기. 쓸 수 없는 화면이면 false
+void* ob_talk_hook(const char* bank, int32_t ram, void* f);    // 대화창 계산 함수만 바꿔치기
+void ob_talk_key(bool held);                   // 누르고 있는 동안 대사 빨리 넘기기
+bool ob_talk_on();                             // 대화창이 떠 있거나 이야기 장면인지
+uint32_t ob_talk_pages(); std::string ob_talk_stat();
 std::string ob_turbo_stat(); void ob_turbo_mark(bool wide);

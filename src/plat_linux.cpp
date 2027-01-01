@@ -25,7 +25,7 @@ static void ctl_thread(std::string path) {
         else if (sscanf(l, "c %127s", nm) == 1) { ob_shot_name = nm; ob_shot_want = true; while (ob_shot_want) std::this_thread::sleep_for(std::chrono::milliseconds(5)); } else if (sscanf(l, "d %127s", nm) == 1) { extern std::string ob_cap_name; extern std::atomic<bool> ob_cap_want; ob_cap_name = nm; ob_cap_want = true; for (int k = 0; k < 400 && ob_cap_want; k++) std::this_thread::sleep_for(std::chrono::milliseconds(5)); }
         else if (sscanf(l, "m %127s", nm) == 1) { FILE* o = fopen(nm, "wb"); fwrite(ob_rdram, 1, 8 << 20, o); fclose(o); }
         else if (unsigned a = 0, n = 0, v = 0; sscanf(l, "k %x %u %x", &a, &n, &v) == 3) { a &= 0x7fffff; if (n == 4) *(uint32_t*)(ob_rdram + a) = v; else if (n == 2) *(uint16_t*)(ob_rdram + (a ^ 2)) = v; else ob_rdram[a ^ 3] = v; }
-        else if (l[0] == 'f') ob_toggle_wide(); else if (l[0] == 'r') ob_crt_next(); else if (l[0] == 't') printf("[ZR] %d\n", ob_turbo_key()); else if (l[0] == 'q') plat_exit();
+        else if (l[0] == 'f') ob_toggle_wide(); else if (l[0] == 'r') ob_crt_next(); else if (l[0] == 'z') { ob_talk_key(l[2] == '1'); printf("[대사] 넘기기 %c, 넘긴 대사 %u\n", l[2], ob_talk_pages()); } else if (l[0] == 't') printf("[ZR] %d\n", ob_turbo_key()); else if (l[0] == 'q') plat_exit();
     } fclose(f); } std::this_thread::sleep_for(std::chrono::milliseconds(20)); }
 }
 void plat_pump() { static bool once = [] { if (const char* c = getenv("OB_CTL")) std::thread(ctl_thread, std::string(c)).detach(); return true; }(); (void)once; std::this_thread::sleep_for(std::chrono::milliseconds(5)); if (ob_gtime() > limit) { printf("[end] DL=%u VI=%u audio=%u\n", ob_n_dl, ob_n_vi, ob_n_audio); plat_exit(); } }
