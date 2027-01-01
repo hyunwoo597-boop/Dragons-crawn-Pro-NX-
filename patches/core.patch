@@ -1,3 +1,20 @@
+diff --git a/custom/mupen64plus-core/plugin/audio_libretro/audio_backend_libretro.c b/custom/mupen64plus-core/plugin/audio_libretro/audio_backend_libretro.c
+index 15a490f..b29542c 100644
+--- a/custom/mupen64plus-core/plugin/audio_libretro/audio_backend_libretro.c
++++ b/custom/mupen64plus-core/plugin/audio_libretro/audio_backend_libretro.c
+@@ -409,6 +409,12 @@ void push_audio_samples_via_libretro(void* user_data, const void* buffer, size_t
+    uint32_t saved_ai_length = ai->regs[AI_LEN_REG];
+    uint32_t saved_ai_dram = ai->regs[AI_DRAM_ADDR_REG];
+ 
++   {  /* keep the DMA inside RDRAM */
++      size_t at = (size_t)((const uint8_t*)buffer - (const uint8_t*)g_dev.ri.rdram->dram), all = g_dev.ri.rdram->dram_size;
++      if (at >= all) return;
++      if (size > all - at) size = (all - at) & ~(size_t)7;
++   }
++
+    /* notify plugin of new samples to play.
+     * Exploit the fact that buffer points in ai->ri->rdram.dram to retrieve dram_addr_reg value */
+    ai->regs[AI_DRAM_ADDR_REG] = (uint8_t*)buffer - (uint8_t*)g_dev.ri.rdram->dram;
 diff --git a/custom/mupen64plus-core/plugin/emulate_game_controller_via_libretro.c b/custom/mupen64plus-core/plugin/emulate_game_controller_via_libretro.c
 index 8a132d4..c7ce6a3 100644
 --- a/custom/mupen64plus-core/plugin/emulate_game_controller_via_libretro.c
@@ -14,9 +31,18 @@ index 8a132d4..c7ce6a3 100644
     bool cbuttons_mode = false;
     int16_t ret        = 0;
 diff --git a/mupen64plus-core/src/device/r4300/new_dynarec/new_dynarec.c b/mupen64plus-core/src/device/r4300/new_dynarec/new_dynarec.c
-index 1e8f261..b5787ad 100644
+index 1e8f261..06857b4 100644
 --- a/mupen64plus-core/src/device/r4300/new_dynarec/new_dynarec.c
 +++ b/mupen64plus-core/src/device/r4300/new_dynarec/new_dynarec.c
+@@ -59,7 +59,7 @@
+ #ifndef HAVE_LIBNX
+ #include <sys/mman.h>
+ #else
+-#include "../../../../../switch/mman.h"
++static int munmap(void* p, size_t n) { (void)p; (void)n; return 0; }
+ #endif // HAVE_LIBNX
+ #endif
+ 
 @@ -8704,7 +8704,7 @@ static void pagespan_ds(void)
  
  /**** Recompiler ****/
