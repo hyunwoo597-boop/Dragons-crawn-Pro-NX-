@@ -16,3 +16,6 @@ extern "C" void ob_epi_write(uint8_t* rdram, recomp_context* ctx) {      // osEP
     const uint32_t a = phys(rdram, ctx); constexpr uint32_t T = 0x83801080; ctx->r2 = 0;
     if (a >= recomp::sram_base && a + 4 <= recomp::sram_base + 0x8000 && recomp::sram_allowed()) { MEM_W(0, (gpr)(int32_t)T) = (int32_t)ctx->r6; save_write(rdram, (int32_t)T, a - recomp::sram_base, 4); }
 }
+// osPfsIsPlug(줄, 받을 곳): 어느 컨트롤러에 팩이 꽂혀 있는지 (1번 컨트롤러가 비트 0)
+#include "game.hpp"
+extern "C" void ob_pfs_is_plug(uint8_t* rdram, recomp_context* ctx) { MEM_B(0, ctx->r5) = game.pak ? 1 : 0; ctx->r2 = 0; }

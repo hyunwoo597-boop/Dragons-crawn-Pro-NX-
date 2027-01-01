@@ -1,3 +1,4 @@
+#include <mutex>
 // 리눅스 시험용
 #include <cstdio>
 #include <thread>
@@ -30,12 +31,15 @@ static void ctl_thread(std::string path) {
     } fclose(f); } std::this_thread::sleep_for(std::chrono::milliseconds(20)); }
 }
 void plat_pump() { static bool once = [] { if (const char* c = getenv("OB_CTL")) std::thread(ctl_thread, std::string(c)).detach(); return true; }(); (void)once; std::this_thread::sleep_for(std::chrono::milliseconds(5)); if (ob_gtime() > limit) { printf("[end] DL=%u VI=%u audio=%u\n", ob_n_dl, ob_n_vi, ob_n_audio); plat_exit(); } }
-void plat_audio(int16_t* s, size_t n) { static FILE* f = getenv("OB_PCM") ? fopen(getenv("OB_PCM"), "wb") : nullptr; if (f) for (size_t i = 0; i + 1 < n; i += 2) { fwrite(&s[i + 1], 2, 1, f); fwrite(&s[i], 2, 1, f); } }
-size_t plat_audio_left() { return 0; }
-void plat_audio_rate(uint32_t) {}
+// 소리 장치 흉내: 넣은 만큼 쌓이고 재생 속도대로 줄어든다 (스위치의 plat_audio_left와 같은 셈)
+static std::mutex am; static double aq = 0, at0 = 0; static uint32_t arate = 32000; static uint64_t agap = 0;
+static void adrain() { const double t = ob_gtime(); aq -= (t - at0) * arate; at0 = t; if (aq < 0) { aq = 0; agap++; } }
+void plat_audio(int16_t* s, size_t n) { { std::lock_guard l(am); adrain(); aq += n / 2; } static FILE* f = getenv("OB_PCM") ? fopen(getenv("OB_PCM"), "wb") : nullptr; if (f) for (size_t i = 0; i + 1 < n; i += 2) { fwrite(&s[i + 1], 2, 1, f); fwrite(&s[i], 2, 1, f); } }
+size_t plat_audio_left() { std::lock_guard l(am); adrain(); const double one = arate / 60.; return aq > one ? size_t(aq - one) : 0; }
+void plat_audio_rate(uint32_t hz) { std::lock_guard l(am); arate = hz; printf("[소리] %u Hz\n", hz); }
 bool plat_pad(uint16_t* b, float* x, float* y) { double t = ob_gtime(); *b |= ctl_btn.load(); *x = ctl_x; *y = ctl_y; for (auto& v : ev) if (t >= v.first && t < v.first + 0.2) *b |= v.second; return true; }
 void plat_rumble(bool on) { static int n = 0; if (on && n++ < 20) printf("[%.2f][진동] %d번째\n", ob_now(), n); }
 void plat_exit() { ob_prof_stop(); fflush(nullptr); _Exit(0); }
 extern "C" bool dk64nx_wait_vsync() { return false; }
 
-std::string plat_cpu() { return ""; }
+std::string plat_cpu() { std::lock_guard l(am); char t[48]; snprintf(t, sizeof t, ", 소리 끊김 %llu", (unsigned long long)agap); agap = 0; return t; }

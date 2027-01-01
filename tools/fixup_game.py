@@ -36,6 +36,39 @@ sub('ultramodern/src/mesgqueue.cpp',[
  ('        ob_ext_pending++; external_messages.enqueue(cur_mesg);','        ob_held.push_back(cur_mesg);'),
  ('{ ob_ext_pending++; external_messages.enqueue(to_send); }','ob_held.push_back(to_send);'),
  ('    external_messages.wait_dequeue(to_send); ob_ext_pending--;','    ob_retry_held(PASS_RDRAM1); external_messages.wait_dequeue(to_send); ob_ext_pending--;')],'ob_held')
+# 받을 줄이 없는 소식(mq = 0)은 원래 기계처럼 버린다
+sub('ultramodern/src/mesgqueue.cpp',[
+ ('    QueuedMessage to_send;\n    std::vector<QueuedMessage> requeued_messages{};','    QueuedMessage to_send; // ob_nullmq\n    std::vector<QueuedMessage> requeued_messages{};'),
+ ('        drained++;\n','        drained++; if (!to_send.mq) continue;\n'),
+ ('external_messages.wait_dequeue(to_send); ob_ext_pending--;\n    ultramodern::exit_thread_if_stopping();\n','external_messages.wait_dequeue(to_send); ob_ext_pending--;\n    ultramodern::exit_thread_if_stopping();\n    if (!to_send.mq) return;\n'),
+ ('        ultramodern::exit_thread_if_stopping();\n        if (!do_send','        ultramodern::exit_thread_if_stopping();\n        if (!to_send.mq) return;\n        if (!do_send')],'ob_nullmq')
+# 시계: 기다리는 동안 게임이 같은 시계를 다시 맞추거나 지워도 순서가 깨지지 않게, 맞춘 순간의 값을 따로 들고 있는다
+sub('ultramodern/src/timer.cpp',[
+ ('struct AddTimerAction {\n    PTR(OSTimer) timer;\n};','struct AddTimerAction { // ob_timer_copy\n    PTR(OSTimer) timer; OSTime timestamp, interval; PTR(OSMesgQueue) mq; OSMesg msg;\n};'),
+ ('    timer_context.action_queue.enqueue(AddTimerAction{ t_ });','    timer_context.action_queue.enqueue(AddTimerAction{ t_, t->timestamp, t->interval, mq, msg });')],'ob_timer_copy')
+p=os.path.join(rt,'ultramodern/src/timer.cpp'); s=open(p).read()
+if 'ob_timers' not in s:
+    a=s.index('    // Lambda comparator function to keep the set ordered'); b=s.index('void ultramodern::init_timers(')
+    s=s[:a]+'''    std::vector<AddTimerAction> ob_timers;
+    auto act = [&](const Action& action) {
+        ultramodern::exit_thread_if_stopping(); const PTR(OSTimer) who = std::holds_alternative<AddTimerAction>(action) ? std::get<AddTimerAction>(action).timer : std::get<RemoveTimerAction>(action).timer;
+        std::erase_if(ob_timers, [&](const AddTimerAction& x) { return x.timer == who; });
+        if (const auto* add = std::get_if<AddTimerAction>(&action)) ob_timers.push_back(*add);
+    };
+    for (Action cur;;) {
+        while (timer_context.action_queue.try_dequeue(cur)) act(cur);
+        while (ob_timers.empty()) { timer_context.action_queue.wait_dequeue(cur); act(cur); }
+        auto it = std::min_element(ob_timers.begin(), ob_timers.end(), [](const AddTimerAction& a, const AddTimerAction& b) { return a.timestamp < b.timestamp; });
+        const auto left = ticks_to_timepoint(it->timestamp) - std::chrono::high_resolution_clock::now();
+        if (left.count() > 0 && timer_context.action_queue.wait_dequeue_timed(cur, left)) { act(cur); continue; }
+        if (ticks_to_timepoint(it->timestamp) > std::chrono::high_resolution_clock::now()) continue;
+        ultramodern::enqueue_external_message_src(it->mq, it->msg, false, ultramodern::EventMessageSource::Timer);
+        if (it->interval != 0) it->timestamp = it->interval + time_now(); else ob_timers.erase(it);
+    }
+}
+
+'''+s[b:]
+    s=s.replace('#include <thread>\n','#include <algorithm>\n#include <thread>\n#include <vector>\n',1); open(p,'w').write(s)
 # 세이브를 조금씩 자주 쓰는 게임: 0.5초 동안 더 쓰지 않거나 4초가 지나면 한 번만 파일로 남긴다. 내용이 그대로면 남기지 않는다
 sub('librecomp/src/pi.cpp',[
  ('''        constexpr int64_t wait_time_microseconds = 10000;
