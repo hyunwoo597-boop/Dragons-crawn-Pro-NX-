@@ -46,7 +46,7 @@ ol{margin:10px 0 0;padding-left:22px}ol li{margin-bottom:8px}.keys li+li{margin-
 <body><main>
 <header><img id="logo" alt=""><div><h1>오우거배틀 64<br>스위치 NSP 제작기</h1><p>엔진 @VER@ · 인터넷 연결 없이 동작</p></div></header>
 
-<p class="mine" id="mine" hidden><b>개인용 제작기</b><br>표지 그림과 필터가 들어 있고 타이틀의 번역자 표기를 지웁니다. 이 파일과 여기서 만든 NSP는 나눠 주지 마세요. 나눠 줄 때는 배포용 제작기를 쓰세요.</p>
+<p class="mine" id="mine" hidden><b>개인용 제작기</b><br>한글 패치와 표지 그림, 필터가 들어 있고 타이틀의 번역자 표기를 지웁니다. 이 파일과 여기서 만든 NSP는 나눠 주지 마세요. 나눠 줄 때는 배포용 제작기를 쓰세요.</p>
 <section>
 <h2>1. 무엇을 만들까요?</h2>
 <label class="choice"><input type="radio" name="kind" id="kindNew" checked><span><b>새로 설치할 게임</b><small>롬이 들어간 게임 전체 · 약 47MB</small></span></label>
@@ -61,9 +61,9 @@ ol{margin:10px 0 0;padding-left:22px}ol li{margin-bottom:8px}.keys li+li{margin-
 
 <section id="koBox">
 <h2 id="koHead">2. 한글 패치를 적용할까요?</h2>
-<label class="choice"><input type="radio" name="ko" id="koYes" checked><span><b>한글 패치 적용</b><small>아래 링크에서 패치 파일을 직접 받아 함께 고르면, 원본 롬에 적용해 만듭니다</small></span></label>
+<label class="choice"><input type="radio" name="ko" id="koYes" checked><span><b>한글 패치 적용</b><small id="koNote">아래 링크에서 패치 파일을 직접 받아 함께 고르면, 원본 롬에 적용해 만듭니다</small></span></label>
 <label class="choice"><input type="radio" name="ko" id="koNo"><span><b>적용 안 함</b><small>일본어 원본 그대로 만듭니다</small></span></label>
-<div class="by" id="by"><p><b>한글 패치 제작: 찮</b><br>패치는 이 도구에 들어 있지 않습니다. 제작자 게시글에서 받아 주세요.</p>
+<div class="by" id="by"><p><b>한글 패치 제작: 찮</b><br><span id="byNote">패치는 이 도구에 들어 있지 않습니다. 제작자 게시글에서 받아 주세요.</span></p>
 <a class="btn plain" id="link" href="@LINK@" target="_blank" rel="noopener noreferrer">한글 패치 받으러 가기</a></div>
 </section>
 
@@ -127,7 +127,7 @@ ol{margin:10px 0 0;padding-left:22px}ol li{margin-bottom:8px}.keys li+li{margin-
 </section>
 
 <footer>
-<p>이 도구에는 게임, 한글 패치, 스위치 키가 들어 있지 않습니다. 본인이 가진 게임에서 뽑은 롬만 쓰고, 새로 설치할 게임 NSP에는 게임이 들어 있으니 다른 사람에게 주지 마세요. 업데이트 NSP에는 게임도 키도 들어 있지 않습니다.</p>
+<p><span id="inNote">이 도구에는 게임, 한글 패치, 스위치 키가 들어 있지 않습니다.</span> 본인이 가진 게임에서 뽑은 롬만 쓰고, 새로 설치할 게임 NSP에는 게임이 들어 있으니 다른 사람에게 주지 마세요. 업데이트 NSP에는 게임도 키도 들어 있지 않습니다.</p>
 <p>고른 파일과 키는 이 화면 안에서만 쓰이고 어디로도 전송되지 않습니다.</p>
 <p>스위치 이식: 디시인사이드 스위치CFW 갤러리 -루카-<br>한글 패치: 찮<br>엔진: GPL-3.0, <a class="text" href="@SRC@" target="_blank" rel="noopener noreferrer">소스 코드</a></p>
 </footer>
@@ -267,7 +267,8 @@ $('make').onclick = async () => {
   } catch (x) { busy = false; refresh(); show('err', '만들지 못했습니다: ' + (/alloc|memory|length/i.test(x.message) ? '메모리가 부족합니다. 다른 앱과 탭을 닫고 다시 해 주세요.' : x.message)); }
   $('bar').hidden = true;
 };
-$('mine').hidden = $('mineRow').hidden = !MINE; if (MINE) { $('credit').onchange = () => { reset(); refresh(); }; $('fxNote').hidden = true; if (MINE.fx) { fxSet(MINE.fx[0], new TextDecoder().decode(bytes(MINE.fx[1]))); $('fx').open = false; } }
+$('mine').hidden = $('mineRow').hidden = !MINE; if (MINE) { $('credit').onchange = () => { reset(); refresh(); }; $('fxNote').hidden = true; if (MINE.fx) { fxSet(MINE.fx[0], new TextDecoder().decode(bytes(MINE.fx[1]))); $('fx').open = false; }
+  if (MINE.patch) { const P = items.patch; P.file = P.help = '들어 있는 ' + MINE.patch[0]; P.raw = bytes(MINE.patch[1]); P.w = PATCH.windows(P.raw); P.set('ok', P.file + ' · 롬을 고르면 적용합니다'); $('koNote').textContent = '들어 있는 패치를 원본 롬에 적용해 만듭니다. 롬만 고르면 됩니다'; $('byNote').textContent = '패치가 들어 있습니다. 새 버전이 나오면 제작자 게시글에서 받아 아래에서 고르세요.'; $('link').textContent = '제작자 게시글 보기'; $('inNote').textContent = '이 도구에는 게임과 스위치 키가 들어 있지 않습니다.'; } }
 setMode(); loadKeys(); refresh();
 </script>
 </body></html>
