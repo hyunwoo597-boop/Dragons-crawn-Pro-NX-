@@ -31,7 +31,7 @@ index 8a132d4..c7ce6a3 100644
     bool cbuttons_mode = false;
     int16_t ret        = 0;
 diff --git a/mupen64plus-core/src/device/r4300/new_dynarec/new_dynarec.c b/mupen64plus-core/src/device/r4300/new_dynarec/new_dynarec.c
-index 1e8f261..06857b4 100644
+index 1e8f261..053ddc6 100644
 --- a/mupen64plus-core/src/device/r4300/new_dynarec/new_dynarec.c
 +++ b/mupen64plus-core/src/device/r4300/new_dynarec/new_dynarec.c
 @@ -59,7 +59,7 @@
@@ -52,6 +52,15 @@ index 1e8f261..06857b4 100644
  #endif
  void new_dynarec_init(void)
  {
+@@ -8723,7 +8723,7 @@ void new_dynarec_init(void)
+ #define DOUBLE_CACHE_ADDR 3   // Put the dynarec cache at random address with RW address != RX address
+ 
+ // Default to fixed cache address
+-#ifdef HAVE_LIBNX
++#if defined(HAVE_LIBNX) || defined(NX_DOUBLE_CACHE)   /* NX_DOUBLE_CACHE: 스위치와 같은 방식을 ARM64 리눅스에서 시험할 때 */
+ #define CACHE_ADDR DOUBLE_CACHE_ADDR
+ #else
+ #define CACHE_ADDR FIXED_CACHE_ADDR
 @@ -8731,8 +8731,7 @@ void new_dynarec_init(void)
  
  #if CACHE_ADDR==DOUBLE_CACHE_ADDR

@@ -20,3 +20,12 @@ jobs:
           git clone -q --depth 1 -b n64-engine-out "$U" out || { mkdir out; git -C out init -q -b n64-engine-out; }
           cp build/n64nsp.nro build/main build/main.npdm out/ && xz -T0 -c build/n64nsp.elf > out/n64nsp.elf.xz; echo "$GITHUB_SHA" > out/commit
           cd out && git add -A && git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -q -m "build ${GITHUB_SHA}" && git push -q "$U" n64-engine-out
+  arm-test:      # ARM64 변환기를 공개 CPU 시험 롬으로 확인한다. 둘째는 스위치처럼 쓰는 주소와 실행 주소를 따로 둔다
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tools/prep.sh && sudo apt-get -qq update && sudo apt-get -qq install -y libegl-dev libgl-dev libegl1 libgl1-mesa-dri > /dev/null
+      - run: git clone -q --depth 1 https://github.com/PeterLemon/N64 roms
+      - run: bash tests/build_linux.sh one WITH_DYNAREC=aarch64 && (time bash tests/cpu.sh one/n64nsp roms/CPUTest) 2>&1 | tee one.txt
+      - run: make -C core -f Makefile clean platform=unix > /dev/null 2>&1; bash tests/build_linux.sh two WITH_DYNAREC=aarch64 CPUOPTS=-DNX_DOUBLE_CACHE && bash tests/cpu.sh two/n64nsp roms/CPUTest > two.txt; diff <(grep -v real one.txt | grep "^C") two.txt && echo 같음
+      - run: sed 's/^/결과 /' two.txt
