@@ -13,6 +13,7 @@ struct GameInfo {
     uint32_t state;                                               // 지금 장면 번호(2바이트)가 있는 주소
     int states;
     uint16_t key_x, key_y, key_zl, key_zr;                        // 스위치 X, Y, ZL, ZR가 맡는 N64 단추
+    bool rumble;                                                 // 진동팩을 꽂은 것으로 한다
     const char* log;                                             // 로그 앞머리
 };
 extern const GameInfo game;
@@ -23,3 +24,4 @@ void game_init(uint8_t* rdram);
 void game_frame(uint8_t* rdram);                                  // 조작을 읽을 때마다
 bool game_key(int key, bool down);                                // ZR처럼 게임마다 뜻이 다른 단추. true = 게임 단추로 넘기지 않는다
 std::string game_stat();
+std::string game_option(const char* name);                        // 제작기에서 고른 설정. 없으면 빈 글

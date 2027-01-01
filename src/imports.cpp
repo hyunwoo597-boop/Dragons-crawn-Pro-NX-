@@ -1,6 +1,7 @@
 // 게임 모듈이 쓰는 엔진 기능 목록 (자동 생성)
 #include <cstddef>
 #include "module_loader.hpp"
+extern const ObImport game_imports[]; extern const size_t game_import_count;
 extern "C" {
 extern char I___osContRamRead_recomp __asm__("__osContRamRead_recomp");
 extern char I___osContRamWrite_recomp __asm__("__osContRamWrite_recomp");
@@ -20,7 +21,6 @@ extern char I_memset __asm__("memset");
 extern char I_ob_fegetround __asm__("ob_fegetround");
 extern char I_ob_fesetround __asm__("ob_fesetround");
 extern char I_ob_idle_park __asm__("ob_idle_park");
-extern char I_ob_vi_mode_type __asm__("ob_vi_mode_type");
 extern char I_ob_thread_park __asm__("ob_thread_park");
 extern char I_osAiGetLength_recomp __asm__("osAiGetLength_recomp");
 extern char I_osAiGetStatus_recomp __asm__("osAiGetStatus_recomp");
@@ -93,6 +93,7 @@ extern char I_osViSetXScale_recomp __asm__("osViSetXScale_recomp");
 extern char I_osViSetYScale_recomp __asm__("osViSetYScale_recomp");
 extern char I_osViRepeatLine_recomp __asm__("osViRepeatLine_recomp");
 extern char I_osMotorInit_recomp __asm__("osMotorInit_recomp");
+extern char I___osMotorAccess_recomp __asm__("__osMotorAccess_recomp");
 extern char I_osMotorStart_recomp __asm__("osMotorStart_recomp");
 extern char I_osMotorStop_recomp __asm__("osMotorStop_recomp");
 extern char I_osGetMemSize_recomp __asm__("osGetMemSize_recomp");
@@ -126,6 +127,7 @@ extern const ObImport ob_imports[] = {
     {"osViSetYScale_recomp", (void*)&I_osViSetYScale_recomp},
     {"osViRepeatLine_recomp", (void*)&I_osViRepeatLine_recomp},
     {"osMotorInit_recomp", (void*)&I_osMotorInit_recomp},
+    {"__osMotorAccess_recomp", (void*)&I___osMotorAccess_recomp},
     {"osMotorStart_recomp", (void*)&I_osMotorStart_recomp},
     {"osMotorStop_recomp", (void*)&I_osMotorStop_recomp},
     {"osGetMemSize_recomp", (void*)&I_osGetMemSize_recomp},
@@ -154,7 +156,6 @@ extern const ObImport ob_imports[] = {
     {"ob_fegetround", (void*)&I_ob_fegetround},
     {"ob_fesetround", (void*)&I_ob_fesetround},
     {"ob_idle_park", (void*)&I_ob_idle_park},
-    {"ob_vi_mode_type", (void*)&I_ob_vi_mode_type},
     {"ob_thread_park", (void*)&I_ob_thread_park},
     {"osAiGetLength_recomp", (void*)&I_osAiGetLength_recomp},
     {"osAiGetStatus_recomp", (void*)&I_osAiGetStatus_recomp},

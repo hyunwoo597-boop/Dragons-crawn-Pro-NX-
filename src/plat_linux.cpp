@@ -34,7 +34,7 @@ void plat_audio(int16_t* s, size_t n) { static FILE* f = getenv("OB_PCM") ? fope
 size_t plat_audio_left() { return 0; }
 void plat_audio_rate(uint32_t) {}
 bool plat_pad(uint16_t* b, float* x, float* y) { double t = ob_gtime(); *b |= ctl_btn.load(); *x = ctl_x; *y = ctl_y; for (auto& v : ev) if (t >= v.first && t < v.first + 0.2) *b |= v.second; return true; }
-void plat_rumble(bool) {}
+void plat_rumble(bool on) { static int n = 0; if (on && n++ < 20) printf("[%.2f][진동] %d번째\n", ob_now(), n); }
 void plat_exit() { ob_prof_stop(); fflush(nullptr); _Exit(0); }
 extern "C" bool dk64nx_wait_vsync() { return false; }
 

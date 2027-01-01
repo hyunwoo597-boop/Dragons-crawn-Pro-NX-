@@ -86,7 +86,7 @@ int main(int argc, char** argv) {
     c.renderer_callbacks = {.create_render_context = [](uint8_t* r, ultramodern::renderer::WindowHandle, bool) { ob_rdram = r; return ob_create_gl(r); }};
     c.audio_callbacks = {.queue_samples = plat_audio, .get_frames_remaining = plat_audio_left, .set_frequency = plat_audio_rate};
     c.input_callbacks = {.poll_input = []() {}, .get_input = [](int p, uint16_t* b, float* x, float* y) -> bool { *b = 0; *x = *y = 0; if (p || !plat_pad(b, x, y)) return false; game_frame(ob_rdram); return true; }, .set_rumble = [](int p, bool on) { if (p == 0) plat_rumble(on); },
-        .get_connected_device_info = [](int p) { ultramodern::input::connected_device_info_t i{}; i.connected_device = p ? ultramodern::input::Device::None : ultramodern::input::Device::Controller; return i; }};
+        .get_connected_device_info = [](int p) { ultramodern::input::connected_device_info_t i{}; i.connected_device = p ? ultramodern::input::Device::None : ultramodern::input::Device::Controller; i.connected_pak = !p && game.rumble ? ultramodern::input::Pak::RumblePak : ultramodern::input::Pak::None; return i; }};
     c.gfx_callbacks = {.create_gfx = nullptr, .create_window = [](void*) { return plat_window(); }, .update_gfx = [](void*) { plat_pump(); }};
     c.error_handling_callbacks = {.message_box = [](const char* m) { plat_fatal(m); }};
     c.message_queue_control = {.requeue_vi = false};

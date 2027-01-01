@@ -225,7 +225,7 @@ void ob_seed_config() {
     set_param(g, "ScreenWidth", int_param(ob_width()), false);
     set_param(g, "ScreenHeight", int_param(ob_height()), false);
     set_param(g, "VerticalSync", bool_param(true), false);
-    set_param(v, "UseNativeResolutionFactor", int_param(ob_env("OB_RES", 3)), false);
+    set_param(v, "UseNativeResolutionFactor", int_param(ob_env("OB_RES", game_option("res") == "480" ? 2 : 3)), false);
     set_param(v, "AspectRatio", int_param(1), false);
     set_param(v, "ThreadedVideo", bool_param(false), false);
     set_param(v, "EnableCopyColorToRDRAM", int_param(ob_env("OB_COPY", copy)), false);
