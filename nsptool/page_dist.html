@@ -75,6 +75,12 @@ ol{margin:10px 0 0;padding-left:22px}ol li{margin-bottom:8px}.keys li+li{margin-
 <label class="check" id="keepRow" hidden><input type="checkbox" id="keep" checked> 다음부터 키는 고르지 않기 (이 기기에만 저장)</label>
 </section>
 
+<section><details id="fx"><summary>화면 필터 넣기 (선택)</summary>
+<p class="hint">레트로아크용 필터 본체(.glsl) 하나를 넣을 수 있습니다. 게임에서 오른쪽 스틱을 눌러 켜고 끕니다. 여러 단계짜리와 slang 필터는 안 됩니다. 이 도구에는 필터가 들어 있지 않으니, 나눠 줄 때는 그 필터의 이용 조건을 확인해 주세요.</p>
+<p class="hint" id="fxState" hidden></p>
+<div class="icon"><button class="plain" id="fxPick">필터 파일 고르기</button><button class="plain" id="fxOff" hidden>빼기</button></div>
+</details></section>
+
 <section><details id="opt"><summary>게임 이름·아이콘 바꾸기 (선택)</summary>
 <p class="hint" id="optUp" hidden>업데이트를 설치하면 이름과 아이콘도 여기 적힌 것으로 바뀝니다. 바꿔서 설치했다면 그때와 똑같이 맞추고, 타이틀 ID도 설치한 게임과 같아야 합니다.</p>
 <div class="icon"><img id="icon" alt="현재 아이콘"><button class="plain" id="iconBtn">아이콘 그림 고르기</button></div>
@@ -113,7 +119,7 @@ ol{margin:10px 0 0;padding-left:22px}ol li{margin-bottom:8px}.keys li+li{margin-
 <h2>6. 추가 버튼</h2>
 <ul class="keys">
 <li><b>− 버튼</b>원래 비율 ↔ 꽉 찬 화면</li>
-<li><b>오른쪽 스틱 누르기</b>브라운관(CRT) 효과 켬 → 주사선이 흐르는 효과 → 끔</li>
+<li><b>오른쪽 스틱 누르기</b>브라운관(CRT) 효과 켬 → 주사선이 흐르는 효과 → 끔<br>필터를 넣었으면 넣은 필터 → CRT 효과 → 끔</li>
 <li><b>ZR (필드에서)</b>4배 속도 켜고 끄기</li>
 </ul>
 </section>
@@ -152,7 +158,7 @@ function saveKeys() { if (canKeep && $('keep').checked) localStorage.setItem(STO
 $('keep').onchange = () => { if (canKeep && !$('keep').checked) localStorage.removeItem(STORE); };
 let reading = false; // 고른 파일을 읽는 동안에는 다시 고르거나 만들지 못하게
 function pick() { if (busy || reading) return; $('file').value = ''; $('file').click(); }
-$('pick').onclick = pick;
+$('pick').onclick = $('fxPick').onclick = pick;
 const mb = n => (n / 1048576).toFixed(1) + 'MB';
 const rest = () => new Promise(r => setTimeout(r, 30)); // 화면이 바뀔 틈
 async function unzip(d) { // zip 안의 파일들을 꺼낸다
@@ -164,6 +170,21 @@ async function unzip(d) { // zip 안의 파일들을 꺼낸다
     o.push([name.split('/').pop(), how ? new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()) : raw.slice()]); }
   return o;
 }
+// ---- 화면 필터 ----
+let fx = null;
+function fxTry(t) { // 폰의 WebGL로 미리 시험해 본다. 오류 글을 돌려주고, 시험할 수 없으면 빈 글
+  try { const g = document.createElement('canvas').getContext('webgl2'); if (!g) return ''; const src = t.replace(/^.*#version.*$/gm, ''), p = g.createProgram(); let why = '';
+    for (const [k, n] of [[g.VERTEX_SHADER, 'VERTEX'], [g.FRAGMENT_SHADER, 'FRAGMENT']]) { const s = g.createShader(k); g.shaderSource(s, '#version 300 es\n#define ' + n + '\n#define PARAMETER_UNIFORM\n' + src); g.compileShader(s); if (!g.getShaderParameter(s, g.COMPILE_STATUS)) why = why || g.getShaderInfoLog(s) || '오류'; g.attachShader(p, s); }
+    if (!why) { g.linkProgram(p); if (!g.getProgramParameter(p, g.LINK_STATUS)) why = g.getProgramInfoLog(p) || '오류'; } const lose = g.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext(); return why.replace(/\0/g, '').split('\n')[0].trim(); } catch (e) { return ''; }
+}
+function fxSet(name, t) { // 필터면 true. 필터 같은데 쓸 수 없으면 까닭을 던진다
+  if (/^\s*shaders\s*=/m.test(t) && /^\s*shader0\s*=/m.test(t)) throw Error('필터 설정 파일입니다. 그 안에 적힌 .glsl 본체를 골라 주세요'); if (/#pragma\s+stage/.test(t)) throw Error('slang 필터는 쓸 수 없습니다. 같은 이름의 .glsl을 골라 주세요');
+  if (!/\bFRAGMENT\b/.test(t) || !/\bVERTEX\b/.test(t) || !/gl_Position/.test(t)) return false;
+  const more = [...t.replace(/\/\/.*$/gm, '').matchAll(/uniform\s+(?:COMPAT_PRECISION\s+|lowp\s+|mediump\s+|highp\s+)?sampler2D\s+([^;]+);/g)].flatMap(m => m[1].split(',').map(v => v.trim())).filter(v => v !== 'Texture'); if (more.length) throw Error('다른 그림이나 앞 단계가 더 필요한 필터입니다 (' + more.join(', ') + ')');
+  const d = new TextEncoder().encode(t.replace(/\r/g, '')); if (d.length > 32768) throw Error('필터 파일이 너무 큽니다 (' + Math.ceil(d.length / 1024) + 'KB, 32KB까지)'); const why = fxTry(t); fx = { name, data: d }; reset(); $('fx').open = true; $('fxOff').hidden = false;
+  show('fxState', '✓ ' + name + ' · 만들 때 함께 넣습니다' + (why ? '. 다만 이 폰에서 시험해 보니 오류가 나옵니다 (' + why.slice(0, 120) + '). 스위치에서도 안 되면 기본 CRT 효과가 대신 나옵니다' : '')); return true;
+}
+$('fxOff').onclick = () => { if (busy) return; fx = null; show('fxState', ''); $('fxOff').hidden = true; reset(); refresh(); };
 const wantKo = () => $('koYes').checked, isUp = () => $('kindUp').checked, std = () => isUp() && $('romStd').checked; // std: 롬을 고르지 않는 업데이트
 const other = () => { if (std()) { $('romOther').checked = true; setMode(); } }; // 롬이나 패치를 고르면 '다른 롬'으로
 // 롬이 기준 롬과 얼마나 다른지. 지문만 비교한다. 조금 다른 판(카트리지판과 버추얼 콘솔판처럼)은 엔진이 맞춰서 돌린다
@@ -203,12 +224,12 @@ async function combine() { // 고른 롬과 패치로 넣을 롬을 만든다
 async function take(name, d) { // 내용으로 종류를 알아낸다. 쓰지 않는 파일이면 이름을 돌려준다
   if (d[0] === 0x50 && d[1] === 0x4b && d[2] === 3 && d[3] === 4) { let used = false, all = await unzip(d); for (const [n, b] of all) if (!await take(n, b)) used = true; return used ? '' : name; }
   if (d[0] === 0xd6 && d[1] === 0xc3 && d[2] === 0xc4) { const P = items.patch; P.file = name; other(); if (!wantKo()) { $('koYes').checked = true; setMode(); } try { P.w = PATCH.windows(d); P.raw = d; } catch (x) { P.raw = null; P.set('bad', name + ' — ' + x.message); } return ''; }
-  if (d.length < 0x400000) { const t = new TextDecoder().decode(d); if (/header_key|key_area_key|master_key/.test(t)) { const k = NSP.parseKeys(t); if (!k.header || !k.area) { items.keys.data = null; items.keys.set('bad', (k.header ? 'key_area_key_application_00' : 'header_key') + ' 키가 들어 있지 않습니다. Lockpick_RCM으로 다시 뽑아 주세요'); return ''; } items.keys.data = k; $('keepRow').hidden = !canKeep; items.keys.set('ok', name + ' · 필요한 키 2개 확인'); return ''; } return name; }
+  if (d.length < 0x400000) { const t = new TextDecoder().decode(d); if (/header_key|key_area_key|master_key/.test(t)) { const k = NSP.parseKeys(t); if (!k.header || !k.area) { items.keys.data = null; items.keys.set('bad', (k.header ? 'key_area_key_application_00' : 'header_key') + ' 키가 들어 있지 않습니다. Lockpick_RCM으로 다시 뽑아 주세요'); return ''; } items.keys.data = k; $('keepRow').hidden = !canKeep; items.keys.set('ok', name + ' · 필요한 키 2개 확인'); return ''; } try { return fxSet(name, t) ? '' : name; } catch (x) { fx = null; $('fxOff').hidden = true; reset(); $('fx').open = true; show('fxState', '! ' + name + ' — ' + x.message); return ''; } }
   if ((d[0] === 0x37 && d[1] === 0x7a && d[2] === 0xbc) || (d[0] === 0x52 && d[1] === 0x61 && d[2] === 0x72 && d[3] === 0x21)) throw Error('7z·rar은 압축을 풀어서 골라 주세요');
   let r = NSP.normalizeRom(d); const R = items.rom; if (!r) return name; other();
   R.set('', '롬을 확인하는 중…'); await rest(); R.file = name; try { r = fit(r); R.kind = checkRom(r); R.raw = r; R.ko = isKo(r); } catch (x) { R.raw = R.data = null; R.set('bad', name + ' — ' + x.message); } return '';
 }
-const RADIO = ['koYes', 'koNo', 'kindNew', 'kindUp', 'romStd', 'romOther'];
+const RADIO = ['fxPick', 'fxOff', 'koYes', 'koNo', 'kindNew', 'kindUp', 'romStd', 'romOther'];
 async function work(fn) { reading = true; for (const id of ['pick', ...RADIO]) $(id).disabled = true; refresh(); try { await fn(); await combine(); } catch (x) { show('pickErr', /alloc|memory|length/i.test(x.message) ? '메모리가 부족합니다. 다른 앱과 탭을 닫고 다시 해 주세요.' : x.message); } reading = false; for (const id of ['pick', ...RADIO]) $(id).disabled = false; refresh(); }
 $('file').onchange = e => { if (busy || reading) return; const fs = [...e.target.files]; show('pickErr'); work(async () => { const unknown = []; for (const f of fs) { try { const u = await take(f.name, new Uint8Array(await f.arrayBuffer())); if (u) unknown.push(u); } catch (x) { unknown.push(f.name + ' (' + x.message + ')'); } } if (unknown.length) show('pickErr', '쓰지 않는 파일: ' + unknown.join(', ')); }); };
 const TITLES = ['오우거배틀 64 한글판', '오우거배틀 64'];
@@ -216,7 +237,7 @@ function setMode() {
   const u = isUp(), q = std(), k = q || wantKo(), t = $('title'); $('whichRom').hidden = $('howUp').hidden = $('optUp').hidden = !u; $('howNew').hidden = u; $('koBox').hidden = q; $('koHead').textContent = u ? '설치할 때 한글 패치를 적용했나요?' : '2. 한글 패치를 적용할까요?';
   $('by').hidden = !k; if (!t.value || TITLES.includes(t.value)) t.value = TITLES[k ? 0 : 1]; items.rom.li.hidden = items.rom.skip = q; items.patch.li.hidden = items.patch.skip = q || !k; reset();
 }
-for (const id of RADIO) $(id).onchange = () => { setMode(); work(async () => {}); };
+for (const id of RADIO.slice(2)) $(id).onchange = () => { setMode(); work(async () => {}); };
 function show(id, t) { $(id).hidden = !t; $(id).textContent = t || ''; }
 function info() { // 입력한 게임 정보 검사
   const v = id => $(id).value.trim(), t = v('tid').toUpperCase(); if (!v('title')) return '게임 이름을 적어 주세요.'; if (!v('version')) return '버전을 적어 주세요.';
@@ -238,7 +259,7 @@ $('make').onclick = async () => {
   const i = info(); if (busy || typeof i === 'string') return; busy = true; reset(); refresh(); show('err'); $('bar').hidden = false; $('bar').value = 0; $('state').textContent = '만드는 중입니다. 화면을 켜 두세요.';
   try {
     await rest();
-    const up = isUp(), kr = std() || items.rom.ko || wantKo(), j = { ...i, icon, main: bytes(DATA.main), npdm: bytes(DATA.npdm), keys: items.keys.data }, files = std() ? null : [['rom.z64', items.rom.data]], bar = p => { $('bar').value = p; };
+    const up = isUp(), kr = std() || items.rom.ko || wantKo(), j = { ...i, icon, main: fx ? NSP.withFilter(bytes(DATA.main), fx.data) : bytes(DATA.main), npdm: bytes(DATA.npdm), keys: items.keys.data }, files = std() ? null : [['rom.z64', items.rom.data]], bar = p => { $('bar').value = p; };
     const o = up ? await NSP.buildUpdate({ ...j, root: files ? await NSP.rootOf(files, p => bar(p * .8)) : DATA.root, patch: DATA.patch }, p => bar(files ? .8 + p * .2 : p)) : await NSP.build({ ...j, files }, bar);
     url = URL.createObjectURL(new Blob([o], { type: 'application/octet-stream' })); $('save').href = url; $('save').download = (kr ? 'OB64KR_' : 'OB64JP_') + (up ? 'update_v' : 'v') + i.version.replace(/[^0-9A-Za-z._-]/g, '_') + '_' + (up ? (i.tid + 0x800n).toString(16).toUpperCase().padStart(16, '0') : i.t) + '.nsp'; $('done').hidden = false; $('make').className = 'plain'; $('make').textContent = '다시 만들기'; saveKeys(); busy = false; refresh(); $('state').textContent = '완성됐습니다 (' + mb(o.length) + '). 아래 버튼으로 저장하세요.';
   } catch (x) { busy = false; refresh(); show('err', '만들지 못했습니다: ' + (/alloc|memory|length/i.test(x.message) ? '메모리가 부족합니다. 다른 앱과 탭을 닫고 다시 해 주세요.' : x.message)); }

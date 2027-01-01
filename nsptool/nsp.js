@@ -150,12 +150,21 @@ async function buildUpdate(j, progress = () => {}) {
   o += progSize; const hc = await putControl(j, c, out, o); o += c.size; const hm = putMeta(j, j.patch, [[hp, progSize, 1], [hc, c.size, 3]], out, o);
   putHead(out, [[hp, progSize, '.nca'], [hc, c.size, '.nca'], [hm, metaSize(j, j.patch), '.cnmt.nca']]); progress(1); return out;
 }
+// ---- 화면 필터 ----
+// 실행 파일(NSO)의 빈자리에 사용자가 고른 필터를 써넣는다. 자리가 든 마지막 구역만 풀어서 압축하지 않은 채로 다시 넣고 확인값을 고친다
+function lz4(d, size) { const o = new Uint8Array(size); let p = 0, q = 0; for (;;) { const t = d[p++]; let n = t >> 4; if (n === 15) { let c; do { c = d[p++]; n += c; } while (c === 255); } o.set(d.subarray(p, p + n), q); p += n; q += n; if (p >= d.length) break; const back = d[p] | d[p + 1] << 8; p += 2; n = (t & 15) + 4; if ((t & 15) === 15) { let c; do { c = d[p++]; n += c; } while (c === 255); } for (let i = 0; i < n; i++, q++) o[q] = o[q - back]; } if (q !== size) throw Error('실행 파일을 풀지 못했습니다'); return o; }
+function withFilter(main, text) {
+  const g = o => (main[o] | main[o + 1] << 8 | main[o + 2] << 16 | main[o + 3] << 24) >>> 0, at = g(0x30), size = g(0x38), packed = g(0x0C) & 4, seg = packed ? lz4(main.subarray(at, at + g(0x68)), size) : main.slice(at, at + size), mark = u8('OB64FILTERSLOT1\0'); let i = 0;
+  for (; i < size; i += 16) if (seg[i] === 79 && mark.every((v, k) => seg[i + k] === v)) break; if (i >= size) throw Error('이 엔진에는 필터를 넣을 자리가 없습니다');
+  const cap = seg[i + 16] | seg[i + 17] << 8 | seg[i + 18] << 16; if (text.length > cap) throw Error('필터 파일이 너무 큽니다'); p32(seg, i + 20, text.length); seg.fill(0, i + 24, i + 24 + cap); seg.set(text, i + 24);
+  const o = new Uint8Array(at + size); o.set(main.subarray(0, at)); o.set(seg, at); p32(o, 0x0C, g(0x0C) & ~4); p32(o, 0x68, size); o.set(sha256(seg), 0xE0); return o;
+}
 // ---- 롬 ----
 function normalizeRom(d) { // 덤프 방식이 달라도 .z64 순서로 맞춘다. 원본은 바꾸지 않는다
   if (d.length < 0x1000) return null; const m = (d[0] << 24 | d[1] << 16 | d[2] << 8 | d[3]) >>> 0; if (m === 0x80371240) return d; if (m !== 0x37804012 && m !== 0x40123780) return null; const o = d.slice(0, d.length & ~3);
   if (m === 0x37804012) for (let i = 0; i < o.length; i += 2) { const t = o[i]; o[i] = o[i + 1]; o[i + 1] = t; } else for (let i = 0; i < o.length; i += 4) { const a = o[i], b = o[i + 1]; o[i] = o[i + 3]; o[i + 1] = o[i + 2]; o[i + 2] = b; o[i + 3] = a; } return o;
 }
 const checkRom = (d, ranges) => ranges.filter(([a, b, h]) => b > d.length || hex(sha256(d.subarray(a, b))).slice(0, 16) !== h).length;
-return { build, buildUpdate, rootOf, parseKeys, normalizeRom, checkRom, sha256, hex, xts, ctr, expand, setRandom: f => { random = f; } };
+return { build, buildUpdate, rootOf, withFilter, parseKeys, normalizeRom, checkRom, sha256, hex, xts, ctr, expand, setRandom: f => { random = f; } };
 })();
 if (typeof module !== 'undefined') module.exports = NSP;
