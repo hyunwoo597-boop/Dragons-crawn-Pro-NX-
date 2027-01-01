@@ -20,5 +20,6 @@ extern const size_t game_import_count = sizeof game_imports / sizeof *game_impor
 void game_rom_ready(std::vector<uint8_t>&, bool) {}
 void game_init(uint8_t*) {}
 void game_frame(uint8_t*) {}
+bool game_stick_is_dpad() { return true; }
 bool game_key(int, bool) { return false; }
 std::string game_stat() { return ""; }

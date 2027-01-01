@@ -25,5 +25,6 @@ void ob_load_bank(uint32_t rom);                                  // 압축을 �
 void game_init(uint8_t* rdram);
 void game_frame(uint8_t* rdram);                                  // 조작을 읽을 때마다
 bool game_key(int key, bool down);                                // ZR처럼 게임마다 뜻이 다른 단추. true = 게임 단추로 넘기지 않는다
+bool game_stick_is_dpad();                                       // 왼쪽 스틱도 십자 단추로 (만들지 않으면 아니오)
 std::string game_stat();
 std::string game_option(const char* name);                        // 제작기에서 고른 설정. 없으면 빈 글

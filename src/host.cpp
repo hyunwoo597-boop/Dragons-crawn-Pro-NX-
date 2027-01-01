@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <cfenv>
+#include <cmath>
 #include <atomic>
 #include <thread>
 #include <filesystem>
@@ -59,6 +60,9 @@ static void on_dma(uint32_t rom, uint32_t ram, uint32_t) {
         return;
     }
 }
+// 십자 단추로만 움직이는 게임: 왼쪽 스틱도 십자 단추로 친다 (여덟 방향)
+__attribute__((weak)) bool game_stick_is_dpad() { return false; }
+static void stick_to_dpad(uint16_t* b, float x, float y) { const float m = std::sqrt(x * x + y * y); if (m < .45f) return; x /= m; y /= m; if (x > .38f) *b |= 0x100; if (x < -.38f) *b |= 0x200; if (y < -.38f) *b |= 0x400; if (y > .38f) *b |= 0x800; }
 __attribute__((weak)) int ob_game_rdp_vis(uint8_t*) { return -1; }
 void ob_load_bank(uint32_t rom) {
     for (uint64_t i = 0; i < g_mod->bank_count; i++) { const ObBank& b = g_mod->banks[i]; if (b.rom != rom || recomp::overlays::is_function_bank_loaded(rom)) continue;
@@ -92,7 +96,7 @@ int main(int argc, char** argv) {
     c.rsp_callbacks = {.get_rsp_microcode = [](const OSTask* t) -> RspUcodeFunc* { uint32_t u = t->t.ucode; if (u == game.audio_ram) return run_audio; if (game.extra_ram && u == game.extra_ram) return (RspUcodeFunc*)g_mod->njpeg_ucode; printf("[rsp] 모르는 작업 %u %08X\n", (unsigned)t->t.type, u); return run_none; }};
     c.renderer_callbacks = {.create_render_context = [](uint8_t* r, ultramodern::renderer::WindowHandle, bool) { ob_rdram = r; return ob_create_gl(r); }};
     c.audio_callbacks = {.queue_samples = plat_audio, .get_frames_remaining = plat_audio_left, .set_frequency = plat_audio_rate};
-    c.input_callbacks = {.poll_input = []() {}, .get_input = [](int p, uint16_t* b, float* x, float* y) -> bool { *b = 0; *x = *y = 0; if (p || !plat_pad(b, x, y)) return false; game_frame(ob_rdram); return true; }, .set_rumble = [](int p, bool on) { if (p == 0) plat_rumble(on); },
+    c.input_callbacks = {.poll_input = []() {}, .get_input = [](int p, uint16_t* b, float* x, float* y) -> bool { *b = 0; *x = *y = 0; if (p || !plat_pad(b, x, y)) return false; if (game_stick_is_dpad()) stick_to_dpad(b, *x, *y); game_frame(ob_rdram); return true; }, .set_rumble = [](int p, bool on) { if (p == 0) plat_rumble(on); },
         .get_connected_device_info = [](int p) { ultramodern::input::connected_device_info_t i{}; i.connected_device = p ? ultramodern::input::Device::None : ultramodern::input::Device::Controller; i.connected_pak = p ? ultramodern::input::Pak::None : (ultramodern::input::Pak)game.pak; return i; }};
     c.gfx_callbacks = {.create_gfx = nullptr, .create_window = [](void*) { return plat_window(); }, .update_gfx = [](void*) { plat_pump(); }};
     c.error_handling_callbacks = {.message_box = [](const char* m) { plat_fatal(m); }};
