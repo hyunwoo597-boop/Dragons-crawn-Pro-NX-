@@ -30,6 +30,7 @@ void plat_init() {
 std::string plat_dir() { return g_nsp ? g_dirs.save : DIR; } std::string plat_data() { return g_nsp ? g_dirs.data : std::string(DIR) + "/cache"; } std::string plat_rom() { return g_nsp ? g_dirs.asset + "/rom.z64" : std::string(DIR) + "/rom.z64"; }
 void plat_commit(const std::string& p) { if (g_nsp) nsp_env_commit(p); }
 void plat_fatal(const std::string& m) { fprintf(stderr, "[오류] %s\n", m.c_str()); ErrorApplicationConfig c; errorApplicationCreate(&c, m.c_str(), nullptr); ob_writer_flush(); errorApplicationShow(&c); }
+extern "C" void nx_no_code(unsigned rc) { char t[200]; snprintf(t, sizeof t, "게임을 돌릴 메모리를 준비하지 못했습니다. (0x%x)\n\n스위치를 다시 시작한 뒤 실행해 주세요.", rc); plat_fatal(t); plat_exit(); }
 bool plat_window() {
     if (SDL_Init(SDL_INIT_VIDEO) != 0) printf("[SDL] %s\n", SDL_GetError());
     ob_window = SDL_CreateWindow("n64", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, ob_width(), ob_height(), SDL_WINDOW_OPENGL); if (!ob_window) printf("[SDL] 창 실패: %s\n", SDL_GetError()); return ob_window != nullptr;

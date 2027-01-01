@@ -30,8 +30,53 @@ index 8a132d4..c7ce6a3 100644
     unsigned i;
     bool cbuttons_mode = false;
     int16_t ret        = 0;
+diff --git a/mupen64plus-core/src/device/r4300/new_dynarec/arm64/assem_arm64.c b/mupen64plus-core/src/device/r4300/new_dynarec/arm64/assem_arm64.c
+index 98dea54..898815c 100644
+--- a/mupen64plus-core/src/device/r4300/new_dynarec/arm64/assem_arm64.c
++++ b/mupen64plus-core/src/device/r4300/new_dynarec/arm64/assem_arm64.c
+@@ -3504,33 +3504,17 @@ static void loadlr_assemble_arm64(int i,struct regstat *i_regs)
+       else
+       {
+         int shift=((constmap[i][s]+offset)&7)<<3;
+-        uint64_t mask=~UINT64_C(0);
+-        if (opcode[i]==0x1B) { //LDR
+-          shift^=56;
+-          mask>>=shift;
+-        } else { //LDL
+-          mask<<=shift;
+-        }
+-
+-        if((constmap[i][s]+offset)&7)
+-          emit_andimm(addr,~7,temp2);
++        if (opcode[i]==0x1B) shift^=56; //LDR
+ 
+         if(shift) {
+-          emit_readdword_indexed_tlb(0,temp2,map,temp2h,temp2);
+-          if (opcode[i]==0x1B) {
+-            emit_shrdimm(temp2h,temp2,shift,temp2h);
+-            emit_shrimm(temp2,shift,temp2);
+-          } else {
+-            emit_shldimm(temp2h,temp2,shift,temp2h);
+-            emit_shlimm(temp2,shift,temp2);
+-          }
+-          emit_andimm(tl,~mask,tl);
+-          emit_andimm(th,~mask>>32,th);
+-          emit_or(temp2,tl,tl);
+-          emit_or(temp2h,th,th);
++          // part of a doubleword: let the C handler merge it (the inline version broke for shifts of 32 and more)
++          inline_readstub(type,i,(constmap[i][s]+offset),addr,i_regs,rt1[i],ccadj[i],reglist);
+         }
+-        else
++        else {
++          if((constmap[i][s]+offset)&7)
++            emit_andimm(addr,~7,temp2);
+           emit_readdword_indexed_tlb(0,temp2,map,th,tl);
++        }
+       }
+     }
+   }
 diff --git a/mupen64plus-core/src/device/r4300/new_dynarec/new_dynarec.c b/mupen64plus-core/src/device/r4300/new_dynarec/new_dynarec.c
-index 1e8f261..053ddc6 100644
+index 1e8f261..1f4f2a1 100644
 --- a/mupen64plus-core/src/device/r4300/new_dynarec/new_dynarec.c
 +++ b/mupen64plus-core/src/device/r4300/new_dynarec/new_dynarec.c
 @@ -59,7 +59,7 @@
@@ -43,7 +88,27 @@ index 1e8f261..053ddc6 100644
  #endif // HAVE_LIBNX
  #endif
  
-@@ -8704,7 +8704,7 @@ static void pagespan_ds(void)
+@@ -6123,12 +6123,13 @@ static void shiftimm_assemble(int i,struct regstat *i_regs)
+       th=get_reg(i_regs->regmap,rt1[i]|64);
+       sl=get_reg(i_regs->regmap,rs1[i]);
+       if(th>=0||tl>=0){
+-        assert(tl>=0);
+-        assert(th>=0);
+-        assert(sl>=0);
+-        emit_mov(sl,th);
+-        emit_zeroreg(tl);
+-        if(imm[i]>32)
++        // the upper half may be unneeded and have no register
++        if(th>=0) {
++          assert(sl>=0);
++          emit_mov(sl,th);
++        }
++        if(tl>=0) emit_zeroreg(tl);
++        if(th>=0&&imm[i]>32)
+         {
+           emit_shlimm(th,imm[i]&31,th);
+         }
+@@ -8704,7 +8705,7 @@ static void pagespan_ds(void)
  
  /**** Recompiler ****/
  #ifdef HAVE_LIBNX
@@ -52,7 +117,7 @@ index 1e8f261..053ddc6 100644
  #endif
  void new_dynarec_init(void)
  {
-@@ -8723,7 +8723,7 @@ void new_dynarec_init(void)
+@@ -8723,7 +8724,7 @@ void new_dynarec_init(void)
  #define DOUBLE_CACHE_ADDR 3   // Put the dynarec cache at random address with RW address != RX address
  
  // Default to fixed cache address
@@ -61,7 +126,7 @@ index 1e8f261..053ddc6 100644
  #define CACHE_ADDR DOUBLE_CACHE_ADDR
  #else
  #define CACHE_ADDR FIXED_CACHE_ADDR
-@@ -8731,8 +8731,7 @@ void new_dynarec_init(void)
+@@ -8731,8 +8732,7 @@ void new_dynarec_init(void)
  
  #if CACHE_ADDR==DOUBLE_CACHE_ADDR
  #ifdef HAVE_LIBNX
