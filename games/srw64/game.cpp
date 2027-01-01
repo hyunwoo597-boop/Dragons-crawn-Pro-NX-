@@ -112,11 +112,14 @@ static void rect(uint8_t* rdram, gpr c, uint16_t code, float x, float w) {
 }
 static void sr_rect(uint8_t* rdram, recomp_context* ctx, uint32_t i, uint32_t p) { uint32_t k; const Text* t = at(i, p, k); if (t && t->c[k]) rect(rdram, ctx->r8, t->c[k], t->gx[k], t->gw[k]); }
 // 설명 글(0x800FBAB0에 536바이트짜리 두 개): 정신 설명과 승리·패배 조건은 창(20~300)보다 긴 줄이 있다. 그런 줄만 폭을 줄인다
+// 대사(「나 괄호로 시작)는 한 줄이 182점까지 넉넉히 들어간다. 긴 이름이 들어가거나 낱말을 한 줄에 두려고 조금 넘긴 줄은 그 안에 맞춘다
+static constexpr float SAY = 182;
 static void sr_rect3(uint8_t* rdram, recomp_context* ctx) {
-    const uint32_t i = (uint32_t)ctx->r22 & 0xFF; if (!korean || i > 1) return; const gpr o = (int32_t)(0x800FBAB0 + i * 536), p = ctx->r20; const int id = MEM_HU(0, o); if (!((id >= 5150 && id <= 5181) || (id >= 5567 && id <= 5640))) return;
+    const uint32_t i = (uint32_t)ctx->r22 & 0xFF; if (!korean || i > 1) return; const gpr o = (int32_t)(0x800FBAB0 + i * 536), p = ctx->r20; const int id = MEM_HU(0, o), c0 = MEM_HU(12, o); const bool say = id > 5640 && (c0 == 0xDC || c0 == 0xE0); if (!say && !((id >= 5150 && id <= 5181) || (id >= 5567 && id <= 5640))) return;
     auto brk = [&](gpr q) { return MEM_HU(0, q) >= 0xFFFD; }; gpr a = p; while (a > o + 12 && !brk(a - 2)) a -= 2; const uint16_t c = MEM_HU(0, p); if (!c || c >= 0xFFFD) return;
     float full = 0, x = 0; for (gpr q = a; q < o + 12 + 500 && !brk(q); q += 2) { if (q < p) x += adv(MEM_HU(0, q)); full += adv(MEM_HU(0, q)); }
-    const int x0 = MEM_W(4, o); if (x0 >= 16 && x0 + full <= 300) return; const float left = (float)std::max(x0, 24), k = std::min(1.f, (297 - left) / full); rect(rdram, ctx->r8, c, left + x * k, adv(c) * k);
+    const int x0 = MEM_W(4, o); if (say) { if (full > SAY) rect(rdram, ctx->r8, c, x0 + x * SAY / full, adv(c) * SAY / full); return; }
+    if (x0 >= 16 && x0 + full <= 300) return; const float left = (float)std::max(x0, 24), k = std::min(1.f, (297 - left) / full); rect(rdram, ctx->r8, c, left + x * k, adv(c) * k);
 }
 static void sr_code1(uint8_t*, recomp_context* ctx) { sr_code(ctx, (uint32_t)ctx->r22, (uint32_t)ctx->r20); }
 static void sr_rect1(uint8_t* rdram, recomp_context* ctx) { sr_rect(rdram, ctx, (uint32_t)ctx->r22, (uint32_t)ctx->r20); }
