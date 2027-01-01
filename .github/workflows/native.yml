@@ -16,7 +16,7 @@ jobs:
       - run: bash tools/prep_runtime.sh
       - run: bash tests/build.sh && /tmp/live_test.rsp 5000 && /tmp/live_test 40000
       - name: 한글 패치처럼 함수 중간을 다른 곳으로 옮긴 코드
-        run: CAVES=1 STRICT=1 /tmp/live_test 40000
+        run: CAVES=1 STRICT=1 /tmp/live_test 40000 && CUTS=1 STRICT=1 /tmp/live_test 5000 && CUTS=1 CAVES=1 STRICT=1 /tmp/live_test 5000
       - name: 스위치처럼 쓰는 주소와 실행 주소가 다른 메모리로 다시
         run: bash tests/build.sh /tmp/dual dual && /tmp/dual.rsp 5000 | tail -1 && /tmp/dual 40000 && CAVES=1 STRICT=1 /tmp/dual 40000
   build:

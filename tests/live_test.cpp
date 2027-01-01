@@ -74,7 +74,7 @@ struct Interp {
 };
 // ------------------------------------------------ 무작위 코드
 static const int ptrs[] = {4, 5, 6, 7, 16, 29};
-struct G { std::vector<uint32_t> c; bool m64; int loops = 0, fn = 0;
+struct G { std::vector<uint32_t> c; bool m64; int loops = 0, fn = 0; std::vector<int> cut;
     int src() { static const int t[] = {0, 2, 3, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23, 24, 25, 4, 16, 8}; return t[R(21)]; } int dst() { static const int t[] = {2, 3, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23, 24, 25}; return t[R(17)]; } int fr() { return R(10) * 2; }
     static uint32_t rt(int s, int t, int d, int sa, int fn) { return s << 21 | t << 16 | d << 11 | sa << 6 | fn; } static uint32_t im(int op, int s, int t, int i) { return (uint32_t)op << 26 | s << 21 | t << 16 | (uint16_t)i; } static uint32_t fp(int fmt, int t, int s, int d, int fn) { return 17u << 26 | fmt << 21 | t << 16 | s << 11 | d << 6 | fn; }
     uint32_t simple() {
@@ -93,7 +93,7 @@ struct G { std::vector<uint32_t> c; bool m64; int loops = 0, fn = 0;
     // 한글 패치처럼 함수 중간의 두 명령을 떼어 먼 곳의 조각으로 옮기고 j로 오간다
     void caves(uint32_t ram) {
         auto jmp = [](uint32_t w) { const int op = w >> 26, f = w & 63; return (op == 0 && (f == 8 || f == 9)) || (op >= 1 && op <= 7) || (op >= 20 && op <= 23) || (op == 17 && (w >> 21 & 31) == 8); };
-        fn = (int)c.size(); const int far = fn + 0x1100; std::vector<uint32_t> q; std::vector<uint8_t> used(fn, 0); auto j = [&](int at) { return 2u << 26 | (ram + at * 4) >> 2 & 0x3FFFFFF; };
+        fn = (int)c.size(); const int far = fn + (getenv("CUTS") ? 0x120 : 0x1100); std::vector<uint32_t> q; std::vector<uint8_t> used(fn, 0); auto j = [&](int at) { return 2u << 26 | (ram + at * 4) >> 2 & 0x3FFFFFF; };
         for (int k = 1 + R(4); k--;) { const int i = R(fn - 2); if (jmp(c[i]) || jmp(c[i + 1]) || (i && jmp(c[i - 1])) || used[i] || used[i + 1] || used[i + 2]) continue;
             const uint32_t a = c[i], b = c[i + 1]; const int at = far + (int)q.size(); c[i] = j(at); const bool ds = R(2); if (!ds) c[i + 1] = 0; used[i] = used[i + 1] = 1; if (!ds) q.push_back(a); if (R(3)) q.push_back(simple());
             if (R(2)) { int z = std::min(fn - 2, i + 2 + (int)R(6)); if (z && jmp(c[z - 1])) z = i + 2; q.push_back(cbr(R(2) ? 3 : 4) & ~0u); q.push_back(R(2) ? 0 : simple()); q.push_back(j(z)); q.push_back(b); } else q.push_back(b);
@@ -118,7 +118,7 @@ static int bad, total, skipped; static sigjmp_buf jb; static volatile int inrun;
 static bool sameF(const fpr& a, const fpr& b) { if (a.u64 == b.u64) return true; if (std::isnan(a.d) && std::isnan(b.d)) return true; if (a.u32h == b.u32h && std::isnan(a.fl) && std::isnan(b.fl)) return true; if (a.u32l == b.u32l && std::isnan(a.fh) && std::isnan(b.fh)) return true; return std::isnan(a.fl) && std::isnan(b.fl) && std::isnan(a.fh) && std::isnan(b.fh); }
 static uint64_t H; static bool quiet;
 static bool test(int k, G& g) { const uint32_t ram = 0x80100000; const int bad0 = bad; S = k * 77771ull + 5; for (int i = 0; i < 3; i++) rnd(); do {
-        std::string err; LiveOptions o; o.import = imp; o.hooks = false; o.direct_main = false; o.strict = getenv("STRICT") != nullptr; void* f = live_compile_words(g.c.data(), g.c.size(), ram, o, err, g.fn); test_jit_finish(); if (!f) { if (!quiet) printf("#%d 변환 실패 %s\n", k, err.c_str()); bad++; break; }
+        std::string err; LiveOptions o; o.import = imp; o.hooks = false; o.direct_main = false; o.strict = getenv("STRICT") != nullptr; void* f = live_compile_words(g.c.data(), g.c.size(), ram, o, err, g.fn, g.cut); test_jit_finish(); if (!f) { if (!quiet) printf("#%d 변환 실패 %s\n", k, err.c_str()); bad++; break; }
         for (int s = 0; s < 4; s++) {
             total++; recomp_context a{}; gpr* q = &a.r0; for (int i = 1; i < 32; i++) q[i] = (gpr)(int32_t)(R(3) ? rnd() * 2 + R(2) : R(20) - 5); for (int p : ptrs) q[p] = (gpr)(int32_t)(BASE + 0x800 + R(256) * 8); fpr* z = &a.f0; for (int i = 0; i < 32; i++) z[i].d = i & 1 ? 0 : R(2) ? (R(2000) - 1000.0) / 16 : 0; for (int i = 0; i < 32; i += 2) if (R(2)) z[i].fl = (int)(R(2000) - 1000) / 8.f; a.mips3_float_mode = 1;
             uint32_t* w = (uint32_t*)(A + (BASE & 0x3FFFFFF)); for (int i = 0; i < 2048; i++) w[i] = R(3) ? (R(2) ? 0x41000000 + R(0x2000000) : rnd() * 2 + 1) : R(300); memset(A + 0x3800000 + (BASE & 0x7FFFFF), 0x11, 1024); memset(A, 0x22, 4096);
@@ -137,6 +137,7 @@ int main(int argc, char** argv) {
     int n = argc > 1 ? atoi(argv[1]) : 3000, only = argc > 2 ? atoi(argv[2]) : -1; const size_t SZ = 64 << 20; setvbuf(stdout, nullptr, _IONBF, 0); for (int s : {SIGSEGV, SIGBUS, SIGILL, SIGTRAP, SIGFPE, SIGALRM}) signal(s, onsig); A = (uint8_t*)calloc(SZ + (2 << 20), 1) + (1 << 20); Bm = (uint8_t*)calloc(SZ + (2 << 20), 1) + (1 << 20); A += -(uintptr_t)A & 4095; Bm += -(uintptr_t)Bm & 4095;
     if (only >= 0) n = only + 1; for (int k = 0; k < n; k++) {
         if (only >= 0 && k != only) continue; S = k * 1000003ull + 77; for (int i = 0; i < 5; i++) rnd(); G g; g.m64 = k % 4 == 3; g.block(6 + R(60), 0); g.c.push_back(0x03E00008); g.c.push_back(g.simple()); if (getenv("CAVES")) g.caves(0x80100000);
+        if (getenv("CUTS")) { const int z = (int)g.c.size(); if (!g.fn) g.fn = z; for (int i = 1 + R(12); i < g.fn - 1; i += 1 + R(30)) g.cut.push_back(i); }     // 새 함수가 기준 함수의 경계에 걸친 꼴
         quiet = true; const uint64_t h0 = H; const int b0 = bad; bool ok = test(k, g); quiet = false;
         if (!ok) { memset(A, 0, SZ); memset(Bm, 0, SZ); H = h0; bad = b0; ok = test(k, g); }      // 앞 시험이 엉뚱한 자리에 남긴 값 때문인지 깨끗한 메모리에서 다시 확인
         if (ok || only < 0) continue; quiet = true; bool ch = true; while (ch) { ch = false; for (size_t i = 0; i < g.c.size(); i++) if (g.c[i] && g.c[i] != 0x03E00008) { uint32_t w = g.c[i]; g.c[i] = 0; if (test(k, g)) g.c[i] = w; else { memset(A, 0, SZ); memset(Bm, 0, SZ); if (test(k, g)) g.c[i] = w; else ch = true; } } }     // 틀리는 채로 줄이기
