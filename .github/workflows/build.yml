@@ -27,4 +27,4 @@ jobs:
       - run: bash tools/prep.sh && sudo apt-get -qq update && sudo apt-get -qq install -y libegl-dev libgl-dev libegl1 libgl1-mesa-dri > /dev/null
       - run: git clone -q --depth 1 https://github.com/PeterLemon/N64 roms
       - run: bash tests/build_linux.sh one WITH_DYNAREC=aarch64 && MS=6000 bash tests/cpu.sh one/n64nsp roms/CPUTest | tee one.txt
-      - run: make -C core -f Makefile clean platform=unix > /dev/null 2>&1; bash tests/build_linux.sh two WITH_DYNAREC=aarch64 CPUOPTS=-DNX_DOUBLE_CACHE && MS=6000 bash tests/cpu.sh two/n64nsp roms/CPUTest > two.txt; grep 실패 two.txt; diff <(cut -d' ' -f1-3 one.txt) <(cut -d' ' -f1-3 two.txt) && echo 두 방식의 결과가 같음
+      - run: make -C core -f Makefile clean platform=unix > /dev/null 2>&1; bash tests/build_linux.sh two WITH_DYNAREC=aarch64 CPUOPTS=-DNX_DOUBLE_CACHE && JOBS=1 MS=3000 bash tests/cpu.sh two/n64nsp roms/CPUTest > two.txt; (! grep 실패 two.txt) && diff <(cut -d' ' -f1-3 one.txt) <(cut -d' ' -f1-3 two.txt) && echo 두 방식의 결과가 같음

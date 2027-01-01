@@ -18,7 +18,7 @@ extern "C" {
 #include "api/m64p_types.h"
 extern m64p_rom_settings ROM_SETTINGS; extern m64p_rom_header ROM_HEADER;
 struct config { char mark[16]; unsigned cap, len; char text[8192]; }; extern volatile struct config ob_config_slot;
-int nx_host_keys(int port, uint32_t* v);
+int nx_host_keys(int port, uint32_t* v); unsigned nx_save_shaders(void);
 }
 static const auto T0 = std::chrono::steady_clock::now();
 double ob_now() { return std::chrono::duration<double>(std::chrono::steady_clock::now() - T0).count(); }
@@ -118,6 +118,9 @@ static void know_game() {
     const std::string c = conf("save", "auto"); if (c != "auto") { S.savetype = c == "eeprom4k" ? E4 : c == "eeprom16k" ? E16 : c == "sram" ? SRAM : c == "flash" ? FLASH : NONE; how = "직접 고름"; }
     static const char* n[] = {"EEPROM 4K", "EEPROM 16K", "SRAM", "플래시", "컨트롤러팩", "없음"}; printf("[롬] %.20s %s%c v%d / %s / 세이브 %s, 메모리팩 %d, 진동 %d (%s)\n", (const char*)ROM_HEADER.Name, id, r ? r : '-', ver, S.goodname, n[S.savetype < 6 ? S.savetype : 5], S.mempak, S.rumble, how);
 }
+static void keep_shaders() {   // 만든 셰이더를 저장해 두면 다음에 켤 때 끊김이 준다
+    if (g_var["mupen64plus-ThreadedRenderer"] == "True") return; const double t = ob_now(); if (const unsigned n = nx_save_shaders()) { plat_commit(plat_data()); printf("[%.1f][셰이더] %u개 저장 (%.0fms)\n", t, n, (ob_now() - t) * 1000); }
+}
 // ---- 처음과 끝 ----
 static bool load_rom(std::vector<uint8_t>& r) {
     FILE* f = fopen(plat_rom().c_str(), "rb"); if (!f) return false; fseek(f, 0, SEEK_END); const long n = ftell(f); fseek(f, 0, SEEK_SET); if (n < 0x1000 || n > 128 << 20) { fclose(f); return false; }
@@ -141,11 +144,11 @@ int main() {
     while (plat_pump()) {
         plat_pads(p0); static bool had[4] = {true, p0[1].on, p0[2].on, p0[3].on}; for (int i = 1; i < 4; i++) if (had[i] != p0[i].on) { had[i] = p0[i].on; retro_set_controller_port_device(i, had[i] ? RETRO_DEVICE_JOYPAD : RETRO_DEVICE_NONE); }
         const double a = ob_now(); const bool ff = plat_fast(); g_fresh = false; for (int i = 0, n = ff ? fast : 1; i < n; i++) { g_mute = ff && i; retro_run(); n_run++; } const double b = ob_now(); busy += b - a; if (b - a > worst) worst = b - a;
-        if (g_fresh) present(); check_save(false);
+        if (g_fresh) present(); check_save(false); static double shader = ob_now() + 40; if (ob_now() > shader) { keep_shaders(); shader = ob_now() + 180; }
         // 박자: 소리가 60ms쯤 쌓여 있도록 맞춘다
         next += 1 / fps; double t = ob_now(); const double left = plat_audio_left(); if (left >= 0) next += (left - 0.060) * 0.02; if (next < t - 0.1) { late++; next = t; }
         if (next > t) std::this_thread::sleep_for(std::chrono::duration<double>(next - t));
         if (t - stat > 10) { printf("[%.1f][상태] 그림 %.1f장/초, 진행 %.1f/초, 계산 평균 %.1fms 최대 %.0fms, 밀림 %u%s\n", t, n_new / (t - stat), n_run / (t - stat), busy / n_run * 1000, worst * 1000, late, plat_stat().c_str()); n_new = n_run = late = 0; busy = worst = 0; stat = t; }
     }
-    check_save(true); plat_exit();
+    check_save(true); keep_shaders(); plat_exit();
 }

@@ -1,3 +1,37 @@
+diff --git a/GLideN64/src/Combiner.cpp b/GLideN64/src/Combiner.cpp
+index 7cadc5e..3b4a111 100644
+--- a/GLideN64/src/Combiner.cpp
++++ b/GLideN64/src/Combiner.cpp
+@@ -357,6 +357,17 @@ void CombinerInfo::setPolygonMode(DrawingState _drawingState)
+ 	}
+ }
+ 
++// the host saves new shaders while the game runs, because an installed title is usually closed without a shutdown
++u32 CombinerInfo::saveNow()
++{
++	if (config.generalEmulation.enableShadersStorage == 0 || m_combiners.size() <= m_shadersLoaded)
++		return 0;
++	gfxContext.saveShadersStorage(m_combiners);
++	m_shadersLoaded = static_cast<u32>(m_combiners.size());
++	return m_shadersLoaded;
++}
++extern "C" unsigned nx_save_shaders(void) { return CombinerInfo::get().saveNow(); }
++
+ void CombinerInfo::_saveShadersStorage() const
+ {
+ 	if (m_shadersLoaded >= m_combiners.size())
+diff --git a/GLideN64/src/Combiner.h b/GLideN64/src/Combiner.h
+index a33cf27..80779ca 100644
+--- a/GLideN64/src/Combiner.h
++++ b/GLideN64/src/Combiner.h
+@@ -136,6 +136,7 @@ public:
+ 
+ 	graphics::CombinerProgram * getCurrent() const { return m_pCurrent; }
+ 	bool isChanged() const {return m_bChanged;}
++	u32 saveNow();
+ 	bool isShaderCacheSupported() const;
+ 
+ 	static CombinerInfo & get();
 diff --git a/custom/mupen64plus-core/plugin/audio_libretro/audio_backend_libretro.c b/custom/mupen64plus-core/plugin/audio_libretro/audio_backend_libretro.c
 index 15a490f..b29542c 100644
 --- a/custom/mupen64plus-core/plugin/audio_libretro/audio_backend_libretro.c

@@ -13,4 +13,4 @@ try:
 except Exception as x: print(n,'실패',e,x)
 P
 }
-export -f one; export B W X MS; find $R -name "*.N64" | grep -E "${3:-.}" | sort | xargs -P $(nproc) -I{} bash -c 'one {}' | sort
+export -f one; export B W X MS; find $R -name "*.N64" | grep -E "${3:-.}" | sort | xargs -P ${JOBS:-$(nproc)} -I{} bash -c 'one {}' | sort
