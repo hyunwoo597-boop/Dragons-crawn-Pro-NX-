@@ -38,6 +38,8 @@ void ob_yield_self(uint8_t* rdram) {  // 게임이 다른 스레드를 기다리
     static const bool on = getenv("OB_YIELD"); if (on) { static std::mutex m; static std::map<uintptr_t, uint32_t> c; std::lock_guard l{m}; uint32_t n = ++c[(uintptr_t)__builtin_return_address(0) - ob_module_base]; if (n == 1 || n == 100 || n % 1000 == 0) printf("[%.2f][쉼] 모듈+%lX %u번째 (장면 %04X)\n", ob_now(), (unsigned long)((uintptr_t)__builtin_return_address(0) - ob_module_base), n, ob_scene()); }
 #endif
 }
+extern std::atomic<int> ob_ext_pending; void ob_preempt_now(uint8_t*);
+void ob_preempt(uint8_t* rdram) { if (ob_ext_pending.load(std::memory_order_relaxed) > 0) ob_preempt_now(rdram); }
 void ob_thread_park(uint8_t* rdram, recomp_context*) {    // 아무도 보내지 않는 줄에서 영원히 기다린다 (다른 스레드에 차례를 넘긴다)
     constexpr int32_t Q = (int32_t)0x83801000; osCreateMesgQueue(rdram, Q, Q + 0x40, 1); for (;;) osRecvMesg(rdram, Q, 0, OS_MESG_BLOCK);
 }
@@ -56,6 +58,11 @@ static void on_dma(uint32_t rom, uint32_t ram, uint32_t) {
         if (e > s) { recomp::overlays::unload_overlapping_overlays((int32_t)s, e - s); memset(ultramodern::get_rdram_base() + (s - 0x80000000u), 0, e - s); }
         return;
     }
+}
+__attribute__((weak)) int ob_game_rdp_vis(uint8_t*) { return -1; }
+void ob_load_bank(uint32_t rom) {
+    for (uint64_t i = 0; i < g_mod->bank_count; i++) { const ObBank& b = g_mod->banks[i]; if (b.rom != rom || recomp::overlays::is_function_bank_loaded(rom)) continue;
+        printf("[%.2f][bank] %s\n", ob_now(), b.name); recomp::overlays::load_function_bank(b.rom, b.ram, b.size, g_bank_funcs[i].data(), b.count); return; }
 }
 static RspExitReason run_audio(uint8_t* r, uint32_t u) { ob_n_audio++; if (((RspUcodeFunc*)g_mod->audio_ucode)(r, u) != RspExitReason::Broke) printf("[rsp] 소리 작업 하나 건너뜀\n"); return RspExitReason::Broke; }
 static RspExitReason run_none(uint8_t*, uint32_t) { return RspExitReason::Broke; }
@@ -86,10 +93,10 @@ int main(int argc, char** argv) {
     c.renderer_callbacks = {.create_render_context = [](uint8_t* r, ultramodern::renderer::WindowHandle, bool) { ob_rdram = r; return ob_create_gl(r); }};
     c.audio_callbacks = {.queue_samples = plat_audio, .get_frames_remaining = plat_audio_left, .set_frequency = plat_audio_rate};
     c.input_callbacks = {.poll_input = []() {}, .get_input = [](int p, uint16_t* b, float* x, float* y) -> bool { *b = 0; *x = *y = 0; if (p || !plat_pad(b, x, y)) return false; game_frame(ob_rdram); return true; }, .set_rumble = [](int p, bool on) { if (p == 0) plat_rumble(on); },
-        .get_connected_device_info = [](int p) { ultramodern::input::connected_device_info_t i{}; i.connected_device = p ? ultramodern::input::Device::None : ultramodern::input::Device::Controller; i.connected_pak = !p && game.rumble ? ultramodern::input::Pak::RumblePak : ultramodern::input::Pak::None; return i; }};
+        .get_connected_device_info = [](int p) { ultramodern::input::connected_device_info_t i{}; i.connected_device = p ? ultramodern::input::Device::None : ultramodern::input::Device::Controller; i.connected_pak = p ? ultramodern::input::Pak::None : (ultramodern::input::Pak)game.pak; return i; }};
     c.gfx_callbacks = {.create_gfx = nullptr, .create_window = [](void*) { return plat_window(); }, .update_gfx = [](void*) { plat_pump(); }};
     c.error_handling_callbacks = {.message_box = [](const char* m) { plat_fatal(m); }};
-    c.message_queue_control = {.requeue_vi = false};
+    c.message_queue_control = {.requeue_timer = false, .requeue_vi = false};   // 시계 소식은 원래 기계처럼 줄이 꽉 차 있으면 버린다
     std::thread([] { ultramodern::sleep_milliseconds(500); recomp::start_game(id, ""); }).detach();
     std::thread([] { uint16_t last = 0xfffe; int k = 0; uint32_t d0 = 0, v0 = 0, a0 = 0; for (;;) { ultramodern::sleep_milliseconds(50); uint16_t s = ob_scene(); if (s != last && s < game.states) { printf("[%.2f][scene] %04X\n", ob_now(), s); last = s; }
         if (++k % 200 == 0) { printf("[%.2f][stat] 10초 동안 화면 %u, VI %u, 소리 %u, 쉼 %u회 %ums%s\n", ob_now(), ob_n_dl - d0, ob_n_vi - v0, ob_n_audio - a0, n_yield.exchange(0), us_yield.exchange(0) / 1000, (game_stat() + plat_cpu()).c_str()); d0 = ob_n_dl; v0 = ob_n_vi; a0 = ob_n_audio; } } }).detach();

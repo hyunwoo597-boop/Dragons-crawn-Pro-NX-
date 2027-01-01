@@ -4,3 +4,4 @@ test/
 out/
 *.z64
 *.nsp
+__pycache__/

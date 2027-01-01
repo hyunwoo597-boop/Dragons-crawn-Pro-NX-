@@ -10,8 +10,9 @@
 struct LiveFn { uint32_t ram, size; uint16_t sum; };  // size 0 = 엔진이 대신하는 시스템 함수, 홀수 = 안에서만 쓰는 조각. sum = 기준 롬의 지문 (0이면 보지 않음)
 struct LiveJt { uint32_t jr, table; int count; };   // 점프표
 struct LiveBank { const char* name; uint32_t rom, ram, size, ram_end; const LiveFn* fn; int nfn; const LiveJt* jt; int njt; };
+extern const bool live_preempt;    // 반복문에서 끼어들기 (게임마다)
 struct LiveSys { uint32_t ram; const char* name; };
-extern const LiveBank live_banks[]; extern const size_t live_bank_count;
+extern const LiveBank live_banks[]; extern const size_t live_bank_count, live_fixed;   // 0번은 시작 코드, 1번부터 live_fixed개는 한 번 올라오면 바뀌지 않는 구역 (다른 구역이 곧바로 부를 수 있다)
 extern const LiveSys live_sys[]; extern const size_t live_sys_count;
 extern const uint32_t live_patched[]; extern const size_t live_patched_count;  // 한글 패치가 고치는 코드 바이트 자리 (지문을 잴 때 0으로 본다)
 // 게임 코드가 기준과 다른 함수 수. where에는 앞의 몇 곳을 적는다

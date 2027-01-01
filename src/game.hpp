@@ -13,13 +13,15 @@ struct GameInfo {
     uint32_t state;                                               // 지금 장면 번호(2바이트)가 있는 주소
     int states;
     uint16_t key_x, key_y, key_zl, key_zr;                        // 스위치 X, Y, ZL, ZR가 맡는 N64 단추
-    bool rumble;                                                 // 진동팩을 꽂은 것으로 한다
+    int pak;                                                     // 컨트롤러에 꽂은 것: 0 없음, 1 진동팩, 2 메모리팩
     const char* log;                                             // 로그 앞머리
 };
 extern const GameInfo game;
 struct LiveHook { const char* bank; uint32_t pc; const char* name; };     // 이 명령 앞에서 엔진 함수를 부른다
 extern const LiveHook live_hooks[]; extern const size_t live_hook_count;
 void game_rom_ready(std::vector<uint8_t>& rom, bool live);        // 메모리에 올린 롬을 고칠 곳이 있으면 고친다
+void game_rom_expand(std::vector<uint8_t>& rom);                   // 압축된 게임 코드를 풀어 롬 뒤에 붙인다 (없으면 만들지 않아도 된다)
+void ob_load_bank(uint32_t rom);                                  // 압축을 풀어 올린 구역을 등록한다
 void game_init(uint8_t* rdram);
 void game_frame(uint8_t* rdram);                                  // 조작을 읽을 때마다
 bool game_key(int key, bool down);                                // ZR처럼 게임마다 뜻이 다른 단추. true = 게임 단추로 넘기지 않는다

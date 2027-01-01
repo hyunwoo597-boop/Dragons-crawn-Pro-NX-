@@ -28,7 +28,7 @@ target_compile_definitions(GLideN64 PRIVATE MUPENPLUSAPI TXFILTER_LIB OS_LINUX E
 set_source_files_properties(${GLIDEN64_DIR}/mupenplus/MupenPlusAPIImpl.cpp PROPERTIES COMPILE_OPTIONS "-include;${CMAKE_CURRENT_SOURCE_DIR}/src/dlshim.h")
 set_target_properties(GLideN64 PROPERTIES CXX_STANDARD 17)
 target_compile_options(GLideN64 PRIVATE -w $<$<COMPILE_LANGUAGE:CXX>:-fpermissive>)
-set(SRC src/host.cpp src/rom_pick.cpp src/fbwatch.cpp src/module_loader.cpp src/imports.cpp src/render_gl.cpp src/video_progress.cpp src/writer.cpp src/crt.cpp src/filter.cpp src/slots.c src/options.cpp src/live.cpp src/rsp_live.cpp games/${GAME}/live_table.cpp games/${GAME}/game.cpp)
+set(SRC src/host.cpp src/rom_pick.cpp src/fbwatch.cpp src/module_loader.cpp src/imports.cpp src/render_gl.cpp src/video_progress.cpp src/writer.cpp src/crt.cpp src/filter.cpp src/slots.c src/options.cpp src/extra_os.cpp src/live.cpp src/rsp_live.cpp games/${GAME}/live_table.cpp games/${GAME}/game.cpp)
 if(NINTENDO_SWITCH)
   target_compile_definitions(GLideN64 PRIVATE __NEON_OPT __VEC4_OPT)
   target_compile_definitions(LiveRecomp PRIVATE SLJIT_HAVE_CONFIG_PRE=1)

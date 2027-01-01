@@ -22,6 +22,7 @@ extern char I_ob_fegetround __asm__("ob_fegetround");
 extern char I_ob_fesetround __asm__("ob_fesetround");
 extern char I_ob_idle_park __asm__("ob_idle_park");
 extern char I_ob_thread_park __asm__("ob_thread_park");
+extern char I_ob_preempt __asm__("ob_preempt");
 extern char I_osAiGetLength_recomp __asm__("osAiGetLength_recomp");
 extern char I_osAiGetStatus_recomp __asm__("osAiGetStatus_recomp");
 extern char I_osAiSetFrequency_recomp __asm__("osAiSetFrequency_recomp");
@@ -157,6 +158,7 @@ extern const ObImport ob_imports[] = {
     {"ob_fesetround", (void*)&I_ob_fesetround},
     {"ob_idle_park", (void*)&I_ob_idle_park},
     {"ob_thread_park", (void*)&I_ob_thread_park},
+    {"ob_preempt", (void*)&I_ob_preempt},
     {"osAiGetLength_recomp", (void*)&I_osAiGetLength_recomp},
     {"osAiGetStatus_recomp", (void*)&I_osAiGetStatus_recomp},
     {"osAiSetFrequency_recomp", (void*)&I_osAiSetFrequency_recomp},

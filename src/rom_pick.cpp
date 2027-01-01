@@ -11,6 +11,7 @@
 #include "xxHash/xxhash.h"
 #include "live.hpp"
 #include "game.hpp"
+__attribute__((weak)) void game_rom_expand(std::vector<uint8_t>&) {}      // 게임 코드가 압축되어 있으면 풀어서 롬 뒤에 붙인다
 static bool read_all(const std::string& p, std::vector<uint8_t>& d, std::string& why) {
     FILE* f = fopen(p.c_str(), "rb"); if (!f) { why = "파일을 열 수 없습니다"; return false; }
     fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET); d.resize(n > 0 ? n : 0); size_t got = 0;
@@ -39,8 +40,9 @@ bool ob_pick_rom(const std::string& dir, uint64_t& hash_out) {
             char id[160]; int order = normalize(d);
             if (order < 0) { snprintf(id, sizeof id, "N64 롬이 아닙니다 (%zu바이트)", d.size()); why = id; }
             else {
-                uint64_t h = XXH3_64bits(d.data(), d.size()); std::string diff; int total = 0; bad = live_check(d.data(), d.size(), total, diff);
-                printf("[롬] %s 크기=%zu 순서=%d ID=%.4s 버전=%d CRC=%02X%02X%02X%02X 지문=%016llX 다른 코드=%d/%d%s\n", name.c_str(), d.size(), order, (const char*)&d[0x3B], d[0x3F], d[0x10], d[0x11], d[0x12], d[0x13], (unsigned long long)h, bad, total, diff.c_str());
+                uint64_t h = XXH3_64bits(d.data(), d.size()); std::string diff; int total = 0; if (!memcmp(&d[0x3B], game.rom_code, 4)) game_rom_expand(d);
+                bad = live_check(d.data(), d.size(), total, diff);
+                printf("[롬] %s 펼친 크기=%zu 순서=%d ID=%.4s 버전=%d CRC=%02X%02X%02X%02X 지문=%016llX 다른 코드=%d/%d%s\n", name.c_str(), d.size(), order, (const char*)&d[0x3B], d[0x3F], d[0x10], d[0x11], d[0x12], d[0x13], (unsigned long long)h, bad, total, diff.c_str());
                 // 코드가 조금 다른 판(번역 패치)도 받는다. 열에 하나 넘게 다르면 다른 게임이거나 다른 판이다
                 if (!memcmp(&d[0x3B], game.rom_code, 4) && bad * 10 <= total) { game_rom_ready(d, true); g_rom = std::move(d); hash_out = XXH3_64bits(g_rom.data(), g_rom.size()); return true; }
                 snprintf(id, sizeof id, "크기 %.1fMB, ID %.4s, 버전 %d\n게임 코드 %d곳 중 %d곳이 다릅니다", d.size() / 1048576.0, (const char*)&d[0x3B], d[0x3F], total, bad); why = id;

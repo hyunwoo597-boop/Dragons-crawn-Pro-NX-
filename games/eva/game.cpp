@@ -6,10 +6,11 @@
 #include "../../src/game.hpp"
 #include "../../src/plat.hpp"
 #include "../../src/module_loader.hpp"
+#include "../../src/live.hpp"
 extern const uint32_t ob_game_main_lo = 0x80096400, ob_game_main_hi = 0x800FF2E0, ob_game_main_size = 0x68EE0, ob_game_stub_lo = 0, ob_game_stub_hi = 0, ob_game_pi_dev = 0, ob_game_pi_queue = 0;
-extern const bool ob_game_drainer = false;
+extern const bool ob_game_drainer = false, live_preempt = false;
 extern const GameInfo game = {"eva64", "eva64", "신세기 에반게리온", "EVANGELION", "NEVJ", 0x80096400, 0x3C, 0x363A0, 0xC60, 0x800CB7A0, 0, 0, 0, (int)recomp::SaveType::Eep16k, 0x800D5114, 86,
-    0x0008, 0x0004, 0x2000, 0x0004, true, "EVA64"};     // X = C위, Y와 ZR = C아래(A.T. 필드), ZL = Z
+    0x0008, 0x0004, 0x2000, 0x0004, 1, "EVA64"};     // X = C위, Y와 ZR = C아래(A.T. 필드), ZL = Z
 #ifndef __SWITCH__
 // PC 시험용: OB_FORCE=장면(16진). 파일 고르기(1D)에서 다음으로 넘어갈 때 그 장면으로 간다
 extern "C" void eva_force(uint8_t* rdram, recomp_context* ctx) {
