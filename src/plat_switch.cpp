@@ -47,8 +47,8 @@ void plat_pump() {
     padUpdate(&g_pad); u64 k = padGetButtons(&g_pad); if (padGetButtonsDown(&g_pad) & HidNpadButton_Minus) ob_toggle_wide(); if (padGetButtonsDown(&g_pad) & HidNpadButton_StickR) ob_crt_next(); HidAnalogStickState l = padGetStickPos(&g_pad, 0), r = padGetStickPos(&g_pad, 1); uint32_t b = 0;
     static const struct { u64 nx; uint16_t n64; } map[] = {{HidNpadButton_A, 0x8000}, {HidNpadButton_B, 0x4000}, {HidNpadButton_ZL, 0x2000}, {HidNpadButton_ZR, 0x2000}, {HidNpadButton_Plus, 0x1000}, {HidNpadButton_Up, 0x0800}, {HidNpadButton_Down, 0x0400}, {HidNpadButton_Left, 0x0200}, {HidNpadButton_Right, 0x0100}, {HidNpadButton_L, 0x0020}, {HidNpadButton_R, 0x0010}, {HidNpadButton_X, 0x0008}, {HidNpadButton_Y, 0x0002}};
     static bool zr, talk;   // ZR: 대화 중에는 누르고 있는 동안 대사 빨리 넘기기, 필드에서는 네 배 속도 켜고 끄기, 다른 화면에서는 ZL과 같은 Z 버튼
-    const bool held = k & HidNpadButton_ZR, on = ob_talk_on(); if (!held) zr = talk = false; else if (on && !zr) talk = true;
-    if ((padGetButtonsDown(&g_pad) & HidNpadButton_ZR) && !on) zr = ob_turbo_key();
+    const bool held = k & HidNpadButton_ZR, talking = ob_talk_on(); if (!held) zr = talk = false; else if (talking && !zr) talk = true;
+    if ((padGetButtonsDown(&g_pad) & HidNpadButton_ZR) && !talking) zr = ob_turbo_key();
     ob_talk_key(held && !zr); if (zr || talk) k &= ~(u64)HidNpadButton_ZR;
     for (auto& m : map) if (k & m.nx) b |= m.n64;
     const float th = 16000; if (r.y > th) b |= 8; if (r.y < -th) b |= 4; if (r.x < -th) b |= 2; if (r.x > th) b |= 1;
