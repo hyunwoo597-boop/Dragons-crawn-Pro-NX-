@@ -1,9 +1,16 @@
 {
- "NEVJ": {"engine": "eva", "title": "신세기 에반게리온", "version": "1.0.0", "tid": "010E644556410000", "size": 33554432, "options": true,
+ "NEVJ": {"engine": "eva", "title": "신세기 에반게리온", "version": "1.1.0", "tid": "010E644556410000", "size": 33554432, "options": true,
   "note": "일본판 롬(NEVJ) · 한글 패치한 롬도 됩니다",
   "pad": [["A · B · ZL · + · L · R", "N64의 A · B · Z · START · L · R"], ["ZR 또는 Y 누르고 있기", "C↓ (A.T. 필드)"], ["오른쪽 스틱", "C 버튼 네 방향. X는 C↑"]]},
  "NOBJ": {"engine": "ob64", "title": "오우거배틀 64", "version": "1.13.0", "tid": "01000B644B520000", "base": 100, "size": 41943040, "options": false,
   "note": "일본판 롬(NOBJ) · 한글 패치한 롬도 됩니다",
   "tip": "한글 패치를 여러 판의 원본 롬에 자동으로 입히는 기능은 오우거배틀 전용 제작기(OB64_NSP_Maker)에 있습니다.",
-  "pad": [["A · B · ZL · + · L · R", "N64의 A · B · Z · START · L · R"], ["ZR", "대화 중에는 누르고 있으면 대사 빨리 넘기기, 필드에서는 4배속 켜고 끄기"], ["오른쪽 스틱", "C 버튼. X는 C↑, Y는 C←"]]}
+  "pad": [["A · B · ZL · + · L · R", "N64의 A · B · Z · START · L · R"], ["ZR", "대화 중에는 누르고 있으면 대사 빨리 넘기기, 필드에서는 4배속 켜고 끄기"], ["오른쪽 스틱", "C 버튼. X는 C↑, Y는 C←"]]},
+ "NDOJ": {"engine": "dk64", "title": "동키콩 64", "version": "1.0.0", "tid": "010E64444B360000", "size": 33554432, "options": true,
+  "note": "일본판 롬(NDOJ). 미국판·유럽판은 안 됩니다",
+  "pad": [["A · B · L · R · +", "N64의 A(점프) · B(공격) · L · R · START"], ["ZL 또는 ZR", "Z (웅크리기 등)"], ["오른쪽 스틱", "C 버튼 네 방향. X는 C↑, Y는 C←"]]},
+ "NSIJ": {"engine": "shiren2", "title": "풍래의 시렌 2", "version": "1.0.0", "tid": "010E645348320000", "size": 33554432, "options": true,
+  "note": "일본판 롬(NSIJ)",
+  "tip": "게임이 걸음마다 자동으로 저장합니다. 끌 때는 마지막 행동 뒤 1초쯤 있다가 끄세요.",
+  "pad": [["A · B · ZL · + · L · R", "N64의 A · B · Z · START · L · R"], ["십자 버튼", "이동"], ["오른쪽 스틱", "C 버튼 네 방향. X는 C↑, Y는 C←"]]}
 }
