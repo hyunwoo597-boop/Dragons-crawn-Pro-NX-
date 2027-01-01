@@ -69,6 +69,11 @@ if 'ob_timers' not in s:
 
 '''+s[b:]
     s=s.replace('#include <thread>\n','#include <algorithm>\n#include <thread>\n#include <vector>\n',1); open(p,'w').write(s)
+# 소리 장치의 남은 길이는 원래 재생 중인 한 묶음의 나머지다. 그보다 크게 알려 주면 다음 묶음 길이를 음수로 계산하는 게임이 있다
+sub('ultramodern/src/audio.cpp',[
+ ('static uint32_t sample_rate = 48000;\n','static uint32_t sample_rate = 48000;\n#include <atomic>\nstatic std::atomic<uint32_t> ob_ai_last{0};\n'),
+ ('    // Calculate the number of samples from the number of bytes.\n','    ob_ai_last = byte_count;\n    // Calculate the number of samples from the number of bytes.\n'),
+ ('    return buffered_byte_count;\n','    const uint32_t last = ob_ai_last; return buffered_byte_count < last ? buffered_byte_count : last;\n')],'ob_ai_last')
 # 세이브를 조금씩 자주 쓰는 게임: 0.5초 동안 더 쓰지 않거나 4초가 지나면 한 번만 파일로 남긴다. 내용이 그대로면 남기지 않는다
 sub('librecomp/src/pi.cpp',[
  ('''        constexpr int64_t wait_time_microseconds = 10000;
