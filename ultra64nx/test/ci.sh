@@ -1,0 +1,9 @@
+# 게임 데이터 없이 하는 시험: 해시와 암호, 지어낸 자료로 만든 NSP가 웹판 제작기와 같은지, 표지 그림 읽고 쓰기
+set -e; cd "$(dirname "$0")"; D=$(mktemp -d); bash core.sh $D/core; $D/core hash; mkdir $D/e
+python3 - $D <<'P'
+import os, random, struct, sys
+d = sys.argv[1]; r = random.Random(64); w = lambda n, b: open(d + '/' + n, 'wb').write(b); w('e/main', r.randbytes(777777)); w('rom', r.randbytes(5 << 20)); w('icon', r.randbytes(30001)); w('keys', ('header_key = ' + r.randbytes(32).hex() + '\nkey_area_key_application_00 = ' + r.randbytes(16).hex() + '\n').encode())
+n = bytearray(0x600); n[:4] = b'META'; struct.pack_into('<I', n, 0x70, 0x80); struct.pack_into('<I', n, 0x78, 0x100); n[0x80:0x84] = b'ACI0'; n[0x300:0x304] = b'ACID'; w('e/main.npdm', bytes(n))
+P
+$D/core nsp $D/e $D/rom $D/icon - - $D/keys $D/a; node ref.js $D/e $D/rom $D/icon - - $D/keys $D/b; cmp $D/a $D/b && echo "NSP 같음"
+g++ -std=c++20 -O2 -Wall $(pkg-config --cflags freetype2) image_test.cpp ../src/image.cpp ../src/gfx.cpp ../src/bytes.cpp -o $D/img -ljpeg -lpng -lfreetype; $D/img

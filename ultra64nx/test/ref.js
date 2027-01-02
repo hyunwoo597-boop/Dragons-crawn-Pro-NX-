@@ -1,0 +1,4 @@
+// 같은 재료로 웹판 제작기가 만드는 NSP (난수는 시험용으로 고정)
+const fs = require('fs'), path = require('path'), T = path.join(__dirname, '../../nsptool/'), N = require(T + 'nsp.js'), [eng, rom, icon, fx, conf, keys, out, flags] = process.argv.slice(2), rd = p => new Uint8Array(fs.readFileSync(p));
+let c = 0; N.setRandom(n => N.sha256(Uint8Array.of(++c)).slice(0, n)); const f = fx === '-' ? null : rd(fx), k = conf === '-' ? null : conf.replace(/,/g, '\n');
+(async () => { const m = rd(eng + '/main'), o = await N.build({ tid: 0x010E645352570000n, title: '슈퍼로봇대전 64', author: '루카', version: '1.4.0', icon: rd(icon), main: f || k || +flags ? N.withSlots(m, f, k, +flags || 0) : m, npdm: rd(eng + '/main.npdm'), keys: N.parseKeys(fs.readFileSync(keys, 'utf8')), files: [['rom.z64', rd(rom)]] }); fs.writeFileSync(out, o); })();
