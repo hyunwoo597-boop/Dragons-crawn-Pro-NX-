@@ -2,7 +2,7 @@ name: N64 native engine (Switch)
 on:
   push:
     branches: [native-engine]
-    paths-ignore: ["ultra64nx/**", ".github/workflows/ultra64nx.yml"]
+    paths-ignore: ["README.md", "ultra64nx/**", ".github/workflows/ultra64nx.yml"]
 permissions:
   contents: write
 jobs:

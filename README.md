@@ -11,6 +11,14 @@ N64ModernRuntime + GLideN64를 닌텐도 스위치 홈브루로 묶은 실행 �
 
 지원하는 게임: 신세기 에반게리온 (NEVJ), 동키콩 64 일본판 (NDOJ), 이상한 던전 풍래의 시렌 2 (NSIJ), 슈퍼로봇대전 64 (NS4J)
 
+## 울트라64NX (`ultra64nx/`)
+
+스위치에서 바로 도는 제작기(NRO)입니다. SD카드의 롬을 찾아 사용자가 넣은 한글 패치를 입히고, 바로 실행하거나 홈 메뉴에 설치하거나 NSP로 저장합니다. 게임, 패치, 스위치 키는 들어 있지 않습니다. 설치와 NSP 저장에는 사용자의 `prod.keys`를 기기 안에서만 읽습니다.
+
+- `src/` 프로그램. `plat_switch.cpp`와 `title.c`만 스위치 전용이고 나머지는 PC에서도 돕니다
+- `test/app.sh` PC에서 단추 차례대로 눌러 화면을 그림으로 남기는 시험, `test/ci.sh` 웹판 제작기와 결과가 같은지 보는 시험
+- `pack.py` 빌드한 바탕 NRO에 게임별 엔진과 목록을 넣는 도구. 오우거배틀 64 엔진의 소스는 `ob64-engine` 가지에 있습니다
+
 ## 라이선스
 
 엔진 전체는 GPL-3.0입니다 (`LICENSE`). 사용한 프로젝트:
@@ -18,3 +26,4 @@ N64ModernRuntime + GLideN64를 닌텐도 스위치 홈브루로 묶은 실행 �
 - N64Recomp/N64ModernRuntime (GPL-3.0), N64Recomp (MIT), sljit (BSD-2-Clause)
 - lfarroco/ogre-battle-64-recomp (런타임 패치), Trinalord777/DK64Recomp-NX (스위치 계층, GPL-3.0)
 - gonetz/GLideN64 (GPL-2.0), ares의 RSP 벡터 연산 (ISC), sse2neon (MIT)
+- 울트라64NX가 쓰는 라이브러리: libnx (ISC), FreeType (FTL), libjpeg-turbo (IJG/BSD), libpng, zlib, bzip2
