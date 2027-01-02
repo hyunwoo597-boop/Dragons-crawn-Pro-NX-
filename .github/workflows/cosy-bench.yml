@@ -2,7 +2,7 @@ name: CosyVoice 3 시험
 on:
   push:
     branches: [voice-clone-ai]
-    paths: ['tools/bench/cosy.py', 'tools/bench/cosy_host.sh', '.github/workflows/cosy-bench.yml']
+    paths: ['tools/bench/mood.py', 'tools/bench/cosy_host.sh', '.github/workflows/cosy-bench.yml']
 permissions:
   contents: read
 jobs:
@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        w: [ko, ja]
+        g: [0, 1, 2]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -24,19 +24,21 @@ jobs:
           pip install -q torch --index-url https://download.pytorch.org/whl/cpu
           pip install -q numpy scipy soundfile onnxruntime transformers pyworld 'setuptools<81'
           curl -fsSL --retry 3 -o wespeaker.onnx https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34/resolve/ff1ac5bca8ef11e90662b879aa923979e0bd277b/voxceleb_resnet34.onnx
-          PYTHONPATH=tools/bench python tools/bench/cosy.py ${{ matrix.w }}
-  phone:   # 폰과 같은 ARM 칩에서 속도와 메모리
+          PYTHONPATH=tools/bench python tools/bench/mood.py ${{ matrix.g }}
+  phone:   # 폰과 같은 ARM 칩에서 어디가 느린지
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 50
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - run: |
-          sudo apt-get install -y -qq ninja-build time > /dev/null
-          bash tools/bench/cosy_host.sh
+          sudo apt-get install -y -qq ninja-build time clang > /dev/null
+          export CC=clang CXX=clang++; A="-DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=OFF"
           curl -fsSL -o jfk.wav https://github.com/ggml-org/whisper.cpp/raw/c331e9ca30b539cb5104150cabd654b6d6cd011c/samples/jfk.wav
-          B=$(find cb -name cosyvoice-cli -type f | head -1)
-          $B --frontend-only --speech-tokenizer st.onnx --campplus cp.onnx --prompt-audio jfk.wav --prompt-text "And so, my fellow Americans, ask not what your country can do for you, ask what you can do for your country." --prompt-speech-output ref.gguf 2>&1 | head -12
-          nproc | sed 's/^/OUT 코어 /'
-          for o in "--diffusion-steps 10" "--diffusion-steps 5" "--diffusion-steps 5 --llm-weight-fusion --dit-weight-fusion"; do
-            /usr/bin/time -f "OUT ARM [$o] %e초 메모리 %MkB CPU %P" $B --model cv.gguf --threads 4 --prompt-speech ref.gguf --seed 1 $o --mode instruct --instruction '请非常生气地说一句话。' --text '어둠이 내리면 성문이 닫힌다. 그 전에 반드시 돌아와야 한다.' --output o.wav > l.txt 2>&1 || true; grep OUT l.txt; stat -c 'OUT ARM 파일 %s' o.wav; file o.wav | sed 's/^/OUT /'; grep -v OUT l.txt | tail -8 | sed 's/^/LOG /'
-          done
+          D=b1 bash tools/bench/cosy_host.sh $A -DGGML_CPU_ARM_ARCH=armv8.2-a+fp16+dotprod
+          D=b2 bash tools/bench/cosy_host.sh $A -DGGML_CPU_ARM_ARCH=armv8.2-a+fp16+dotprod -DGGML_LLAMAFILE=OFF | grep -v OUT || true
+          /usr/bin/time -f "OUT 견본 분석 %e초 메모리 %MkB" b1/bin/cosyvoice-cli --frontend-only --speech-tokenizer st.onnx --campplus cp.onnx --prompt-audio jfk.wav --prompt-text "And so, my fellow Americans, ask not what your country can do for you." --prompt-speech-output ref.gguf 2>&1 | tail -2
+          sudo apt-get install -y -qq linux-tools-common linux-tools-$(uname -r) > /dev/null 2>&1 || true; sudo sysctl -q kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+          run() { b=$1; shift; /usr/bin/time -f "OUT ARM $b [$*] %e초 메모리 %MkB CPU %P" $b/bin/cosyvoice-cli --model cv.gguf --threads 4 --prompt-speech ref.gguf --seed 1 "$@" --mode instruct --instruction 'Shout in furious anger.' --text '어둠이 내리면 성문이 닫힌다. 그 전에 반드시 돌아와야 한다.' --output o.wav > l.txt 2>&1 || true; grep OUT l.txt; stat -c 'OUT 소리 %s' o.wav; }
+          run b1 --diffusion-steps 10; run b2 --diffusion-steps 10; run b1 --diffusion-steps 5; run b1 --diffusion-steps 5 --flow-flash-attn 1; run b1 --diffusion-steps 5 --flow-flash-attn 1 --llm-flash-attn 1
+          perf record -F 199 -g -o p.data b1/bin/cosyvoice-cli --model cv.gguf --threads 4 --prompt-speech ref.gguf --seed 1 --diffusion-steps 5 --mode instruct --instruction 'Shout in furious anger.' --text '어둠이 내리면 성문이 닫힌다.' --output o.wav > /dev/null 2>&1 || echo "OUT perf 없음"
+          perf report -i p.data --no-children --stdio -g none --percent-limit 0.7 2>/dev/null | grep -v '^#' | grep -v '^$' | head -30 | sed 's/^/OUT PERF /' || true
