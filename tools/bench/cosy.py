@@ -30,5 +30,5 @@ ZH={'담담':'请用温柔的讲故事的语气说。','슬픔':'请非常伤心
 C={'지시 없음':lambda k:'','감정별(영)':lambda k:EN[k],'감정별(중)':lambda k:ZH[k],'감정별(한)':lambda k:KO[k]}
 s=src[src.index('for n,f in C.items():'):src.index('p.stdin.close()')]
 s=s.replace('es.append(emb(x))','es.append(emb(x));like.append(float(es[-1]@me))').replace("    Z=[];es=[];J=[]","    Z=[];es=[];J=[];like=[]").replace("같은 목소리 %.2f 배속 %.1f'%(","같은 목소리 %.2f 배속 %.1f 견본과 닮음 %.2f'%(").replace("q[5]/q[4])","q[5]/q[4],np.mean(like))")
-assert s.count('like')==4,s.count('like')
+assert s.count('like')==3
 exec(s)

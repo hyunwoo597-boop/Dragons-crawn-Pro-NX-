@@ -36,5 +36,7 @@ jobs:
           curl -fsSL -o jfk.wav https://github.com/ggml-org/whisper.cpp/raw/c331e9ca30b539cb5104150cabd654b6d6cd011c/samples/jfk.wav
           B=$(find cb -name cosyvoice-cli -type f | head -1)
           $B --frontend-only --speech-tokenizer st.onnx --campplus cp.onnx --prompt-audio jfk.wav --prompt-text "And so, my fellow Americans, ask not what your country can do for you, ask what you can do for your country." --prompt-speech-output ref.gguf 2>&1 | head -12
-          for s in 1 2 3; do /usr/bin/time -f "OUT ARM %e초 메모리 %MkB" $B --model cv.gguf --threads 4 --prompt-speech ref.gguf --seed $s --mode instruct --instruction '请非常生气地说一句话。' --text '어둠이 내리면 성문이 닫힌다. 그 전에 반드시 돌아와야 한다.' --output o.wav > l.txt 2>&1 || true; grep OUT l.txt; python3 -c "
-          import os;print('OUT ARM 소리 %.1f초 안팎'%((os.path.getsize('o.wav')-44)/24000/4))"; grep -iE "rtf|sample|format" l.txt | head -5; done
+          nproc | sed 's/^/OUT 코어 /'
+          for o in "--diffusion-steps 10" "--diffusion-steps 5" "--diffusion-steps 5 --llm-weight-fusion --dit-weight-fusion"; do
+            /usr/bin/time -f "OUT ARM [$o] %e초 메모리 %MkB CPU %P" $B --model cv.gguf --threads 4 --prompt-speech ref.gguf --seed 1 $o --mode instruct --instruction '请非常生气地说一句话。' --text '어둠이 내리면 성문이 닫힌다. 그 전에 반드시 돌아와야 한다.' --output o.wav > l.txt 2>&1 || true; grep OUT l.txt; stat -c 'OUT ARM 파일 %s' o.wav; file o.wav | sed 's/^/OUT /'; grep -v OUT l.txt | tail -8 | sed 's/^/LOG /'
+          done
