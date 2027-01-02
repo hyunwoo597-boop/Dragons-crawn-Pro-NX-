@@ -86,6 +86,7 @@ final class Hq {
         app.engine.close();
         app.mt.close();
         app.asr.close();
+        app.cv.close();
         app.cb.close();
         ctx = HqNative.open(u(file(0).getPath()), u(file(1).getPath()));
     }

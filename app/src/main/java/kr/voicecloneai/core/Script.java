@@ -14,12 +14,13 @@ import java.util.Map;
 /** 일괄 더빙 대본: 파일명, 한국어 대사, 목소리(생략 가능). 탭 또는 쉼표로 나눈다. */
 public final class Script {
     public static final class Line {
-        public final String file, text, voice;
+        public final String file, text, voice, mood;
 
-        public Line(String file, String text, String voice) {
+        public Line(String file, String text, String voice, String mood) {
             this.file = file;
             this.text = text;
             this.voice = voice;
+            this.mood = mood;
         }
     }
 
@@ -55,15 +56,19 @@ public final class Script {
     public static Script parse(byte[] bytes) {
         Script s = new Script();
         List<List<String>> rows = rows(decode(bytes));
+        int at = -1;
         for (int i = 0; i < rows.size(); i++) {
             List<String> r = rows.get(i);
             String file = r.get(0).trim();
             if (file.isEmpty() || file.startsWith("#")) continue;
-            if (i == 0 && file.equals("파일명")) continue;
+            if (i == 0 && file.equals("파일명")) {
+                for (int k = 0; k < r.size(); k++) if (r.get(k).trim().equals("감정")) at = k;
+                continue;
+            }
             String text = r.size() > 1 ? r.get(1).trim() : "";
             String voice = r.size() > 2 ? r.get(2).trim() : "";
             if (text.isEmpty()) continue;
-            if (s.lines.put(key(file), new Line(file, text, voice)) != null)
+            if (s.lines.put(key(file), new Line(file, text, voice, at > 0 && at < r.size() ? r.get(at).trim() : "")) != null)
                 s.problems.add((i + 1) + "번째 줄: " + file + "이(가) 두 번 나와서 뒤의 것을 씁니다");
         }
         return s;

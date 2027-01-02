@@ -17,6 +17,7 @@ final class Auto {
     static boolean run(App app, File zip, Draft d, String lang, Batch.Progress p) throws Exception {
         app.hq.close();
         app.cb.close();
+        app.cv.close();
         app.engine.close();   // 큰 모델 여러 개를 함께 올리지 않는다
         try {
             List<Draft.Item> l = new ArrayList<>();

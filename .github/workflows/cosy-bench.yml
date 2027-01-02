@@ -33,7 +33,7 @@ jobs:
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '17'}
       - run: |
-          sudo apt-get install -y -qq ninja-build time clang ffmpeg > /dev/null
+          sudo apt-get update -qq; sudo apt-get install -y -qq ninja-build time clang > /dev/null
           export CC=clang CXX=clang++
           D=b1 bash tools/bench/cosy_host.sh -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF | grep -v access
           git -C c checkout -q .; git -C c apply "$PWD/tools/cosyvoice_phone.patch"

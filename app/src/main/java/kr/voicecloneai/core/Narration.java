@@ -80,16 +80,9 @@ public final class Narration {
         return f != null && f.getName().startsWith("ext_");
     }
 
-    /** 타입캐스트로 만든 대사인지. */
-    public boolean cloud(String file) {
-        File f = made.get(file);
-        return f != null && f.getParentFile() != null && f.getParentFile().getName().startsWith("narration-cloud");
-    }
-
     /** 사람이 따로 손본 대사. 한꺼번에 만들 때 덮어쓰지 않는다. */
     public boolean kept(String file) {
-        File f = made.get(file);
-        return own(file) || brought(file) || f != null && f.getParentFile() != null && f.getParentFile().getName().equals("narration-cloud-mood");
+        return own(file) || brought(file);
     }
 
     /** 폰의 목소리로 만든 대사인지. */

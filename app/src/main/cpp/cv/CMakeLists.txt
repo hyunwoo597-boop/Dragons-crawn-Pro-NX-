@@ -2,6 +2,8 @@
 cmake_minimum_required(VERSION 3.28)
 project(vccv C CXX)
 set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_MODULE_STD OFF)          # 모듈은 쓰지 않는다. 켜 두면 이 컴퓨터의 C++ 라이브러리를 읽으려다 멈춘다
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(CV_NAME "vccv" CACHE STRING "라이브러리 이름")
 set(COSY_SRC "" CACHE PATH "cosyvoice.cpp 소스")

@@ -19,6 +19,8 @@ public final class Draft {
     public static final class Item {
         public final String file;
         public String ko = "", voice = "", en = "", note = "";
+        /** 감정과 세기(‘분노 강하게’). 비어 있으면 앱이 글을 보고 고른다. */
+        public String mood = "";
         public double seconds;
 
         Item(String file) {
@@ -95,7 +97,7 @@ public final class Draft {
             by.put(k, t);
             if (!base.equals(k) && by.putIfAbsent(base, t) != null) twice.add(base);
         }
-        int file = 0, ko = 1, voice = 2, len = -1, en = -1, note = -1, n = 0;
+        int file = 0, ko = 1, voice = 2, len = -1, en = -1, note = -1, mood = -1, n = 0;
         for (List<String> r : rows) {
             if (column(r.subList(0, 1), "파일명", -1) == 0) {
                 ko = column(r, "한국어", 1);
@@ -103,6 +105,7 @@ public final class Draft {
                 len = column(r, "길이", -1);
                 en = column(r, "원문", -1);
                 note = column(r, "참고", -1);
+                mood = column(r, "감정", -1);
                 continue;
             }
             String k = Script.key(r.get(file));
@@ -112,6 +115,8 @@ public final class Draft {
             t.ko = pick(r, ko, t.ko);
             t.voice = pick(r, voice, t.voice);
             t.en = pick(r, en, t.en);
+            Mood.Pick p = Mood.of(pick(r, mood, t.mood));
+            t.mood = p == null ? "" : p.toString();
             String m = pick(r, note, t.note);
             // 예전 판의 빈 대본에 있던 안내 글은 상태로 읽지 않는다
             if (m.equals(SILENT) || m.startsWith(NOISE) || m.startsWith(BROKEN)) t.note = m.startsWith(NOISE) ? NOISE : m;
@@ -136,11 +141,11 @@ public final class Draft {
 
     /** 엑셀에서도 열리는 표. */
     public byte[] toTsv() {
-        StringBuilder b = new StringBuilder("\uFEFF파일명\t한국어 대사\t목소리\t길이(초)\t원문\t참고\r\n");
+        StringBuilder b = new StringBuilder("\uFEFF파일명\t한국어 대사\t목소리\t길이(초)\t원문\t참고\t감정\r\n");
         for (Item t : items)
             b.append(cell(t.file)).append('\t').append(cell(t.ko)).append('\t').append(cell(t.voice)).append('\t')
                     .append(t.seconds > 0 ? String.format(Locale.ROOT, "%.2f", t.seconds) : "").append('\t').append(cell(t.en))
-                    .append('\t').append(cell(t.note)).append("\r\n");
+                    .append('\t').append(cell(t.note)).append('\t').append(t.mood).append("\r\n");
         return b.toString().getBytes(StandardCharsets.UTF_8);
     }
 

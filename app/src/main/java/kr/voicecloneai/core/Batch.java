@@ -29,6 +29,9 @@ public final class Batch {
     public interface Synth {
         float[] speak(String text, String voice, Wav original) throws Exception;
 
+        /** 지금부터 만들 줄을 알려 준다. 아래 함수들보다 먼저 부른다. */
+        default void line(Script.Line l) { }
+
         /** 같은 목소리인지 구별하는 값. 없는 목소리면 null. */
         String voiceId(String voice);
 
@@ -231,6 +234,7 @@ public final class Batch {
                 p.at(i, todo.size(), e.getName());
                 String state, note = "", like = "";
                 try {
+                    synth.line(l);
                     String id = synth.voiceId(l.voice);
                     if (id == null) throw new IOException("목소리를 찾을 수 없음: " + l.voice);
                     String h = hash(e.getName(), e.getCrc(), e.getSize(), l.text, id, o.exactLength, o.maxSpeed, o.tries);

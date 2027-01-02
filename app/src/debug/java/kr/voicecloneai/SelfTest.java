@@ -200,52 +200,6 @@ public final class SelfTest extends BroadcastReceiver {
         });
     }
 
-    /** 타입캐스트: 진짜 서버가 틀린 키를 거절하는지 보고, 그다음은 흉내 낸 서버로 화면을 시험한다. */
-    private static void cloud(App app, int credits) {
-        app.work(() -> {
-            if (credits > 1000) {
-                try {
-                    new Typecast("wrong-key-for-test").check();
-                    throw new IllegalStateException("틀린 키를 받아들임");
-                } catch (Typecast.Stop e) {
-                    Log.i(TAG, "cloud 진짜 서버: " + e.getMessage());
-                    if (!e.getMessage().contains("키가 맞지")) throw new IllegalStateException(e);
-                }
-            }
-            Typecast.saveKey(app, "fake-key-1234567890");
-            int[] used = {0}, posts = {0};
-            Typecast.net = (method, url, key, body) -> {
-                boolean api = url.startsWith("https://api.typecast.ai/");
-                if (api != "fake-key-1234567890".equals(key)) throw new java.io.IOException("키를 잘못 보냄 " + url);
-                if (url.endsWith("/subscription")) return new Typecast.Reply(200, 0, ("{\"plan\":\"free\",\"limits\":{\"concurrency_limit\":2},\"credits\":{\"plan_credits\":" + credits + ",\"used_credits\":" + used[0] + "}}").getBytes("UTF-8"));
-                if (url.endsWith("/v3/voices")) return new Typecast.Reply(200, 0, ("[{\"voice_id\":\"uc_1\",\"voice_name\":{\"kor\":\"복제\"},\"voice_type\":\"custom\",\"models\":[{\"version\":\"ssfm-v30\"}]},"
-                        + "{\"voice_id\":\"tc_1\",\"voice_name\":{\"eng\":\"Old\",\"kor\":\"옛날이\"},\"voice_type\":\"original\",\"gender\":\"female\",\"models\":[{\"version\":\"ssfm-v21\"}]},"
-                        + "{\"voice_id\":\"tc_2\",\"voice_name\":{\"eng\":\"Teller\",\"kor\":\"이야기꾼\"},\"voice_type\":\"original\",\"gender\":\"female\",\"age\":\"middle_age\",\"use_cases\":[\"Audiobook\",\"Game\"],\"models\":[{\"version\":\"ssfm-v30\"},{\"version\":\"ssfm-v31\"}],\"preview_url\":\"https://static2.typecast.ai/a.mp3\"},"
-                        + "{\"voice_id\":\"tc_3\",\"voice_name\":{\"kor\":\"아저씨\"},\"voice_type\":\"original\",\"gender\":\"male\",\"models\":[{\"version\":\"ssfm-v30\"}],\"preview_url\":null}]").getBytes("UTF-8"));
-                float[] x = new float[44100 * 2];
-                for (int i = 0; i < x.length; i++) x[i] = (float) (.3 * Math.sin(i * .03) * Math.min(1, i / 4000.0));
-                if (api) {
-                    if (posts[0]++ == 1) return new Typecast.Reply(429, 1, new byte[0]);
-                    Log.i(TAG, "cloud 보냄 " + new String(body, "UTF-8"));
-                    try {
-                        used[0] += new org.json.JSONObject(new String(body, "UTF-8")).getString("text").length();
-                    } catch (org.json.JSONException e) {
-                        throw new java.io.IOException(e);
-                    }
-                }
-                return new Typecast.Reply(200, 0, kr.voicecloneai.core.Wav.write(x, 44100, 16, 1, false));
-            };
-            android.content.SharedPreferences.Editor e = app.getSharedPreferences("app", 0).edit().putInt("way", 3);
-            if (credits > 1000) e.remove("cloudVoice");
-            else e.putString("cloudVoice", "tc_3\t아저씨\tssfm-v30");
-            e.apply();
-            app.testDraft = true;
-        }, e -> {
-            if (e == null) Log.i(TAG, "CLOUD_OK");
-            else Log.e(TAG, "CLOUD_BAD", e);
-        });
-    }
-
     /** 만들어 둔 5줄을 한 파일로 이어, 다른 곳에서 만든 파일인 것처럼 가져오게 한다. */
     private static void bring(App app) {
         app.work(() -> {
@@ -291,7 +245,7 @@ public final class SelfTest extends BroadcastReceiver {
             }
             for (java.util.Map.Entry<String, java.io.File> f : n.made.entrySet()) {
                 kr.voicecloneai.core.Wav w = kr.voicecloneai.core.Wav.parse(VoiceStore.readFile(f.getValue()));
-                Log.i(TAG, "game " + f.getKey() + " " + (n.cloud(f.getKey()) ? "cloud " : "") + f.getValue().getName().substring(0, 4) + " " + w.describe() + " " + w.seconds() + "s | " + app.asr.run(w.mono, w.sampleRate, "ko").text);
+                Log.i(TAG, "game " + f.getKey() + " " + f.getValue().getName().substring(0, 4) + " " + w.describe() + " " + w.seconds() + "s | " + app.asr.run(w.mono, w.sampleRate, "ko").text);
             }
             // 폰의 목소리: 한국어가 없는 가상 기기에서는 영어로라도 소리가 나오는지 본다
             java.util.List<PhoneVoice.Kind> ko = PhoneVoice.list(app, java.util.Locale.KOREAN), en = PhoneVoice.list(app, java.util.Locale.ENGLISH);
@@ -323,10 +277,6 @@ public final class SelfTest extends BroadcastReceiver {
         }
         if (in.hasExtra("phone")) {
             game(app, true);
-            return;
-        }
-        if (in.hasExtra("cloud")) {
-            cloud(app, in.getIntExtra("cloud", 15000));
             return;
         }
         if (in.hasExtra("bring")) {

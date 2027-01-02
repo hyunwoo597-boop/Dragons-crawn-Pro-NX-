@@ -76,6 +76,7 @@ final class Cb {
         app.engine.close();
         app.mt.close();
         app.asr.close();
+        app.cv.close();
         app.hq.close();
         ctx = CbNative.open(u(file(0).getPath()), u(file(1).getPath()), Asr.threads(), STEPS, PROMPT);
     }

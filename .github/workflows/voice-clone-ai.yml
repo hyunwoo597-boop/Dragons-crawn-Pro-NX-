@@ -117,8 +117,7 @@ jobs:
           APK=$(ls app/build/outputs/apk/debug/*.apk)
           BT="$ANDROID_HOME/build-tools/35.0.0"
           "$BT/aapt2" dump permissions "$APK"
-          if "$BT/aapt2" dump permissions "$APK" | grep -q 'ACCESS_NETWORK_STATE'; then echo "필요 없는 권한이 들어 있음"; exit 1; fi
-          if grep -rlE 'URLConnection|Socket|HttpClient|DownloadManager|WebView' app/src/main/java | grep -v '/Typecast.java$'; then echo "Typecast.java 밖에서 인터넷을 씀"; exit 1; fi
+          if "$BT/aapt2" dump permissions "$APK" | grep -qE 'INTERNET|ACCESS_NETWORK_STATE'; then echo "인터넷 권한이 들어 있음"; exit 1; fi
           unzip -l "$APK" | grep -q 'lib/arm64-v8a/libneutts.so'
           unzip -l "$APK" | grep -q 'lib/arm64-v8a/libvoicecloneai.so'
           unzip -l "$APK" | grep -q 'assets/neutts-licenses/LICENSE'
