@@ -2,7 +2,7 @@ name: CosyVoice 3 시험
 on:
   push:
     branches: [voice-clone-ai]
-    paths: ['tools/bench/mood2.py', 'tools/bench/cosy_host.sh', '.github/workflows/cosy-bench.yml']
+    paths: ['tools/bench/mood.py', 'tools/bench/cosy_host.sh', '.github/workflows/cosy-bench.yml']
 permissions:
   contents: read
 jobs:
@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        g: [0, 1, 2, 3]
+        g: [0, 1, 2]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -24,22 +24,4 @@ jobs:
           pip install -q torch --index-url https://download.pytorch.org/whl/cpu
           pip install -q numpy scipy soundfile onnxruntime transformers pyworld 'setuptools<81'
           curl -fsSL --retry 3 -o wespeaker.onnx https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34/resolve/ff1ac5bca8ef11e90662b879aa923979e0bd277b/voxceleb_resnet34.onnx
-          PYTHONPATH=tools/bench python tools/bench/mood2.py ${{ matrix.g }}
-  phone:   # 폰과 같은 ARM 칩에서, 앱에 넣을 코드 그대로 속도와 메모리를 잰다
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with: {distribution: temurin, java-version: '17'}
-      - run: |
-          sudo apt-get update -qq; sudo apt-get install -y -qq ninja-build time clang > /dev/null
-          export CC=clang CXX=clang++
-          D=b1 bash tools/bench/cosy_host.sh -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF | grep -v access
-          git -C c checkout -q .; git -C c apply "$PWD/tools/cosyvoice_phone.patch"
-          cmake -S app/src/main/cpp/cv -B v -G Ninja -DCMAKE_BUILD_TYPE=Release -DCOSY_SRC="$PWD/c" -DORT_PREBUILT_DIR="$PWD/b1/_deps/onnxruntime" -DGGML_NATIVE=OFF -DGGML_CPU_ARM_ARCH=armv8.2-a+fp16+dotprod > v.log 2>&1 || { tail -30 v.log; exit 1; }
-          cmake --build v --target vccv > v.log 2>&1 || { tail -40 v.log; exit 1; }
-          curl -fsSL -o jfk.wav https://github.com/ggml-org/whisper.cpp/raw/c331e9ca30b539cb5104150cabd654b6d6cd011c/samples/jfk.wav
-          mkdir -p o; javac -encoding UTF-8 -d o app/src/main/java/kr/voicecloneai/CvNative.java app/src/main/java/kr/voicecloneai/core/*.java tools/bench/CvTool.java
-          export LD_LIBRARY_PATH="$PWD/b1/_deps/onnxruntime/lib"
-          /usr/bin/time -f "OUT 전체 메모리 %MkB" java -Dfile.encoding=UTF-8 -cp o CvTool v/libvccv.so cv.gguf st.onnx cp.onnx jfk.wav
+          PYTHONPATH=tools/bench python tools/bench/mood.py ${{ matrix.g }}
