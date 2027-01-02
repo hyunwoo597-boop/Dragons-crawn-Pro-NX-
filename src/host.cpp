@@ -74,7 +74,7 @@ bool ob_pick_rom(const std::string& dir, uint64_t& hash_out); const std::vector<
 void ob_save_commit() { plat_commit(plat_dir()); }
 std::string ob_data_dir(); std::filesystem::path ob_mod_base() { return ob_data_dir(); }
 int main(int argc, char** argv) {
-    plat_init(); const std::string dir = plat_dir(), assets = plat_asset_dir(); std::string err; uint64_t rom_hash = 0;
+    plat_init(); const std::string dir = plat_dir(), assets = argc > 1 && !plat_installed() ? argv[1] : plat_asset_dir(); std::string err; uint64_t rom_hash = 0;
     if (!ob_pick_rom(assets, rom_hash)) plat_exit();
     auto t0 = std::chrono::steady_clock::now(); g_mod = live_build(ob_code_ref().data(), ob_code_ref().size(), ob_find_import, nullptr, err); ob_code_free();
     if (!g_mod) { plat_fatal("게임 코드를 바꾸지 못했습니다.\n" + err); plat_exit(); }

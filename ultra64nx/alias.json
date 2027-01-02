@@ -1,0 +1,7 @@
+{
+ "NEVJ": {"alias": ["eva", "에바"]},
+ "NOBJ": {"alias": ["ogre", "ob64", "오우거"], "tip": ""},
+ "NDOJ": {"alias": ["donkey", "dk64", "동키콩"]},
+ "NSIJ": {"alias": ["shiren", "siren", "시렌"]},
+ "NS4J": {"alias": ["srw", "super_robot", "super robot", "슈퍼로봇", "슈로대"]}
+}
