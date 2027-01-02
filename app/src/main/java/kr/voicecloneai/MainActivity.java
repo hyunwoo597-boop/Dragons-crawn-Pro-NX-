@@ -1511,7 +1511,7 @@ public final class MainActivity extends Activity {
                     Narrator.made(app), null, telling());
         }, () -> {
             finished(rep[0], again);
-            if (one != null && rep[0].made == 1 && n.made.containsKey(one)) playMade(one);   // 한 줄만 다시 만들었으면 바로 들려준다
+            if (one != null && rep[0].made == 1 && n.made.containsKey(one)) playMade(one, "새로 만들었습니다. 마음에 안 들면 ‘다시’를 누르거나 감정을 바꿔 보세요");   // 한 줄만 다시 만들었으면 바로 들려준다
         });
     }
 
@@ -2021,9 +2021,16 @@ public final class MainActivity extends Activity {
     }
 
     private void playMade(String file) {
+        playMade(file, null);
+    }
+
+    private void playMade(String file, String say) {
         final Wav[] w = new Wav[1];
         player.stop();
-        work("소리를 꺼내는 중…", false, () -> w[0] = Wav.parse(VoiceStore.readFile(app.narration.made.get(file))), () -> player.play(w[0].mono, w[0].sampleRate));
+        work("소리를 꺼내는 중…", false, () -> w[0] = Wav.parse(VoiceStore.readFile(app.narration.made.get(file))), () -> {
+            player.play(w[0].mono, w[0].sampleRate);
+            if (say != null) status(say, Ui.OK);
+        });
     }
 
     private void saveMod(Uri out) {

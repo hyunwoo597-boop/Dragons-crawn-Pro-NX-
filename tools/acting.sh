@@ -37,7 +37,7 @@ shot act_done; [ -n "$ok" ] || { echo "감정 연기로 만들지 못함"; crash
 adb shell input swipe $((W / 2)) $((H * 3 / 10)) $((W / 2)) $((H * 9 / 10)) 200; sleep 1; adb shell input swipe $((W / 2)) $((H * 3 / 10)) $((W / 2)) $((H * 9 / 10)) 200; sleep 1
 tap '대사 보고 고치기' 3; shot act_lines
 tap '감정: ' 2; shot act_line_moods; tap '분노' 2; shot act_line_level; tap '강하게' 2; ok=
-for _ in $(seq 1 60); do sleep 3; ok=$(find_text '만들었습니다'); [ -n "$ok" ] && break; done
+for _ in $(seq 1 60); do sleep 3; ok=$(find_text '새로 만들었습니다'); [ -n "$ok" ] && break; done
 shot act_line_done; [ -n "$ok" ] || { echo "한 줄의 감정을 바꾸지 못함"; crash; exit 1; }
 [ -n "$(find_text '감정: 분노 강하게')" ] || { echo "고른 감정이 화면에 안 보임"; exit 1; }
 adb shell am broadcast -n $P/kr.voicecloneai.SelfTest --ez pack true; wait_log PACK 60
