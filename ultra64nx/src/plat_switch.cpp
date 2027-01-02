@@ -24,7 +24,7 @@ bool poll(Input& in) {
     in = {}; if (!appletMainLoop()) return false; padUpdate(&pad); constexpr u64 dirs = HidNpadButton_AnyLeft | HidNpadButton_AnyRight | HidNpadButton_AnyUp | HidNpadButton_AnyDown; padRepeaterUpdate(&rep, padGetButtons(&pad) & dirs); const u64 k = padGetButtonsDown(&pad) | padRepeaterGetButtons(&rep);
     static const struct { u64 nx; uint32_t me; } map[] = {{HidNpadButton_A, A}, {HidNpadButton_B, B}, {HidNpadButton_X, X}, {HidNpadButton_Y, Y}, {HidNpadButton_AnyUp, UP}, {HidNpadButton_AnyDown, DOWN}, {HidNpadButton_AnyLeft, LEFT}, {HidNpadButton_AnyRight, RIGHT}, {HidNpadButton_Plus, PLUS}, {HidNpadButton_Minus, MINUS}}; for (auto& m : map) if (k & m.nx) in.down |= m.me;
     static bool held; static int x, y, x0, y0; HidTouchScreenState t{}; if (hidGetTouchScreenStates(&t, 1) && t.count > 0) { x = t.touches[0].x; y = t.touches[0].y; if (!held) { x0 = x; y0 = y; } held = true; } else if (held) { held = false; if (abs(x - x0) < 24 && abs(y - y0) < 24) { in.tap = true; in.x = x0; in.y = y0; } }
-    svcSleepThread(12000000); return true;
+    static u64 last; const u64 now = armTicksToNs(armGetSystemTick()); if (now - last < 16000000) svcSleepThread(16000000 - (now - last)); last = armTicksToNs(armGetSystemTick()); return true;
 }
 void present(const uint32_t* px) { u32 stride = 0; auto* d = (uint8_t*)framebufferBegin(&fb, &stride); for (int y = 0; y < 720; y++) memcpy(d + y * stride, px + y * 1280, 1280 * 4); framebufferEnd(&fb); }
 std::string root() { return ROOT; } std::string data() { return "romfs:"; }

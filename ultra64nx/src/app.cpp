@@ -30,7 +30,7 @@ private:
     }
     Image label(const Game& gm) {      // 표지가 없을 때: 게임 이름을 적은 딱지
         Image im; im.w = im.h = 256; im.px.resize(256 * 256); uint32_t k = 7; for (unsigned char c : gm.id) k = k * 31 + c; static const uint32_t A[6][3] = {{0xFF8E3B2E, 0xFF5A211B, 0xFFF0C987}, {0xFF2F5D8A, 0xFF1B3553, 0xFFF3D27A}, {0xFF3E7A52, 0xFF21452E, 0xFFF4E3B0}, {0xFF7A4B8C, 0xFF432A4F, 0xFFF2C9D8}, {0xFF9A6A1F, 0xFF573A10, 0xFFFCE9BE}, {0xFF2C7C80, 0xFF164548, 0xFFF2E6C4}}; const auto& c = A[k % 6];
-        g.to(&im); g.round(0, 0, 256, 256, 0, c[0], c[1]); for (int i = 0; i < 4; i++) g.rect(0, 22 + i * 10, 256, 4, (c[2] & 0xFFFFFF) | (0xB0 - i * 0x28) << 24); int size = 44; std::vector<std::string> l; for (; size > 18; size -= 2) { l = g.wrap(size, gm.title, 224, true); bool ok = l.size() <= 3 && !(l.size() > 1 && size > 30 && g.width(size, l.back(), true) < size * 2); for (auto& s : l) if (g.width(size, s, true) > 224) ok = false; if (ok) break; }
+        g.to(&im); g.round(0, 0, 256, 256, 0, c[0], c[1]); for (int i = 0; i < 4; i++) g.rect(0, 22 + i * 10, 256, 4, (c[2] & 0xFFFFFF) | (0xB0 - i * 0x28) << 24); int size = 44; std::vector<std::string> l; for (; size > 18; size -= 2) { l = g.wrap(size, gm.title, 224, true); bool ok = l.size() <= 3 && !(l.size() > 1 && size > 30 && g.width(size, l.back(), true) < size * 2); for (size_t p = 0, q; p < gm.title.size(); p = q + 1) { q = std::min(gm.title.find(' ', p), gm.title.size()); if (g.width(size, gm.title.substr(p, q - p), true) > 224) ok = false; } if (ok) break; }
         float y = 158 - (l.size() - 1) * size * .62f + size * .36f; for (auto& s : l) { g.text(128, y, size, c[2], s, Gfx::C, true); y += size * 1.24f; } g.screen(); return im;
     }
     void cover(Card& c) {
