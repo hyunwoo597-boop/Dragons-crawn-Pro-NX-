@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <sys/stat.h>
 #include <switch.h>
+#include "net.hpp"
 #include "plat.hpp"
 #include "title.h"
 static const std::string ROOT = "sdmc:/switch/Ultra64NX"; static Framebuffer fb; static bool fb_on; static PadState pad; static PadRepeater rep; static bool ns_ok;
@@ -59,9 +60,9 @@ void install(const Package& p, const GameInfo& g, bool nand, const Progress& pr)
 }
 Online::Online() {
     NifmInternetConnectionStatus st{}; NifmInternetConnectionType ty{}; u32 bars = 0; Result rc = nifmInitialize(NifmServiceType_User); if (R_SUCCEEDED(rc)) { rc = nifmGetInternetConnectionStatus(&ty, &bars, &st); nifmExit(); } if (R_FAILED(rc) || st != NifmInternetConnectionStatus_Connected) { log("인터넷 연결 없음 0x%x %d", rc, (int)st); throw Fail("인터넷에 연결돼 있지 않습니다.\n스위치의 인터넷 설정을 확인해 주세요."); }
-    rc = socketInitializeDefault(); if (R_FAILED(rc)) stop("인터넷 기능을 켜지 못했습니다", rc);
+    rc = socketInitializeDefault(); if (R_FAILED(rc)) stop("인터넷 기능을 켜지 못했습니다", rc); try { net_open(); } catch (...) { socketExit(); throw; }
 }
-Online::~Online() { socketExit(); }
+Online::~Online() { net_close(); socketExit(); }
 std::string feed() { return "https://raw.githubusercontent.com/hyunwoo597-boop/Dragons-crawn-Pro-NX-/ultra64nx-update/"; }
 std::string self() { const std::string p = __system_argc > 0 && __system_argv[0] ? __system_argv[0] : ""; return p.size() > 4 && p.substr(p.size() - 4) == ".nro" ? p : ROOT + "/Ultra64NX.nro"; } void drop_data() { romfsExit(); }
 bool launch(const std::string& nro, const std::string& rom) { if (!envHasNextLoad()) return false; const Result rc = envSetNextLoad(nro.c_str(), (rom.empty() ? "\"" + nro + "\"" : nro + " " + rom).c_str()); log("바로 하기 %s 0x%x", nro.c_str(), rc); return R_SUCCEEDED(rc); }

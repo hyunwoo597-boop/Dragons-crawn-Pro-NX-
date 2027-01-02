@@ -13,8 +13,10 @@ CURLcode once(const std::string& url, Sink& s, const std::string& ca, long& http
     set(CURLOPT_WRITEFUNCTION, put); set(CURLOPT_WRITEDATA, &s); set(CURLOPT_XFERINFOFUNCTION, tick); set(CURLOPT_XFERINFODATA, &s); set(CURLOPT_NOPROGRESS, 0L); const CURLcode r = curl_easy_perform(c); curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &http); curl_easy_cleanup(c); return r;
 }
 }
+void net_open() { if (curl_global_init(CURL_GLOBAL_DEFAULT)) throw Fail("인터넷 기능을 켜지 못했습니다."); }
+void net_close() { curl_global_cleanup(); }
 Bytes http_get(const std::string& url, size_t cap, const std::atomic<bool>& stop, const Progress& p) {
-    static const CURLcode ready = curl_global_init(CURL_GLOBAL_DEFAULT); if (ready) throw Fail("인터넷 기능을 켜지 못했습니다"); Sink s{{}, cap, stop, p}; long http = 0; auto cert = [](CURLcode r) { return r == CURLE_PEER_FAILED_VERIFICATION || r == CURLE_SSL_CONNECT_ERROR || r == CURLE_SSL_CACERT_BADFILE || r == CURLE_SSL_CERTPROBLEM; };
+    Sink s{{}, cap, stop, p}; long http = 0; auto cert = [](CURLcode r) { return r == CURLE_PEER_FAILED_VERIFICATION || r == CURLE_SSL_CONNECT_ERROR || r == CURLE_SSL_CACERT_BADFILE || r == CURLE_SSL_CERTPROBLEM; };
     CURLcode r = once(url, s, net_ca(), http); if (cert(r) && !stop) r = once(url, s, "", http); if (r == CURLE_OK) return std::move(s.out);       // 두 번째는 기기에 들어 있는 인증 기관으로. 어느 쪽이든 확인 없이 받지는 않는다
     if (stop) throw Fail("멈췄습니다"); const std::string n = " (" + std::to_string(int(r)) + (http ? ", " + std::to_string(http) : "") + ")"; if (cert(r)) throw Fail("보안 연결을 확인하지 못했습니다" + n + ".\n스위치의 날짜와 시간이 맞는지 확인해 주세요."); if (http == 404) throw Fail("업데이트 서버에 파일이 없습니다" + n + "."); throw Fail("업데이트 서버에 연결하지 못했습니다" + n + ".\n인터넷 연결을 확인해 주세요.");
 }
