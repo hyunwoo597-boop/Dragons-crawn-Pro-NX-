@@ -151,6 +151,57 @@ public final class SelfTest extends BroadcastReceiver {
         });
     }
 
+    /** 감정 연기 모델: 같은 글을 감정만 바꿔 말하게 하고, 알아들을 수 있는지와 소리의 높이가 달라지는지 본다. 취소도 해 본다. */
+    private static void act(App app) {
+        app.work(() -> {
+            kr.voicecloneai.core.Wav w = kr.voicecloneai.core.Wav.parse(asset(app, "jfk.wav"));
+            VoiceStore.Voice v = app.voices.draft("연설", "And so, my fellow Americans, ask not what your country can do for you, ask what you can do for your country.", "en");
+            app.voices.save(v, w.mono, w.sampleRate);
+            VoiceStore.write(v.file(), new byte[1]);
+            String text = "어둠이 내리면 성문이 닫힌다. 그 전에 반드시 돌아와야 한다.";
+            double worst = 0;
+            double[] loud = new double[3];
+            for (int k = 0; k < 3; k++) {
+                kr.voicecloneai.core.Mood.Pick how = kr.voicecloneai.core.Mood.of(new String[]{"속삭임 강하게", "이야기꾼 보통", "분노 강하게"}[k]);
+                long t0 = System.currentTimeMillis();
+                float[] y = app.cv.speak(v, text, k, how);
+                long ms = System.currentTimeMillis() - t0;
+                loud[k] = kr.voicecloneai.core.Dsp.activeRms(y, Cv.RATE);
+                String heard = app.asr.run(y, Cv.RATE, "ko").text;
+                double miss = kr.voicecloneai.core.Closest.miss(text, heard);
+                worst = Math.max(worst, miss);
+                Log.i(TAG, "act " + how + " " + ms + "ms " + y.length / (double) Cv.RATE + "s 크기 " + loud[k] + " like " + app.similarity.score(v, y, Cv.RATE) + " miss " + miss + " | " + heard);
+            }
+            app.asr.close();
+            Thread s = new Thread(() -> {
+                try {
+                    Thread.sleep(3000);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                Cv.cancel();
+            });
+            s.start();
+            long t0 = System.currentTimeMillis();
+            try {
+                app.cv.speak(v, text + " " + text, 9, null);
+                throw new IllegalStateException("취소되지 않음");
+            } catch (Engine.Cancelled e) {
+                Log.i(TAG, "act 취소 " + (System.currentTimeMillis() - t0) + "ms");
+            }
+            android.os.Debug.MemoryInfo m = new android.os.Debug.MemoryInfo();
+            android.os.Debug.getMemoryInfo(m);
+            Log.i(TAG, "act 메모리 " + m.getTotalPss() / 1024 + "MB");
+            app.cv.close();
+            app.getSharedPreferences("app", 0).edit().putInt("kind", 3).putString("voice", v.id).apply();
+            if (worst > 0.35) throw new IllegalStateException("감정 연기를 알아들을 수 없음");
+            if (!(loud[2] > loud[0] * 1.5)) throw new IllegalStateException("감정을 바꿔도 소리가 그대로임");
+        }, e -> {
+            if (e == null) Log.i(TAG, "ACT_OK");
+            else Log.e(TAG, "ACT_BAD", e);
+        });
+    }
+
     /** 지어낸 게임 파일로 해설을 풀고 목소리를 만들어 화면에 띄울 준비를 한다. 만들기는 화면에서 눌러 본다. */
     private static void game(App app, boolean phone) {
         app.work(() -> {
@@ -289,6 +340,10 @@ public final class SelfTest extends BroadcastReceiver {
         }
         if (in.hasExtra("hq")) {
             hq(app);
+            return;
+        }
+        if (in.hasExtra("act")) {
+            act(app);
             return;
         }
         if (in.hasExtra("cb")) {

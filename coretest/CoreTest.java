@@ -95,6 +95,12 @@ public class CoreTest {
         Draft d2 = Draft.open(zf, dd);
         ok(d2.items.get(0).en.equals("\"Halt!\" he said") && d2.items.get(0).ko.equals("멈춰라! 거기") && !d2.items.get(1).toHear() && d2.items.get(2).voice.equals("해설") && d2.items.get(2).toHear(), "대본 이어서 쓰기");
         ok(Script.parse(d2.toTsv()).lines.size() == 1 && Script.parse(d2.toTsv()).find(d2.items.get(0).file).text.equals("멈춰라! 거기"), "더빙은 채운 줄만");
+        d2.items.get(0).mood = "분노 강하게"; d2.save(); Draft d3 = Draft.open(zf, dd);
+        ok(d3.items.get(0).mood.equals("분노 강하게") && d3.items.get(1).mood.isEmpty() && Script.parse(d3.toTsv()).find(d3.items.get(0).file).mood.equals("분노 강하게"), "대본에 감정 적어 두기");
+        ok(Mood.of("분노").level == 1 && Mood.of(" 슬픔  약하게").toString().equals("슬픔 약하게") && Mood.of("배고픔") == null && Mood.of("") == null && Mood.of("분노 아주") == null, "감정 읽기");
+        java.util.Set<String> orders = new java.util.HashSet<>(); for (int i = 0; i < Mood.NAMES.length; i++) for (int k = 0; k < 3; k++) orders.add(i + new Mood.Pick(i, k).order());
+        ok(orders.size() == Mood.NAMES.length * 3 && Mood.of(new Mood.Pick(8, 2).toString()).order().equals(new Mood.Pick(8, 2).order()), "감정마다 세기 셋");
+        ok(Mood.guess("어서 몸을 피해라!", 2).toString().equals("다급함 강하게") && Mood.guess("그는 눈물을 흘리며 슬퍼했다.", 0).toString().equals("슬픔 약하게") && Mood.guess("그대는 낡은 여관의 문을 열었다.", 1).kind == 0, "글을 보고 감정 고르기");
         String f1 = d2.items.get(1).file; int filled = d2.fill(("파일명\t한국어 대사\t목소리\t길이(초)\t참고\r\n" + f1.substring(f1.lastIndexOf('/') + 1) + "\t안녕\t\t1.0\t압축된 게임 음성\r\n없는것.wav\tx").getBytes(StandardCharsets.UTF_8));
         ok(filled == 1 && d2.items.get(1).ko.equals("안녕") && d2.items.get(0).ko.equals("멈춰라! 거기"), "예전 대본 불러오기");
         d2.items.get(1).ko = "아주아주아주 긴 대사를 짧은 소리에 넣습니다"; ok(d2.items.get(1).tooLong(), "긴 대사 알림");

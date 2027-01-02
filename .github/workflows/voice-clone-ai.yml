@@ -135,7 +135,7 @@ jobs:
           "$BT/apksigner" verify "$APK"
           if unzip -l "$APK" | grep -q telemetry; then echo "텔레메트리 파일이 들어 있음"; exit 1; fi
           "$BT/zipalign" -c -P 16 4 "$APK"
-          cp "$APK" VoiceCloneAI-1.4.0-test.apk
+          cp "$APK" VoiceCloneAI-1.5.0-test.apk
           gradle --no-daemon -q -Pabi=x86_64 assembleDebug
           mkdir -p emu && cp app/build/outputs/apk/debug/*.apk emu/emulator-x86_64.apk
       - uses: actions/upload-artifact@v4
@@ -145,8 +145,8 @@ jobs:
           retention-days: 1
       - uses: actions/upload-artifact@v4
         with:
-          name: VoiceCloneAI-1.4.0
-          path: VoiceCloneAI-1.4.0-test.apk
+          name: VoiceCloneAI-1.5.0
+          path: VoiceCloneAI-1.5.0-test.apk
   smoke:
     needs: apk
     runs-on: ubuntu-latest
@@ -155,7 +155,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: VoiceCloneAI-1.4.0
+          name: VoiceCloneAI-1.5.0
       - uses: actions/download-artifact@v4
         with:
           name: emulator-only
@@ -194,7 +194,7 @@ jobs:
           disk-size: 12G
           cores: 4
           disable-animations: true
-          script: tools/smoke.sh emulator-x86_64.apk VoiceCloneAI-1.4.0-test.apk
+          script: tools/smoke.sh emulator-x86_64.apk VoiceCloneAI-1.5.0-test.apk
   phone:   # 폰 목소리와 파일 넣기: 한국어를 읽는 공개 음성 앱(eSpeak)을 깔고 화면에서 끝까지 해 본다
     needs: apk
     runs-on: ubuntu-latest
@@ -221,3 +221,33 @@ jobs:
           cores: 4
           disable-animations: true
           script: tools/phone.sh emulator-x86_64.apk espeak.apk
+  acting:   # 감정 연기 모델: 진짜 모델로 감정을 바꿔 말하게 하고, 화면에서 해설 5줄을 만들고 한 줄의 감정을 바꿔 본다
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: emulator-only
+      - run: |
+          H=https://huggingface.co/Lourdle/Fun-CosyVoice3-0.5B-2512-GGUF/resolve/ab01740bbbfcc059fd748163787554f7c8977e64
+          curl -fsSL --retry 3 -O "$H/CosyVoice3-2512_Q8_0.gguf"
+          for f in speech_tokenizer_v3.int8.onnx campplus.onnx; do curl -fsSL --retry 3 -O "$H/frontend-onnx/$f"; done
+          echo "be133cb6154ca73cd1d213b1c9496def99ba9c1f7c14cd99f6b350af2eb7963d  CosyVoice3-2512_Q8_0.gguf
+          d7caa04fbc2f54af196906469471b607ce2594b7e92ac07dddfb315103a74c72  speech_tokenizer_v3.int8.onnx
+          a6ac6a63997761ae2997373e2ee1c47040854b4b759ea41ec48e4e42df0f4d73  campplus.onnx" | sha256sum -c
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sudo apt-get install -y -qq imagemagick > /dev/null
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          ram-size: 5120M
+          disk-size: 12G
+          cores: 4
+          disable-animations: true
+          script: tools/acting.sh emulator-x86_64.apk

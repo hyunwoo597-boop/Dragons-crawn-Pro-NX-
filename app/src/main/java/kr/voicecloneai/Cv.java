@@ -22,8 +22,8 @@ final class Cv {
     static final String[] URLS = {HOME + FILES[0], HOME + "frontend-onnx/" + FILES[1], HOME + "frontend-onnx/" + FILES[2]};
     /** 소리를 다듬는 횟수. 기본값(10)의 절반이라 거의 두 배 빠르고, 재 보니 발음과 감정은 같았다. */
     private static final int STEPS = 5;
-    /** 들려줄 녹음의 길이(초). 길수록 한 문장을 만들 때마다 오래 걸린다. */
-    private static final double PROMPT = 6;
+    /** 들려줄 녹음의 길이(초). 길수록 문장마다 오래 걸리는데, 재 보니 4초와 7초의 닮은 정도가 같았다(0.67). */
+    private static final double PROMPT = 4.5;
 
     private static boolean loaded;
     private static volatile boolean stop;
@@ -75,7 +75,10 @@ final class Cv {
         Wav w = Wav.parse(VoiceStore.readFile(v.reference()));
         float[] x = Dsp.trimSilence(w.mono, w.sampleRate, 0.1);
         int most = (int) (PROMPT * w.sampleRate);
-        if (x.length > most) x = Arrays.copyOf(x, Say.chunks(x, w.sampleRate, PROMPT).get(0)[1]);   // 조용한 곳에서 자른다
+        if (x.length > most) {   // 조용한 곳에서 자르되 3초보다 짧아지지는 않게
+            int at = Say.chunks(x, w.sampleRate, PROMPT).get(0)[1];
+            x = Arrays.copyOf(x, at < 3 * w.sampleRate ? most : at);
+        }
         if (x.length < w.sampleRate) throw new IOException("목소리 녹음이 너무 짧습니다");
         double p = Dsp.peak(x);
         if (p > 0) for (int i = 0; i < x.length; i++) x[i] *= (float) (0.7 / p);
