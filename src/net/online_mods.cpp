@@ -7,9 +7,11 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <map>
 #include <mutex>
 #include <sstream>
 #include <system_error>
+#include <utility>
 
 #include "log_share.h"
 #include "mod_packs.h"
@@ -31,6 +33,8 @@ std::string active, active_error, finished;
 ItemState active_state = ItemState::Get;
 std::atomic<int> active_percent{0};
 bool busy = false;
+std::map<std::string, std::pair<std::string, std::string>> names; // folder: Korean, English
+bool names_read = false;
 
 // One folder or file name: no path, nothing the SD card's file system refuses, not hidden.
 bool SafeName(const std::string& name) {
@@ -53,6 +57,35 @@ bool SafeFile(const std::string& name) {
 void ReadInstalled(const std::filesystem::path& mods_dir) { // under the lock
     recorded.clear();
     for (const Item& item : items) recorded.push_back(InstalledSha(mods_dir, item.folder));
+}
+
+// mods/names.ini: "<folder>\t<Korean>\t<English>" a line.
+void ReadNames(const std::filesystem::path& mods_dir) { // under the lock
+    if (names_read) return;
+    names_read = true;
+    std::ifstream in(mods_dir / "names.ini", std::ios::binary);
+    for (std::string line; std::getline(in, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const size_t a = line.find('\t'), b = a == std::string::npos ? a : line.find('\t', a + 1);
+        if (b == std::string::npos || a == 0 || b == a + 1 || b + 1 == line.size()) continue;
+        names[line.substr(0, a)] = {line.substr(a + 1, b - a - 1), line.substr(b + 1)};
+    }
+}
+
+// Takes the names of a list just read; the file is written only when one is new.
+void KeepNames(const std::filesystem::path& mods_dir, const std::vector<Item>& found) {
+    std::string text;
+    {
+        std::scoped_lock lock{mutex};
+        ReadNames(mods_dir);
+        const auto before = names;
+        for (const Item& item : found) names[item.folder] = {item.name_ko, item.name_en};
+        if (names == before) return;
+        for (const auto& [folder, name] : names) text += folder + '\t' + name.first + '\t' + name.second + '\n';
+    }
+    std::error_code ec;
+    std::filesystem::create_directories(mods_dir, ec);
+    std::ofstream(mods_dir / "names.ini", std::ios::trunc | std::ios::binary) << text;
 }
 
 void Failed(const std::string& error) {
@@ -105,6 +138,7 @@ void RunList(const std::filesystem::path mods_dir) {
     const bool ok = https_read_text(std::string(kSource) + "mods.txt", 65536, &text, &error);
     std::vector<Item> found = ParseList(text);
     std::printf("Online mods: %s\n", ok ? (std::to_string(found.size()) + " listed").c_str() : error.c_str());
+    if (ok) KeepNames(mods_dir, found);
     std::scoped_lock lock{mutex};
     busy = false;
     list_state = ok ? ListState::Ready : ListState::Failed;
@@ -170,6 +204,16 @@ bool SaveInstalledSha(const std::filesystem::path& mods_dir, const std::string& 
     out << kept << folder << '=' << sha << '\n';
     out.close();
     return bool(out);
+}
+
+bool NameOf(const std::filesystem::path& mods_dir, const std::string& folder, std::string* name_ko, std::string* name_en) {
+    std::scoped_lock lock{mutex};
+    ReadNames(mods_dir);
+    const auto it = names.find(folder);
+    if (it == names.end()) return false;
+    *name_ko = it->second.first;
+    *name_en = it->second.second;
+    return true;
 }
 
 void Load(const std::filesystem::path& mods_dir, bool again) {

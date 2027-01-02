@@ -404,6 +404,11 @@ std::vector<dcp::online_mods::Item> OnlineModItems() {
 std::string OnlineModName(const dcp::online_mods::Item& item) {
     return NxUiText(item.name_ko.c_str(), item.name_en.c_str(), item.name_en.c_str());
 }
+// An installed mod's name as published, in the menu's language; else its folder's name.
+std::string ModName(const std::string& folder) {
+    std::string ko, en;
+    return dcp::online_mods::NameOf(ModsDir(), folder, &ko, &en) ? NxUiText(ko.c_str(), en.c_str(), en.c_str()) : folder;
+}
 dcp::online_mods::ItemState OnlineModState(const dcp::online_mods::Item& item, int* percent, std::string* error) {
     bool present = false;
     for (const dcp::mods::Pack& pack : ModPacks()) present = present || pack.name == item.folder;
@@ -989,7 +994,7 @@ std::string Label(const RowRef& row, const CheatRows& cheats) {
         if (row.index == 0) return dcp::Tr("Send message");
         return row.index <= ChatLines().size() ? ChatLabel(ChatLines()[row.index - 1], false) : std::string();
 #ifdef DCP_SWITCH_OPENGL_ONLY
-    case Kind::ModPack: return row.index < ModPacks().size() ? ModPacks()[row.index].name : std::string();
+    case Kind::ModPack: return row.index < ModPacks().size() ? ModName(ModPacks()[row.index].name) : std::string();
     case Kind::OnlineMods: return dcp::Tr("Get mods online");
     case Kind::OnlineMod: {
         const std::vector<dcp::online_mods::Item> items = OnlineModItems();
@@ -1778,18 +1783,18 @@ bool HandleInput(const CheatRows& cheats, const DcpOptions::PageList& pages, int
     if (deletable && (pressed(ImGuiKey_GamepadFaceLeft) || pressed(ImGuiKey_Delete))) {
         if (delete_armed == pack_name) {
             if (!dcp::mods::DeletePack(ModsDir(), pack_name)) {
-                state.status = WithName("Could not delete %s.", pack_name);
+                state.status = WithName("Could not delete %s.", ModName(pack_name));
             } else {
                 std::vector<dcp::mods::Pack>& packs = ModPacks();
                 packs.erase(packs.begin() + std::ptrdiff_t(row.index));
                 dcp::mods::SavePacks(ModsDir(), packs);
                 nx_restart_pending = true;
-                state.status = WithName("Deleted %s. Applies after a restart.", pack_name);
+                state.status = WithName("Deleted %s. Applies after a restart.", ModName(pack_name));
             }
             delete_armed.clear();
         } else {
             delete_armed = pack_name;
-            state.status = WithName("Press X again to delete %s.", pack_name);
+            state.status = WithName("Press X again to delete %s.", ModName(pack_name));
         }
         return false;
     }
@@ -2176,7 +2181,7 @@ void DrawRows(const std::vector<RowRef>& rows, int visible, const CheatRows& che
             if (dcp::online_mods::TakeInstalled(&folder)) {
                 ModPacks(true);
                 nx_restart_pending = true;
-                state.status = WithName("Installed %s. Restart the game, then run Prepare big textures.", folder);
+                state.status = WithName("Installed %s. Restart the game, then run Prepare big textures.", ModName(folder));
             }
             std::vector<dcp::online_mods::Item> items;
             switch (dcp::online_mods::List(&items, nullptr)) {

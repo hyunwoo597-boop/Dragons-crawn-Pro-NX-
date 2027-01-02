@@ -90,6 +90,10 @@ int main(int argc, char** argv) {
     Check(WaitList(&items) == ListState::Ready && !items.empty(), "the published list is read");
     if (items.empty()) return 1;
     const Item item = items[0];
+    std::string ko, en;
+    Check(NameOf(mods, item.folder, &ko, &en) && ko == item.name_ko && en == item.name_en, "an installed mod shows its published name");
+    Check(!NameOf(mods, "Other", &ko, &en), "a mod of the player's own shows its folder's name");
+    Check(fs::file_size(mods / "names.ini") > 0, "the names are kept for when there is no network");
     Check(StateOf(item.folder, false, nullptr, nullptr) == ItemState::Get, "not installed: download");
     damaged = true;
     Check(Install(mods, item.folder), "the install starts");

@@ -29,6 +29,10 @@ std::vector<Item> ParseList(const std::string& text);
 std::string InstalledSha(const std::filesystem::path& mods_dir, const std::string& folder);
 bool SaveInstalledSha(const std::filesystem::path& mods_dir, const std::string& folder, const std::string& sha);
 
+// The published name of an installed mod (its folder is named in plain letters), from the last list read; kept in
+// mods/names.ini, so it is there without a network too. False: not a published mod, show the folder's name.
+bool NameOf(const std::filesystem::path& mods_dir, const std::string& folder, std::string* name_ko, std::string* name_en);
+
 // Reads the list once a session (`again`: also after that). Ignored while a list or a mod is loading.
 void Load(const std::filesystem::path& mods_dir, bool again);
 ListState List(std::vector<Item>* items, std::string* error);
