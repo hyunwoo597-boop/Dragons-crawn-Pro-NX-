@@ -10,7 +10,7 @@ static Bytes unpack(const Bytes& m, const Seg& s) { const size_t n = s.z ? s.pac
 static void check(const Bytes& m) { if (m.size() < 0x100 || memcmp(&m[0], "NSO0", 4)) throw Fail("엔진 파일이 손상됐습니다"); }
 static size_t find(const Bytes& b, const char* mark) { for (size_t i = 0; i + 32 <= b.size(); i += 16) if (!memcmp(&b[i], mark, 16)) return i; throw Fail("이 엔진에는 설정을 넣을 자리가 없습니다"); }
 Bytes nso_with_slots(const Bytes& m, const std::string& filter, const std::string& conf, uint32_t flags) {
-    check(m); if (filter.empty() && conf.empty() && !flags) return m; const Seg s = seg(m, 2); Bytes b = unpack(m, s);
+    if (filter.empty() && conf.empty() && !flags) return m; check(m); const Seg s = seg(m, 2); Bytes b = unpack(m, s);
     auto put = [&](const char* mark, const std::string& d, const char* what) { const size_t i = find(b, mark), cap = g32(&b[i + 16]); if (d.size() > cap || i + 24 + cap > b.size()) throw Fail(std::string(what) + " 너무 큽니다"); p32(&b[i + 20], d.size()); memset(&b[i + 24], 0, cap); memcpy(&b[i + 24], d.data(), d.size()); };
     if (!filter.empty()) put("OB64FILTERSLOT1", filter, "필터 파일이"); if (!conf.empty()) put("OB64CONFIGSLOT1", conf, "설정이"); if (flags) p32(&b[find(b, "OB64OPTIONSLOT1") + 16], flags);
     Bytes o(m.begin(), m.begin() + s.file); o.insert(o.end(), b.begin(), b.end()); p32(&o[0xC], g32(&m[0xC]) & ~4u); p32(&o[0x68], s.size); sha256(&b[0], b.size(), &o[0xE0]); return o;     // 마지막 구역만 풀어서 압축하지 않은 채로 다시 넣고 확인값을 고친다
