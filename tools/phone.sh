@@ -35,4 +35,37 @@ adb shell am start -W -n $P/kr.voicecloneai.MainActivity > /dev/null; ok=
 for _ in $(seq 1 20); do sleep 2; ok=$(find_text '5줄을 넣었습니다'); [ -n "$ok" ] && break; done
 shot brought; [ -n "$ok" ] || { echo "가져온 파일을 넣지 못함"; crash; exit 1; }
 adb shell am broadcast -n $P/kr.voicecloneai.SelfTest --ez pack true; wait_log PACK 60
-echo 폰 목소리 시험 통과
+# 타입캐스트
+tap() { local at; at=$(hunt "$1") || { echo "‘$1’ 단추를 찾지 못함"; shot tap_bad; crash; exit 1; }; adb shell input tap $at; sleep "${2:-2}"; }
+adb shell input keyevent HOME; sleep 2
+adb shell am broadcast -n $P/kr.voicecloneai.SelfTest --ei cloud 15000; wait_log CLOUD 30
+adb shell am start -W -n $P/kr.voicecloneai.MainActivity > /dev/null; sleep 4
+[ -n "$(find_text '일괄 더빙으로')" ] && { adb shell input keyevent BACK; sleep 2; }
+shot cloud_page; tap '목소리 고르기' 3; tap '여자 목소리' 2; shot cloud_voices; tap '이야기꾼' 4; shot cloud_pick; tap '이 목소리로' 2
+[ -n "$(find_text '이 목소리로')" ] && { at=$(adb shell cat /sdcard/ui.xml | python3 -c "
+import re,sys
+for x in re.findall(r'text=\"([^\"]*)\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"',sys.stdin.read()):
+    if x[0]=='이 목소리로': print((int(x[1])+int(x[3]))//2,(int(x[2])+int(x[4]))//2)"); adb shell input tap $at; sleep 2; }
+tap '처음 5줄만' 3; shot cloud_ask
+at=$(adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml | python3 -c "
+import re,sys
+for x in re.findall(r'text=\"([^\"]*)\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"',sys.stdin.read()):
+    if x[0]=='만들기': print((int(x[1])+int(x[3]))//2,(int(x[2])+int(x[4]))//2)"); [ -n "$at" ] || { echo "만들기 단추를 찾지 못함"; exit 1; }
+adb shell input tap $at; ok=
+for _ in $(seq 1 20); do sleep 2; ok=$(find_text '다 만들었습니다'); [ -n "$ok" ] && break; done
+adb shell input swipe $((W / 2)) $((H * 3 / 10)) $((W / 2)) $((H * 6 / 10)) 300; sleep 1; shot cloud_done; adb logcat -d -s VCA_SELFTEST | grep 'cloud 보냄'
+[ -n "$ok" ] || { echo "타입캐스트로 만들지 못함"; crash; exit 1; }
+[ "$(adb logcat -d -s VCA_SELFTEST | grep -c 'cloud 보냄')" = 2 ] || { echo "같은 대사를 여러 번 보냄"; exit 1; }
+adb shell am broadcast -n $P/kr.voicecloneai.SelfTest --ez pack true; wait_log PACK 60
+# 크레딧이 모자라면 추가 요금 없이 멈춰야 한다
+adb shell input keyevent HOME; sleep 2
+adb shell am broadcast -n $P/kr.voicecloneai.SelfTest --ei cloud 20; wait_log CLOUD 30
+adb shell am start -W -n $P/kr.voicecloneai.MainActivity > /dev/null; sleep 4
+tap '전체 만들기' 3; shot cloud_low
+at=$(adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml | python3 -c "
+import re,sys
+for x in re.findall(r'text=\"([^\"]*)\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"',sys.stdin.read()):
+    if x[0]=='만들기': print((int(x[1])+int(x[3]))//2,(int(x[2])+int(x[4]))//2)"); adb shell input tap $at; ok=
+for _ in $(seq 1 15); do sleep 2; ok=$(find_text '크레딧을 거의 다 썼습니다'); [ -n "$ok" ] && break; done
+shot cloud_stop; [ -n "$ok" ] || { echo "크레딧이 모자라도 멈추지 않음"; crash; exit 1; }
+echo 폰 목소리와 타입캐스트 시험 통과

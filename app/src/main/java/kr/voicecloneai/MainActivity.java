@@ -154,6 +154,7 @@ public final class MainActivity extends Activity {
             Cb.cancel();
             PhoneVoice p = speaking;
             if (p != null) p.cancel();
+            Typecast.cancel();
             status("취소하는 중…", Ui.MUTED);
         });
         cancel.setVisibility(View.GONE);
@@ -1154,15 +1155,15 @@ public final class MainActivity extends Activity {
         LinearLayout o = ui.card(page);
         o.addView(ui.title(na != null ? "더빙" : "3. 더빙"));
         if (na != null) {
-            LinearLayout w = ui.row();
-            for (int i = 0; i < WAY.length; i++) {
-                final int k = i;
-                ui.cell(w, ui.button(WAY[i], way() == i, v -> { prefs.edit().putInt("way", k).apply(); show(2); }), 1);
+            for (int[] line : new int[][]{{CLOUD, PHONE}, {BRING, CLONE}}) {
+                LinearLayout w = ui.row();
+                for (int k : line) ui.cell(w, ui.button(WAY[k], way() == k, v -> { prefs.edit().putInt("way", k).apply(); show(2); }), 1);
+                ui.add(o, w, 8);
             }
-            ui.add(o, w, 8);
             ui.add(o, ui.note(WAY_NOTE[way()]), 6);
             if (way() != CLONE) {
                 if (way() == PHONE) phonePicker(o);
+                else if (way() == CLOUD) cloudPicker(o);
                 else bringButtons(o, na, d);
                 narrationButtons(o, na, d);
                 return;
@@ -1224,7 +1225,7 @@ public final class MainActivity extends Activity {
             final Narration na = app.narration;
             if (na != null) {
                 if (na.made.containsKey(t.file)) ui.cell(r, ui.button("더빙 듣기", true, v -> playMade(t.file)), 1);
-                ui.cell(r, ui.button(na.made.containsKey(t.file) ? "다시" : "만들기", false, v -> narrate(java.util.Collections.singleton(t.file), true)), 1);
+                ui.cell(r, ui.button(na.made.containsKey(t.file) ? "다시" : "만들기", false, v -> redo(t)), 1);
                 ui.add(c, r, 8);
                 LinearLayout r2 = ui.row();
                 ui.cell(r2, ui.button(na.own(t.file) ? "다시 말하기" : "직접 말하기", false, v -> act(t)), 1);
@@ -1379,10 +1380,10 @@ public final class MainActivity extends Activity {
         }
         ui.add(o, ui.note("만든 대사 " + n.made.size() + " / " + all), 8);
         if (!n.made.isEmpty()) ui.add(o, ui.button("▶  만든 대사 이어 듣기", true, v -> listenMade()), 8);
-        if (way() != BRING) {
+        if (way() != BRING && (way() != CLOUD || Typecast.hasKey(this))) {
             ui.add(o, ui.button("처음 5줄만 먼저 만들기", n.made.isEmpty(), v -> narrate(first, false)), 8);
             ui.add(o, ui.button("전체 만들기", false, v -> narrate(null, false)), 8);
-            ui.add(o, ui.note(way() == PHONE ? "직접 말한 대사와 파일로 넣은 대사는 바꾸지 않습니다. 멈춰도 다시 누르면 이어집니다."
+            ui.add(o, ui.note(way() != CLONE ? "직접 말한 대사와 파일로 넣은 대사는 바꾸지 않습니다. 멈춰도 다시 누르면 이어집니다."
                     : "전체는 몇 시간이 걸립니다. 충전기를 꽂고 앱을 켜 두세요. 멈춰도 다시 누르면 이어집니다. 마음에 안 드는 줄은 ‘대사 보고 고치기’에서 그 줄만 다시 만들 수 있어요."), 8);
         }
         resultCard();
@@ -1403,6 +1404,7 @@ public final class MainActivity extends Activity {
         final Draft d = app.draft;
         final VoiceStore.Voice base = chosen();
         if (n == null || d == null) return;
+        if (way() == CLOUD) { cloud(n, d, only, again, 0); return; }
         final boolean phone = way() != CLONE;
         final PhoneVoice.Kind pk = PhoneVoice.Kind.of(prefs.getString("phoneVoice", null));
         if (phone && pk == null) { findPhoneVoices(); return; }
@@ -1416,11 +1418,12 @@ public final class MainActivity extends Activity {
         o.tries = manyLines && !phone ? 3 : 1;
         if (only == null) {
             only = new java.util.HashSet<>();
-            for (Draft.Item t : d.items) if (!t.ko.isEmpty() && !n.own(t.file) && !n.brought(t.file)) only.add(t.file);
+            for (Draft.Item t : d.items) if (!t.ko.isEmpty() && !n.kept(t.file)) only.add(t.file);
         }
         o.only = only;
         o.again = again;
         o.made = n::keep;
+        halt = null;
         final Batch.Report[] rep = new Batch.Report[1];
         player.stop();
         work("준비하는 중…", true, () -> {
@@ -1441,43 +1444,257 @@ public final class MainActivity extends Activity {
             Script sc = Script.parse(d.toTsv());
             rep[0] = Batch.run(n.zip(), sc, synth(base, kind, again ? 3 : o.tries, again ? System.currentTimeMillis() & 0xFFFFFF : 0), o,
                     Narrator.made(app), null, telling());
-        }, () -> {
-            Batch.Report r = rep[0];
-            StringBuilder t = new StringBuilder("이번에 만든 대사 " + r.made + "개");
-            if (r.reused > 0) t.append(", 전에 만든 것 ").append(r.reused).append("개");
-            if (r.scored > 0) t.append(String.format(Locale.ROOT, "\n닮은 정도 평균 %.2f", r.sum / r.scored));
-            if (r.low > 0) t.append("\n다른 목소리에 가까운 대사 ").append(r.low).append("개");
-            if (r.failed > 0) t.append("\n실패 ").append(r.failed).append("개: ").append(r.rows.stream().filter(x -> x.contains("\t실패\t")).findFirst().orElse("").replaceAll("\t+", " "));
-            batchResult = t.toString();
-            show(2);
-            if (r.failed > 0 && r.made + r.reused == 0) status("만들지 못했습니다", Ui.WARN);
-            else if (r.cancelled) status("멈췄습니다. 만든 것은 남아 있으니 다시 누르면 이어집니다", Ui.WARN);
-            else status(again ? "만들었습니다. ‘더빙 듣기’로 들어 보세요" : "다 만들었습니다. ‘대사 보고 고치기’에서 들어 보세요", Ui.OK);
-        });
+        }, () -> finished(rep[0], again));
+    }
+
+    /** 타입캐스트 쪽 사정으로 멈춘 까닭. */
+    private volatile String halt;
+
+    private void finished(Batch.Report r, boolean again) {
+        StringBuilder t = new StringBuilder("이번에 만든 대사 " + r.made + "개");
+        if (r.reused > 0) t.append(", 전에 만든 것 ").append(r.reused).append("개");
+        if (r.scored > 0) t.append(String.format(Locale.ROOT, "\n닮은 정도 평균 %.2f", r.sum / r.scored));
+        if (r.low > 0) t.append("\n다른 목소리에 가까운 대사 ").append(r.low).append("개");
+        if (r.failed > 0) t.append("\n실패 ").append(r.failed).append("개: ").append(r.rows.stream().filter(x -> x.contains("\t실패\t")).findFirst().orElse("").replaceAll("\t+", " "));
+        batchResult = t.toString();
+        show(2);
+        if (r.failed > 0 && r.made + r.reused == 0) status("만들지 못했습니다", Ui.WARN);
+        else if (r.cancelled && halt != null) status(halt, Ui.WARN);
+        else if (r.cancelled) status("멈췄습니다. 만든 것은 남아 있으니 다시 누르면 이어집니다", Ui.WARN);
+        else status(again ? "만들었습니다. ‘더빙 듣기’로 들어 보세요" : "다 만들었습니다. ‘대사 보고 고치기’에서 들어 보세요", Ui.OK);
     }
 
     // 해설을 누구의 목소리로 만들지
-    private static final int CLONE = 0, PHONE = 1, BRING = 2;
-    private static final String[] WAY = {"성우 복제", "폰 목소리", "파일 넣기"};
+    private static final int CLONE = 0, PHONE = 1, BRING = 2, CLOUD = 3;
+    private static final String[] WAY = {"성우 복제", "폰 목소리", "파일 넣기", "타입캐스트"};
     private static final String[] WAY_NOTE = {
             "일본 성우의 목소리로 한국어를 말합니다. AI 느낌이 남을 수 있어요.",
             "폰에 들어 있는 한국어 목소리가 읽습니다. 무료이고 인터넷이 필요 없습니다.",
-            "다른 앱이나 사이트에서 만든 한국어 음성을 가져와 대사마다 넣습니다."};
+            "다른 앱이나 사이트에서 만든 한국어 음성을 가져와 대사마다 넣습니다.",
+            "타입캐스트의 한국어 목소리가 문맥에 맞는 감정으로 읽습니다. 인터넷이 필요하고, 한국어 대사 글만 보냅니다."};
     private static final String[] RATE_NAMES = {"천천히", "보통", "빠르게"};
     private static final float[] RATES = {0.85f, 1f, 1.15f};
     private volatile PhoneVoice speaking;
 
     private int way() {
-        return Math.max(0, Math.min(2, prefs.getInt("way", PHONE)));
+        return Math.max(0, Math.min(3, prefs.getInt("way", PHONE)));
     }
 
     private float phoneRate() {
         return RATES[Math.max(0, Math.min(2, prefs.getInt("phoneRate", 1)))];
     }
 
+    private List<Typecast.Voice> cloudVoices;
+    private long cloudLeft = -1;
+
+    private void cloudPicker(LinearLayout o) {
+        if (!Typecast.hasKey(this)) {
+            ui.add(o, ui.note("타입캐스트에 가입하면 나오는 API 키를 한 번만 넣으면 됩니다. 무료 요금제로 시작할 수 있어요."), 8);
+            ui.add(o, ui.button("1. 키 만들러 가기", false, v -> open(Typecast.CONSOLE)), 8);
+            ui.add(o, ui.button("2. 키 넣기", true, v -> askKey()), 8);
+            return;
+        }
+        Typecast.Voice k = Typecast.Voice.of(prefs.getString("cloudVoice", null));
+        ui.add(o, ui.button(k == null ? "목소리 고르기" : k.name + "  ▾", k == null, v -> cloudVoices()), 8);
+        rateRow(o);
+        if (cloudLeft >= 0) ui.add(o, ui.note(String.format(Locale.ROOT, "남은 크레딧 %,d (한 글자에 1)", cloudLeft)), 8);
+        ui.add(o, ui.button("API 키 바꾸기", false, v -> askKey()), 8);
+    }
+
+    private void askKey() {
+        final EditText e = ui.field("여기에 키를 붙여 넣으세요", 1);
+        e.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        LinearLayout box = new LinearLayout(this);
+        int p = Math.round(20 * getResources().getDisplayMetrics().density);
+        box.setPadding(p, p / 2, p, 0);
+        box.addView(e, new LinearLayout.LayoutParams(-1, -2));
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("타입캐스트 API 키").setView(box)
+                .setMessage("키는 이 폰에만 잠가서 저장합니다. 다른 사람에게 보여 주지 마세요.").setNegativeButton("취소", null)
+                .setPositiveButton("저장", (x, w) -> {
+                    final String key = e.getText().toString().trim();
+                    if (!Typecast.looksLikeKey(key)) { status("키가 아닌 것 같습니다. 다시 복사해 주세요", Ui.WARN); return; }
+                    final Typecast t = new Typecast(key);
+                    work("키를 확인하는 중…", false, () -> {
+                        t.check();
+                        Typecast.saveKey(this, key);
+                    }, () -> {
+                        cloudLeft = t.left;
+                        cloudVoices = null;
+                        show(2);
+                        status("연결했습니다. 목소리를 골라 주세요", Ui.OK);
+                    });
+                });
+        if (Typecast.hasKey(this)) b.setNeutralButton("키 지우기", (x, w) -> {
+            try {
+                Typecast.saveKey(this, null);
+            } catch (IOException ignored) {
+                // 지우기는 실패하지 않는다
+            }
+            cloudLeft = -1;
+            show(2);
+        });
+        b.show();
+    }
+
+    private void cloudVoices() {
+        if (cloudVoices != null) { cloudSex(); return; }
+        final List<Typecast.Voice> l = new ArrayList<>();
+        work("목소리 목록을 받는 중…", false, () -> l.addAll(Typecast.open(this).voices()), () -> {
+            if (l.isEmpty()) { status("쓸 수 있는 목소리가 없습니다", Ui.WARN); return; }
+            cloudVoices = l;
+            cloudSex();
+        });
+    }
+
+    private void cloudSex() {
+        new AlertDialog.Builder(this).setTitle("어떤 목소리를 찾으세요?").setItems(new String[]{"여자 목소리", "남자 목소리", "전체"}, (x, i) -> {
+            List<Typecast.Voice> l = new ArrayList<>();
+            for (Typecast.Voice v : cloudVoices) if (i == 2 || v.female == (i == 0)) l.add(v);
+            cloudList(l);
+        }).show();
+    }
+
+    private void cloudList(List<Typecast.Voice> l) {
+        if (l.isEmpty()) { status("그런 목소리가 없습니다", Ui.WARN); return; }
+        String[] n = new String[l.size()];
+        for (int i = 0; i < n.length; i++) n[i] = l.get(i).name + (l.get(i).about.isEmpty() ? "" : "\n" + l.get(i).about);
+        new AlertDialog.Builder(this).setTitle("누르면 들려드려요").setItems(n, (x, i) -> {
+            final Typecast.Voice v = l.get(i);
+            final AudioIn.Clip[] k = new AudioIn.Clip[1];
+            player.stop();
+            work("미리 듣기를 받는 중…", false, () -> {
+                if (v.preview.isEmpty()) return;
+                File f = new File(getCacheDir(), "preview.mp3");
+                VoiceStore.write(f, Typecast.preview(v.preview));
+                k[0] = AudioIn.load(this, Uri.fromFile(f));
+            }, () -> {
+                if (k[0] != null) player.play(k[0].x, k[0].rate);
+                new AlertDialog.Builder(this).setTitle(v.name).setMessage(k[0] == null ? "미리 듣기가 없는 목소리입니다." : "이 목소리로 할까요?")
+                        .setNegativeButton("다른 목소리", (a, b) -> { player.stop(); cloudList(l); })
+                        .setPositiveButton("이 목소리로", (a, b) -> {
+                            player.stop();
+                            prefs.edit().putString("cloudVoice", v.save()).apply();
+                            show(2);
+                            status("처음 5줄부터 만들어 들어 보세요", Ui.OK);
+                        }).show();
+            });
+        }).show();
+    }
+
+    /** 한 줄만 다시 만든다. 타입캐스트면 감정을 고르게 한다. */
+    private void redo(Draft.Item t) {
+        final java.util.Set<String> one = java.util.Collections.singleton(t.file);
+        if (way() != CLOUD || app.narration == null) { narrate(one, true); return; }
+        new AlertDialog.Builder(this).setTitle("어떤 감정으로 읽을까요?").setItems(Typecast.MOODS, (x, i) -> cloud(app.narration, app.draft, one, true, i)).show();
+    }
+
+    /** 쓸 글자 수를 먼저 알려 주고 타입캐스트로 만든다. */
+    private void cloud(Narration n, Draft d, java.util.Set<String> only, boolean again, int mood) {
+        if (!Typecast.hasKey(this)) { askKey(); return; }
+        final Typecast.Voice v = Typecast.Voice.of(prefs.getString("cloudVoice", null));
+        if (v == null) { cloudVoices(); return; }
+        final float tempo = phoneRate();
+        final File dir = new File(getFilesDir(), mood == 0 ? Typecast.folder(v, tempo) : "narration-cloud-mood");
+        final java.util.Set<String> files = new java.util.HashSet<>(), texts = new java.util.HashSet<>();
+        int cost = 0;
+        for (Draft.Item t : d.items) {
+            if (t.ko.isEmpty() || (only == null ? n.kept(t.file) : !only.contains(t.file))) continue;
+            files.add(t.file);
+            File f = n.made.get(t.file);
+            boolean have = !again && f != null && dir.equals(f.getParentFile());
+            if (!have && texts.add(t.ko)) cost += t.ko.length();
+        }
+        if (files.isEmpty()) { status("만들 대사가 없습니다", Ui.OK); return; }
+        final int need = cost;
+        final Typecast[] tc = new Typecast[1];
+        player.stop();
+        work("남은 크레딧을 확인하는 중…", false, () -> (tc[0] = Typecast.open(this)).check(), () -> {
+            cloudLeft = tc[0].left;
+            show(2);
+            new AlertDialog.Builder(this).setTitle(v.name + "(으)로 만들기")
+                    .setMessage(String.format(Locale.ROOT, "대사 %d줄, 크레딧 약 %,d\n남은 크레딧 %,d", files.size(), need, cloudLeft)
+                            + (need > cloudLeft ? "\n\n남은 만큼만 만들고 멈춥니다. 추가 요금은 생기지 않게 합니다." : ""))
+                    .setNegativeButton("취소", null).setPositiveButton("만들기", (x, w) -> cloudRun(n, d, v, tempo, dir, files, again, mood)).show();
+        });
+    }
+
+    private void cloudRun(Narration n, Draft d, Typecast.Voice v, float tempo, File dir, java.util.Set<String> files, boolean again, int mood) {
+        final Batch.Options o = new Batch.Options();
+        o.exactLength = false;
+        o.tries = 1;
+        o.only = files;
+        o.again = again;
+        o.made = n::keep;
+        halt = null;
+        final Batch.Report[] rep = new Batch.Report[1];
+        final Typecast[] tc = new Typecast[1];
+        // 앞뒤 대사를 함께 알려 주면 감정을 더 잘 짐작한다
+        final Map<String, String[]> around = new HashMap<>();
+        for (int i = 0; i < d.items.size(); i++) around.putIfAbsent(d.items.get(i).ko.trim(), new String[]{near(d, i, -1), near(d, i, 1)});
+        work("준비하는 중…", true, () -> {
+            if (!n.zip().isFile()) throw new IOException("풀어 둔 해설이 없습니다. 게임 파일을 다시 골라 주세요");
+            d.save();
+            readyFor(FAST);
+            final Typecast t = tc[0] = Typecast.open(this);
+            t.check();
+            rep[0] = Batch.run(n.zip(), Script.parse(d.toTsv()), new Batch.Synth() {
+                private int bad;
+
+                @Override
+                public float[] speak(String text, String voice, Wav orig) throws Exception {
+                    if (cancelled) throw new Engine.Cancelled();
+                    String[] a = around.getOrDefault(text.trim(), new String[]{"", ""});
+                    try {
+                        float[] y = t.speak(v, text, a[0], a[1], mood, tempo);
+                        bad = 0;
+                        return y;
+                    } catch (Engine.Cancelled e) {
+                        throw e;
+                    } catch (Typecast.Stop e) {
+                        halt = e.getMessage();
+                        cancelled = true;
+                        throw e;
+                    } catch (IOException e) {
+                        if (++bad >= 5) {   // 계속 안 되면 나머지도 안 된다
+                            halt = "여러 줄이 잇달아 실패해 멈췄습니다. " + why(e);
+                            cancelled = true;
+                        }
+                        throw e;
+                    }
+                }
+
+                @Override
+                public String voiceId(String voice) { return v.id + " " + v.model + " " + tempo + " " + mood; }
+
+                @Override
+                public double similarity(float[] speech, String voice) { return Double.NaN; }
+            }, o, dir, null, telling());
+        }, () -> {
+            cloudLeft = tc[0].left;
+            finished(rep[0], again);
+        });
+    }
+
+    /** 바로 앞이나 뒤의 대사. 번호가 이어지지 않으면 다른 장면이므로 비운다. */
+    private static String near(Draft d, int i, int step) {
+        int k = i + step;
+        if (k < 0 || k >= d.items.size()) return "";
+        try {
+            if (Integer.parseInt(number(d.items.get(k).file)) - Integer.parseInt(number(d.items.get(i).file)) != step) return "";
+        } catch (NumberFormatException e) {
+            return "";
+        }
+        String s = d.items.get(k).ko;
+        return s.length() > 2000 ? "" : s;
+    }
+
     private void phonePicker(LinearLayout o) {
         PhoneVoice.Kind k = PhoneVoice.Kind.of(prefs.getString("phoneVoice", null));
         ui.add(o, ui.button(k == null ? "폰 목소리 고르기" : k.label + "  ▾", k == null, v -> findPhoneVoices()), 8);
+        rateRow(o);
+    }
+
+    private void rateRow(LinearLayout o) {
         LinearLayout r = ui.row();
         for (int i = 0; i < RATES.length; i++) {
             final int x = i;
@@ -2217,7 +2434,7 @@ public final class MainActivity extends Activity {
         LinearLayout c = ui.card(page);
         boolean ok = app.engine.installed();
         c.addView(ui.title(ok ? "음성 AI 모델 설치됨" : "음성 AI 모델 설치"));
-        ui.add(c, ui.note("이 앱은 인터넷 권한이 없습니다. 모델은 브라우저로 받아서 앱에 넣어 주세요. 한 번만 하면 됩니다."), 6);
+        ui.add(c, ui.note("모델은 브라우저로 받아서 앱에 넣어 주세요. 한 번만 하면 됩니다."), 6);
         ui.add(c, ui.text("1. 허깅페이스에 로그인하고 모델 사용 조건에 동의합니다.", 15, Ui.TEXT), 12);
         ui.add(c, ui.button("모델 페이지 열기", false, v -> open(MODEL_PAGE)), 8);
         ui.add(c, ui.text("2. 파일 3개를 받습니다(모두 약 130MB).", 15, Ui.TEXT), 14);
