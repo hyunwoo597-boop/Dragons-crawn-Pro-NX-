@@ -15,6 +15,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq libjpeg-dev libpng-dev libfreetype-dev > /dev/null && bash ultra64nx/test/ci.sh
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          docker run --rm devkitpro/devkita64:latest bash -c 'P=/opt/devkitpro/portlibs/switch; N=/opt/devkitpro/devkitA64/bin/aarch64-none-elf-nm; ls $P/lib | grep -iE "curl|ssl|tls|crypto"; $P/bin/aarch64-none-elf-pkg-config --static --libs libcurl; grep "define LIBCURL_VERSION " $P/include/curl/curlver.h; $N $P/lib/libcurl.a 2>/dev/null | grep -E " U ssl(Context|Conn|Init|Create)" | sort | uniq -c; strings $P/lib/libcurl.a | grep -iE "cafile|cert|pki|verify" | sort -u | head -60; sed -n "/sslContextImportServerPki/p" /opt/devkitpro/libnx/include/switch/services/ssl.h'
   build:      # 엔진은 넣지 않은 바탕. 엔진과 목록은 ultra64nx/pack.py가 넣는다
     runs-on: ubuntu-latest
     steps:
