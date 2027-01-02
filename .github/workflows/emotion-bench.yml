@@ -1,0 +1,45 @@
+name: 감정 모델 비교
+on:
+  push:
+    branches: [voice-clone-ai]
+    paths: ['tools/bench/emo.py', 'tools/bench/EmoTool.java', '.github/workflows/emotion-bench.yml']
+permissions:
+  contents: read
+jobs:
+  listen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        m: [qwen-talker-1.7b-customvoice-Q8_0, qwen-talker-1.7b-customvoice-Q4_K_M, qwen-talker-1.7b-voicedesign-Q8_0, qwen-talker-0.6b-customvoice-Q8_0]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
+          pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -q numpy scipy soundfile onnxruntime transformers pyworld 'setuptools<81'
+          sudo apt-get install -y -qq ninja-build ffmpeg > /dev/null
+          H=https://huggingface.co
+          curl -fsSL --retry 3 -o wespeaker.onnx $H/Wespeaker/wespeaker-voxceleb-resnet34/resolve/ff1ac5bca8ef11e90662b879aa923979e0bd277b/voxceleb_resnet34.onnx
+          bash tools/bench/hq_host.sh ${{ matrix.m }}
+          PYTHONPATH=tools/bench python tools/bench/emo.py ${{ matrix.m }}
+  phone:   # 폰과 같은 ARM 칩에서 속도와 메모리
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        m: [qwen-talker-1.7b-customvoice-Q8_0, qwen-talker-1.7b-customvoice-Q4_K_M]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - run: |
+          sudo apt-get install -y -qq ninja-build clang > /dev/null
+          CC=clang CXX=clang++ bash tools/bench/hq_host.sh ${{ matrix.m }} -DGGML_NATIVE=OFF -DGGML_CPU_ARM_ARCH=armv8.2-a+fp16+dotprod
+          for s in 1 2 3; do printf 'sohee\t몹시 화가 나서 크게 호통친다.\t어둠이 내리면 성문이 닫힌다. 그 전에 반드시 돌아와야 한다.\t%s\t200\to%s.wav\n' $s $s; done | java -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -cp o EmoTool "$PWD/h/libvchq.so" ${{ matrix.m }}.gguf tok.gguf | sed 's/^/OUT ${{ matrix.m }} /'

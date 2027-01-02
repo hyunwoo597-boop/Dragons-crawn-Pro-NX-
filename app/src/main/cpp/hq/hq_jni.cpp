@@ -32,6 +32,24 @@ void fail(JNIEnv * env) {
     const char * m = qt_last_error();
     env->ThrowNew(env->FindClass("java/io/IOException"), m && *m ? m : "HQ engine error");
 }
+
+jfloatArray run(JNIEnv * env, jlong h, qt_tts_params & p) {
+    p.cancel = stop;
+    // 조각조각 이어서 푼다. 한꺼번에 풀면 조각마다 앞의 144칸을 다시 풀어 몇 배로 느려진다
+    std::vector<float> pcm;
+    p.on_chunk = chunk;
+    p.on_chunk_user_data = &pcm;
+    g_done = 0;
+    qt_audio a;
+    std::memset(&a, 0, sizeof a);
+    const qt_status st = qt_synthesize(reinterpret_cast<qt_context *>(h), &p, &a);
+    if (st == QT_STATUS_CANCELLED || g_cancel.load()) { qt_audio_free(&a); return nullptr; }
+    if (st != QT_STATUS_OK) { fail(env); return nullptr; }
+    qt_audio_free(&a);
+    jfloatArray o = env->NewFloatArray((jsize) pcm.size());
+    if (o) env->SetFloatArrayRegion(o, 0, (jsize) pcm.size(), pcm.data());
+    return o;
+}
 }
 
 extern "C" {
@@ -100,21 +118,22 @@ JNIEXPORT jfloatArray JNICALL Java_kr_voicecloneai_HqNative_speak(JNIEnv * env, 
         p.ref_T = v[2];
         p.ref_text = s.c_str();
     }
-    p.cancel = stop;
-    // 조각조각 이어서 푼다. 한꺼번에 풀면 조각마다 앞의 144칸을 다시 풀어 몇 배로 느려진다
-    std::vector<float> pcm;
-    p.on_chunk = chunk;
-    p.on_chunk_user_data = &pcm;
-    g_done = 0;
-    qt_audio a;
-    std::memset(&a, 0, sizeof a);
-    const qt_status st = qt_synthesize(reinterpret_cast<qt_context *>(h), &p, &a);
-    if (st == QT_STATUS_CANCELLED || g_cancel.load()) { qt_audio_free(&a); return nullptr; }
-    if (st != QT_STATUS_OK) { fail(env); return nullptr; }
-    qt_audio_free(&a);
-    jfloatArray o = env->NewFloatArray((jsize) pcm.size());
-    if (o) env->SetFloatArrayRegion(o, 0, (jsize) pcm.size(), pcm.data());
-    return o;
+    return run(env, h, p);
+}
+
+// 모델에 든 목소리로, 지시한 대로 말한다.
+JNIEXPORT jfloatArray JNICALL Java_kr_voicecloneai_HqNative_act(JNIEnv * env, jclass, jlong h, jbyteArray speaker, jbyteArray instruct,
+                                                                jbyteArray text, jlong seed, jint frames) {
+    const std::string v = str(env, speaker), i = str(env, instruct), t = str(env, text);
+    qt_tts_params p;
+    qt_tts_default_params(&p);
+    p.text = t.c_str();
+    p.lang = "korean";
+    p.seed = seed;
+    p.max_new_tokens = frames;
+    if (!v.empty()) p.speaker = v.c_str();
+    if (!i.empty()) p.instruct = i.c_str();
+    return run(env, h, p);
 }
 
 }  // extern "C"

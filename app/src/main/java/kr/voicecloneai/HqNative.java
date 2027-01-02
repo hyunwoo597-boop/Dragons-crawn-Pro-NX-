@@ -15,4 +15,6 @@ public final class HqNative {
     public static native int[] extract(long h, float[] pcm, boolean speakerOnly) throws IOException;
     /** 취소하면 null. */
     public static native float[] speak(long h, int[] voice, byte[] said, byte[] text, long seed, int frames) throws IOException;
+    /** 모델에 든 목소리(speaker, 예: sohee)로, 지시(instruct)대로 말한다. 목소리를 새로 지어내는 모델이면 speaker를 비운다. 취소하면 null. */
+    public static native float[] act(long h, byte[] speaker, byte[] instruct, byte[] text, long seed, int frames) throws IOException;
 }
