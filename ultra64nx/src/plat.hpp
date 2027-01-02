@@ -16,5 +16,7 @@ struct Font { const uint8_t* data; size_t size; int index; }; std::vector<Font> 
 int installed(uint64_t tid, std::string& version);       // 1 설치됨, 0 아님, -1 알 수 없음
 bool enough_memory(); uint64_t host_title();             // 지금 홈브루를 열고 있는 게임
 int64_t free_space(bool nand); void install(const Package& p, const GameInfo& g, bool nand, const Progress& pr);
+struct Online { Online(); ~Online(); };                  // 살아 있는 동안 인터넷을 쓸 수 있다. 연결이 없으면 Fail
+std::string feed(), self(); void drop_data();            // 업데이트 주소, 이 앱의 파일, 앱 파일을 바꾸기 전에 놓아 주기
 bool launch(const std::string& nro, const std::string& rom); bool keyboard(const std::string& head, std::string& text); void busy(bool on);
 }

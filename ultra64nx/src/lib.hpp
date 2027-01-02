@@ -5,17 +5,23 @@
 #include <mutex>
 #include "bytes.hpp"
 #include "nsp.hpp"
+#ifndef APP_VERSION
+#define APP_VERSION "0.0.0"      // 빌드할 때 정한다 (CMakeLists.txt)
+#endif
 struct OwnPatch { std::string name, base, why; std::vector<std::string> files; std::vector<uint32_t> to; std::vector<std::pair<uint32_t, uint8_t>> mark; };   // 개인용에만 들어 있는 패치. files를 차례로 입히고 to는 그때마다의 결과 검사값
-struct Game { std::string id, engine, title, version, note, tip, cover; uint64_t tid = 0; std::vector<uint32_t> sizes; bool options = false; uint32_t flags = 0; std::vector<std::string> alias; std::vector<std::pair<std::string, std::string>> pad; OwnPatch patch; };
-struct Catalog { std::vector<Game> games; std::string version, source, filter; bool personal = false; const Game* find(const std::string& id) const; };
-Catalog load_catalog();
+struct Item { std::string name, sha; uint32_t size = 0; };       // 인터넷으로 받는 파일 하나
+struct Game { std::string id, engine, title, version, note, tip, cover, needs, raw; Item main, npdm;      // needs: 필요한 앱 버전, raw: 받은 글 그대로, main·npdm: 업데이트로 받은 엔진 (이름이 비었으면 들어 있는 것)
+    uint64_t tid = 0; std::vector<uint32_t> sizes; bool options = false; uint32_t flags = 0; std::vector<std::string> alias; std::vector<std::pair<std::string, std::string>> pad; OwnPatch patch; };
+struct Catalog { std::vector<Game> games; std::string source, filter, app; int format = 1; Item base; bool personal = false; const Game* find(const std::string& id) const; };
+Catalog parse_catalog(const Bytes& text); Catalog load_catalog();       // load: 들어 있는 목록 위에 업데이트로 받은 것을 얹는다
+bool newer(const std::string& a, const std::string& b); bool safe_name(const std::string& n); std::string games_dir(); std::string sha_hex(const Bytes& b);
 struct Rom { std::string path, inner, file; uint32_t size = 0; const Game* game = nullptr; bool korean = false; std::string where; };      // inner: zip 안의 이름
 struct Found { std::vector<Rom> roms; int unknown = 0; };
 Found scan_roms(const Catalog& c);
 struct PatchFile { std::string path, name; };
 std::vector<PatchFile> list_patches();
 struct Setup { std::string patch = "auto", title, res = "720", wide = "0", fx = "", where = "sd"; };     // patch: auto, none 또는 패치 파일 이름
-class Settings { public: void load(); void save() const; Setup get(const Game& g) const; void set(const Game& g, const Setup& s); private: std::map<std::string, std::string> v; };
+class Settings { public: void load(); void save() const; Setup get(const Game& g) const; void set(const Game& g, const Setup& s); std::string flag(const std::string& k) const; void flag(const std::string& k, const std::string& x); private: std::map<std::string, std::string> v; };
 const PatchFile* chosen_patch(const Game& g, const Setup& s, const std::vector<PatchFile>& files);      // 패치 폴더에서 쓸 파일. 없으면 nullptr (들어 있는 패치를 쓰거나 안 쓴다)
 std::string load_filter(const Catalog& c, std::string& name);    // 쓸 수 있는 필터 본체. 없으면 빈 글이고 name에 까닭
 Keys load_keys(std::string& note);

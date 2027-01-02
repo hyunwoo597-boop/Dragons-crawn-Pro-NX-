@@ -22,3 +22,9 @@ Bytes nso_to_nro(const Bytes& m, const Bytes& icon, const Bytes& nacp) {     // 
     memset(&o[0x10], 0, 0x70); memcpy(&o[0x10], "NRO0", 4); p32(&o[0x18], size); for (int i = 0; i < 3; i++) { p32(&o[0x20 + i * 8], at[i]); p32(&o[0x24 + i * 8], len[i]); } p32(&o[0x38], bss); memcpy(&o[0x40], &m[0x40], 0x20);
     Bytes a(0x38); memcpy(&a[0], "ASET", 4); p64(&a[8], 0x38); p64(&a[0x10], icon.size()); p64(&a[0x18], 0x38 + icon.size()); p64(&a[0x20], nacp.size()); p64(&a[0x28], 0x38 + icon.size() + nacp.size()); p64(&a[0x30], 0); o.insert(o.end(), a.begin(), a.end()); o.insert(o.end(), icon.begin(), icon.end()); o.insert(o.end(), nacp.begin(), nacp.end()); return o;
 }
+Bytes nro_new_code(const Bytes& base, const Bytes& mine) {
+    struct Part { size_t at, n; }; auto body = [](const Bytes& f) { const size_t n = f.size() > 0x80 && !memcmp(&f[0x10], "NRO0", 4) ? g32(&f[0x18]) : 0; if (!n || f.size() < n + 0x38 || memcmp(&f[n], "ASET", 4)) throw Fail("앱 파일이 이상합니다."); return n; };
+    auto part = [](const Bytes& f, size_t n, int k) { const uint64_t a = g64(&f[n + 8 + k * 16]), s = g64(&f[n + 16 + k * 16]); if (a > f.size() || s > f.size() || n + a + s > f.size()) throw Fail("앱 파일이 이상합니다."); return Part{size_t(n + a), size_t(s)}; };
+    const size_t b = body(base), m = body(mine); const Part icon = part(mine, m, 0), nacp = part(base, b, 1), data = part(mine, m, 2); if (!data.n || nacp.n != 0x4000) throw Fail("앱 파일이 이상합니다."); const size_t at = align(0x38 + icon.n + nacp.n, 16);
+    Bytes o(base.begin(), base.begin() + b); o.resize(b + at); uint8_t* h = &o[b]; memcpy(h, "ASET", 4); p64(h + 8, 0x38); p64(h + 16, icon.n); p64(h + 24, 0x38 + icon.n); p64(h + 32, nacp.n); p64(h + 40, at); p64(h + 48, data.n); memcpy(h + 0x38, &mine[icon.at], icon.n); memcpy(h + 0x38 + icon.n, &base[nacp.at], nacp.n); o.insert(o.end(), mine.begin() + data.at, mine.begin() + data.at + data.n); return o;
+}

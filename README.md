@@ -17,6 +17,8 @@ N64ModernRuntime + GLideN64를 닌텐도 스위치 홈브루로 묶은 실행 �
 
 - `src/` 프로그램. `plat_switch.cpp`와 `title.c`만 스위치 전용이고 나머지는 PC에서도 돕니다
 - `test/app.sh` PC에서 단추 차례대로 눌러 화면을 그림으로 남기는 시험, `test/ci.sh` 웹판 제작기와 결과가 같은지 보는 시험
+- 온라인 업데이트: `src/update.cpp`, `src/net_curl.cpp`. 새로 지원하는 게임의 엔진, 고친 엔진, 앱 코드를 이 저장소의 `ultra64nx-update` 가지에서 받습니다. 인증서를 확인하고, 목록에 적힌 확인값(SHA-256)과 다르면 쓰지 않습니다. 롬과 한글 패치는 다루지 않습니다
+- 새 게임이나 새 엔진을 올리는 차례: `nsptool/games.json`과 `alias.json` 고치기 -> 엔진 빌드 -> (앱이 바뀌면 `CMakeLists.txt`의 버전 올리고 빌드) -> `publish.py 앱버전 바탕.nro 엔진폴더 출력폴더` -> 출력폴더를 `ultra64nx-update` 가지에 커밋
 - `pack.py` 빌드한 바탕 NRO에 게임별 엔진과 목록을 넣는 도구. 오우거배틀 64 엔진의 소스는 `ob64-engine` 가지에 있습니다
 
 ## 라이선스
@@ -26,4 +28,4 @@ N64ModernRuntime + GLideN64를 닌텐도 스위치 홈브루로 묶은 실행 �
 - N64Recomp/N64ModernRuntime (GPL-3.0), N64Recomp (MIT), sljit (BSD-2-Clause)
 - lfarroco/ogre-battle-64-recomp (런타임 패치), Trinalord777/DK64Recomp-NX (스위치 계층, GPL-3.0)
 - gonetz/GLideN64 (GPL-2.0), ares의 RSP 벡터 연산 (ISC), sse2neon (MIT)
-- 울트라64NX가 쓰는 라이브러리: libnx (ISC), FreeType (FTL), libjpeg-turbo (IJG/BSD), libpng, zlib, bzip2
+- 울트라64NX가 쓰는 라이브러리: libnx (ISC), FreeType (FTL), libjpeg-turbo (IJG/BSD), curl, libpng, zlib, bzip2

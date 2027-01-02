@@ -7,3 +7,6 @@ n = bytearray(0x600); n[:4] = b'META'; struct.pack_into('<I', n, 0x70, 0x80); st
 P
 $D/core nsp $D/e $D/rom $D/icon - - $D/keys $D/a; node ref.js $D/e $D/rom $D/icon - - $D/keys $D/b; cmp $D/a $D/b && echo "NSP 같음"
 g++ -std=c++20 -O2 -Wall $(pkg-config --cflags freetype2) image_test.cpp ../src/image.cpp ../src/gfx.cpp ../src/bytes.cpp -o $D/img -ljpeg -lpng -lfreetype; $D/img
+# 인터넷: 들어 있는 인증 기관 목록만으로 GitHub에서 받아지는지, 가짜 인증서와 http는 막는지
+cd ..; U=https://raw.githubusercontent.com/hyunwoo597-boop/Dragons-crawn-Pro-NX-/native-engine/LICENSE; curl -sS --cacert ca.pem --capath /nonexistent -o $D/l $U && cmp $D/l ../LICENSE && echo "인증 기관 목록 맞음"
+g++ -std=c++20 -O2 -Wall test/net_test.cpp src/net_curl.cpp src/bytes.cpp -o $D/net -lcurl; $D/net $U ../LICENSE; openssl req -x509 -newkey rsa:2048 -nodes -keyout $D/k -out $D/c -days 2 -subj /CN=localhost 2>/dev/null; openssl s_server -quiet -accept 4443 -key $D/k -cert $D/c -www & sleep 1; $D/net -https://localhost:4443/; $D/net -http://raw.githubusercontent.com/; $D/net -$U.none; kill %1

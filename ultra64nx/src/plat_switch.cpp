@@ -12,9 +12,11 @@ static void log(const char* f, auto... a) { if (FILE* o = fopen((ROOT + "/log.tx
 static std::string code(Result rc) { char t[40]; snprintf(t, sizeof t, "%04d-%04d", 2000 + R_MODULE(rc), R_DESCRIPTION(rc)); return t; }
 [[noreturn]] static void stop(const std::string& what, Result rc) { log("실패: %s %s (0x%x)", what.c_str(), code(rc).c_str(), rc); throw Fail(what + "\n오류 번호 " + code(rc)); }
 static void must(Result rc, const char* what) { if (R_FAILED(rc)) stop(what, rc); }
+std::string net_ca() { return "romfs:/ca.pem"; }
+extern "C" { extern char** __system_argv; extern int __system_argc; }
 namespace plat {
 bool init(std::string& e) {
-    mkdir("sdmc:/switch", 0777); mkdir(ROOT.c_str(), 0777); for (const char* d : {"/roms", "/patches", "/covers", "/filter"}) mkdir((ROOT + d).c_str(), 0777); remove((ROOT + "/log.txt").c_str()); const u32 v = hosversionGet(); log("울트라64NX 시작. 펌웨어 %u.%u.%u, 실행 방식 %d", HOSVER_MAJOR(v), HOSVER_MINOR(v), HOSVER_MICRO(v), (int)appletGetAppletType());
+    mkdir("sdmc:/switch", 0777); mkdir(ROOT.c_str(), 0777); for (const char* d : {"/roms", "/patches", "/covers", "/filter", "/games"}) mkdir((ROOT + d).c_str(), 0777); remove((ROOT + "/log.txt").c_str()); const u32 v = hosversionGet(); log("울트라64NX 시작. 펌웨어 %u.%u.%u, 실행 방식 %d", HOSVER_MAJOR(v), HOSVER_MINOR(v), HOSVER_MICRO(v), (int)appletGetAppletType());
     make_random = [](uint8_t* d, size_t n) { randomGet(d, n); }; Result rc = romfsInit(); if (R_FAILED(rc)) { e = "romfs"; log("romfs 0x%x", rc); return false; }
     rc = plInitialize(PlServiceType_User); if (R_FAILED(rc)) { log("글꼴 0x%x", rc); return false; } rc = nsInitialize(); ns_ok = R_SUCCEEDED(rc); if (!ns_ok) log("ns 0x%x", rc);
     padConfigureInput(1, HidNpadStyleSet_NpadStandard); padInitializeDefault(&pad); padRepeaterInitialize(&rep, 24, 6); hidInitializeTouchScreen(); rc = framebufferCreate(&fb, nwindowGetDefault(), 1280, 720, PIXEL_FORMAT_RGBA_8888, 2); if (R_FAILED(rc)) { log("화면 0x%x", rc); return false; } framebufferMakeLinear(&fb); fb_on = true; return true;
@@ -55,7 +57,14 @@ void install(const Package& p, const GameInfo& g, bool nand, const Progress& pr)
         must(ncmContentMetaDatabaseSet(&s.db, &key, &m, sizeof m), "게임 목록에 올리지 못했습니다"); listed = true; must(ncmContentMetaDatabaseCommit(&s.db), "게임 목록을 저장하지 못했습니다"); must(title_push_record(g.tid, &key, id), "홈 메뉴에 올리지 못했습니다"); title_refresh(g.tid); log("설치 끝"); pr(1);
     } catch (...) { for (int i = 0; i < 3; i++) if (made[i]) ncmContentStorageDeletePlaceHolder(&s.cs, &ph[i]); if (listed) { ncmContentMetaDatabaseRemove(&s.db, &key); ncmContentMetaDatabaseCommit(&s.db); } for (int i = 0; i < 3; i++) if (put[i]) ncmContentStorageDelete(&s.cs, &cid[i]); throw; }
 }
-bool launch(const std::string& nro, const std::string& rom) { if (!envHasNextLoad()) return false; const Result rc = envSetNextLoad(nro.c_str(), (nro + " " + rom).c_str()); log("바로 하기 %s 0x%x", nro.c_str(), rc); return R_SUCCEEDED(rc); }
+Online::Online() {
+    NifmInternetConnectionStatus st{}; NifmInternetConnectionType ty{}; u32 bars = 0; Result rc = nifmInitialize(NifmServiceType_User); if (R_SUCCEEDED(rc)) { rc = nifmGetInternetConnectionStatus(&ty, &bars, &st); nifmExit(); } if (R_FAILED(rc) || st != NifmInternetConnectionStatus_Connected) { log("인터넷 연결 없음 0x%x %d", rc, (int)st); throw Fail("인터넷에 연결돼 있지 않습니다.\n스위치의 인터넷 설정을 확인해 주세요."); }
+    rc = socketInitializeDefault(); if (R_FAILED(rc)) stop("인터넷 기능을 켜지 못했습니다", rc);
+}
+Online::~Online() { socketExit(); }
+std::string feed() { return "https://raw.githubusercontent.com/hyunwoo597-boop/Dragons-crawn-Pro-NX-/ultra64nx-update/"; }
+std::string self() { const std::string p = __system_argc > 0 && __system_argv[0] ? __system_argv[0] : ""; return p.size() > 4 && p.substr(p.size() - 4) == ".nro" ? p : ROOT + "/Ultra64NX.nro"; } void drop_data() { romfsExit(); }
+bool launch(const std::string& nro, const std::string& rom) { if (!envHasNextLoad()) return false; const Result rc = envSetNextLoad(nro.c_str(), (rom.empty() ? "\"" + nro + "\"" : nro + " " + rom).c_str()); log("바로 하기 %s 0x%x", nro.c_str(), rc); return R_SUCCEEDED(rc); }
 bool keyboard(const std::string& head, std::string& text) { SwkbdConfig k; if (R_FAILED(swkbdCreate(&k, 0))) return false; swkbdConfigMakePresetDefault(&k); swkbdConfigSetHeaderText(&k, head.c_str()); swkbdConfigSetInitialText(&k, text.c_str()); swkbdConfigSetStringLenMax(&k, 40); char t[256] = {}; const Result rc = swkbdShow(&k, t, sizeof t); swkbdClose(&k); if (R_FAILED(rc)) return false; text = t; return true; }
 void busy(bool on) { appletSetAutoSleepDisabled(on); appletSetCpuBoostMode(on ? ApmCpuBoostMode_FastLoad : ApmCpuBoostMode_Normal); if (on) appletLockExit(); else appletUnlockExit(); }      // 작업 중에는 저절로 잠들거나 꺼지지 않게 한다
 }

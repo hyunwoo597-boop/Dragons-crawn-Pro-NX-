@@ -68,16 +68,31 @@ static Bytes load_rom(const Rom& r) {
 }
 // ---- 게임 목록 ----
 static std::vector<std::string> split(const std::string& s, char c) { std::vector<std::string> v; size_t p = 0; while (p <= s.size()) { size_t e = s.find(c, p); if (e == std::string::npos) e = s.size(); if (e > p) v.push_back(s.substr(p, e - p)); p = e + 1; } return v; }
-Catalog load_catalog() {
-    const Bytes b = read_file(plat::data() + "/games.txt"); Catalog c; Game* g = nullptr;
+bool newer(const std::string& a, const std::string& b) { int x[3] = {}, y[3] = {}; sscanf(a.c_str(), "%d.%d.%d", x, x + 1, x + 2); sscanf(b.c_str(), "%d.%d.%d", y, y + 1, y + 2); for (int i = 0; i < 3; i++) if (x[i] != y[i]) return x[i] > y[i]; return false; }
+bool safe_name(const std::string& n) { if (n.empty() || n.size() > 80 || n[0] == '.') return false; for (char c : n) if (!isalnum((unsigned char)c) && c != '.' && c != '_' && c != '-') return false; return true; }      // 받은 이름이 다른 폴더를 가리키지 못하게 한다
+std::string sha_hex(const Bytes& b) { uint8_t h[32]; sha256(b.data(), b.size(), h); return hex(h, 32); }
+std::string games_dir() { return plat::root() + "/games"; }
+Catalog parse_catalog(const Bytes& b) {
+    Catalog c; Game* g = nullptr; auto item = [](const std::string& v) { const auto p = split(v, '|'); Item i; if (p.size() == 3 && safe_name(p[0]) && p[2].size() == 64) { i.name = p[0]; i.size = uint32_t(strtoul(p[1].c_str(), nullptr, 10)); i.sha = p[2]; } return i; };
     for (const std::string& l : split(std::string(b.begin(), b.end()), '\n')) {
-        if (l[0] == '[') { c.games.emplace_back(); g = &c.games.back(); g->id = l.substr(1, 4); continue; } const size_t q = l.find('='); if (q == std::string::npos) continue; const std::string k = l.substr(0, q), v = l.substr(q + 1);
-        if (!g) { if (k == "version") c.version = v; else if (k == "source") c.source = v; else if (k == "filter") c.filter = v; else if (k == "personal") c.personal = v == "1"; continue; }
+        if (l[0] == '[') { c.games.emplace_back(); g = &c.games.back(); g->id = l.substr(1, 4); g->raw = l + "\n"; continue; } const size_t q = l.find('='); if (q == std::string::npos) continue; const std::string k = l.substr(0, q), v = l.substr(q + 1); if (g) g->raw += l + "\n";
+        if (!g) { if (k == "format") c.format = atoi(v.c_str()); else if (k == "app") c.app = v; else if (k == "app.file") c.base = item(v); else if (k == "source") c.source = v; else if (k == "filter") c.filter = v; else if (k == "personal") c.personal = v == "1"; continue; }
         auto num = [&](const std::string& s, int base = 10) { return strtoull(s.c_str(), nullptr, base); };
-        if (k == "engine") g->engine = v; else if (k == "title") g->title = v; else if (k == "version") g->version = v; else if (k == "note") g->note = v; else if (k == "tip") g->tip = v; else if (k == "cover") g->cover = v; else if (k == "tid") g->tid = num(v, 16); else if (k == "size") g->sizes.push_back(num(v)); else if (k == "options") g->options = v == "1"; else if (k == "flags") g->flags = num(v); else if (k == "alias") g->alias = split(v, ',');
+        if (k == "engine") g->engine = v; else if (k == "needs") g->needs = v; else if (k == "file.main") g->main = item(v); else if (k == "file.npdm") g->npdm = item(v); else if (k == "title") g->title = v; else if (k == "version") g->version = v; else if (k == "note") g->note = v; else if (k == "tip") g->tip = v; else if (k == "cover") g->cover = v; else if (k == "tid") g->tid = num(v, 16); else if (k == "size") g->sizes.push_back(num(v)); else if (k == "options") g->options = v == "1"; else if (k == "flags") g->flags = num(v); else if (k == "alias") g->alias = split(v, ',');
         else if (k == "pad") { const size_t t = v.find('|'); g->pad.push_back({v.substr(0, t), v.substr(t + 1)}); } else if (k == "patch.name") g->patch.name = v; else if (k == "patch.base") g->patch.base = v; else if (k == "patch.why") g->patch.why = v; else if (k == "patch.file") g->patch.files.push_back(v); else if (k == "patch.to") g->patch.to.push_back(num(v)); else if (k == "patch.mark") for (auto& m : split(v, ',')) g->patch.mark.push_back({uint32_t(num(m)), uint8_t(num(m.substr(m.find(':') + 1)))});
     }
-    if (c.games.empty()) throw Fail("프로그램 파일이 손상됐습니다"); return c;
+    for (auto& x : c.games) if (!safe_name(x.engine) || x.id.size() != 4 || x.title.empty() || !x.tid || x.sizes.empty()) throw Fail("게임 목록이 손상됐습니다");
+    return c;
+}
+Catalog load_catalog() {
+    Catalog c = parse_catalog(read_file(plat::data() + "/games.txt")); if (c.games.empty()) throw Fail("프로그램 파일이 손상됐습니다");
+    for (auto& n : files_in(games_dir())) { Bytes b; if (ext(n) != ".txt" || !try_read(games_dir() + "/" + n, b)) continue;
+        try { Catalog u = parse_catalog(b); for (Game& x : u.games) { auto whole = [](const Item& i) { uint64_t size = 0; return !i.name.empty() && is_file(games_dir() + "/" + i.name, &size) && size == i.size; }; if (newer(x.needs, APP_VERSION) || !whole(x.main) || !whole(x.npdm)) continue;
+            auto g = std::find_if(c.games.begin(), c.games.end(), [&](const Game& y) { return y.id == x.id; }); if (g == c.games.end()) { c.games.push_back(x); continue; } if (!newer(x.version, g->version)) continue; x.cover = g->cover; x.flags = g->flags; x.patch = g->patch; *g = x; } } catch (const Fail&) {} }       // 본인이 넣은 표지와 패치는 그대로 이어 쓴다
+    return c;
+}
+static Bytes engine_file(const Game& g, const Item& i, const char* kind) {
+    if (i.name.empty()) return read_file(plat::data() + "/" + g.engine + kind); const Bytes b = read_file(games_dir() + "/" + i.name); if (sha_hex(b) != i.sha) { remove((games_dir() + "/" + g.id + ".txt").c_str()); throw Fail("업데이트로 받은 파일이 손상됐습니다.\n업데이트에서 다시 받아 주세요."); } return b;
 }
 // ---- 사용자의 파일과 설정 ----
 std::vector<PatchFile> list_patches() { std::vector<PatchFile> v; for (const std::string& d : {plat::root() + "/patches"}) for (auto& n : files_in(d)) { const std::string x = ext(n); if (x == ".xdelta" || x == ".bps" || x == ".ips" || x == ".vcdiff") v.push_back({d + "/" + n, n}); } return v; }
@@ -88,6 +103,8 @@ const PatchFile* chosen_patch(const Game& g, const Setup& s, const std::vector<P
 void Settings::load() { Bytes b; if (try_read(plat::root() + "/settings.txt", b)) for (auto& l : split(std::string(b.begin(), b.end()), '\n')) { const size_t q = l.find('='); if (q != std::string::npos) v[l.substr(0, q)] = l.substr(q + 1); } }
 void Settings::save() const { std::string s; for (auto& [k, x] : v) s += k + "=" + x + "\n"; const Bytes b(s.begin(), s.end()); try { write_file(plat::root() + "/settings.txt", {&b}); } catch (const std::exception&) {} }
 Setup Settings::get(const Game& g) const { Setup s; auto f = [&](const char* k, std::string& o) { auto i = v.find(g.id + "." + k); if (i != v.end()) o = i->second; }; s.title = g.title; f("patch", s.patch); f("title", s.title); f("res", s.res); f("wide", s.wide); f("fx", s.fx); if (auto i = v.find("where"); i != v.end()) s.where = i->second; return s; }
+std::string Settings::flag(const std::string& k) const { auto i = v.find(k); return i == v.end() ? "" : i->second; }
+void Settings::flag(const std::string& k, const std::string& x) { v[k] = x; save(); }
 void Settings::set(const Game& g, const Setup& s) { auto f = [&](const char* k, const std::string& o, const std::string& def) { if (o == def) v.erase(g.id + "." + k); else v[g.id + "." + k] = o; }; f("patch", s.patch, "auto"); f("title", s.title, g.title); f("res", s.res, "720"); f("wide", s.wide, "0"); f("fx", s.fx, ""); v["where"] = s.where; save(); }
 std::string load_filter(const Catalog& c, std::string& name) {
     std::string path; for (auto& n : files_in(plat::root() + "/filter")) { const std::string x = ext(n); if (x == ".glsl" || x == ".glslp" || x == ".slang") { path = plat::root() + "/filter/" + n; name = n; if (x == ".glsl") break; } } if (path.empty() && !c.filter.empty()) { path = plat::data() + "/" + c.filter; name = c.filter; } if (path.empty()) { name = ""; return ""; }
@@ -112,7 +129,7 @@ void Job::go() {
     if (work == Work::Run && !plat::enough_memory()) throw Fail("앨범에서 연 홈브루 메뉴로는 실행할 수 없습니다.\nR 버튼을 누른 채 게임을 실행해서 열어 주세요.\n설치와 NSP 저장은 지금도 됩니다.");
     // 바로 하기: 지난번과 같은 재료면 만들어 둔 것을 그대로 쓴다
     const std::string run_nro = R + "/run/" + g.engine + ".nro", run_rom = R + "/run/" + g.engine + ".z64", stamp = R + "/run/" + g.engine + ".txt"; std::string key;
-    if (work == Work::Run) { struct stat s{}; stat(rom.path.c_str(), &s); struct stat t{}; if (pf) stat(pf->path.c_str(), &t); key = cat->version + "|" + g.version + "|" + rom.path + "|" + rom.inner + "|" + std::to_string(s.st_size) + "|" + std::to_string((long long)s.st_mtime) + "|" + (pf ? pf->name + "|" + std::to_string((long long)t.st_mtime) + "|" + std::to_string(t.st_size) : use_own ? "own" : "none") + "|" + std::to_string(allow) + "|" + std::to_string(crc32_of((const uint8_t*)(conf + filter).data(), conf.size() + filter.size()));
+    if (work == Work::Run) { struct stat s{}; stat(rom.path.c_str(), &s); struct stat t{}; if (pf) stat(pf->path.c_str(), &t); key = std::string(APP_VERSION) + "|" + g.version + "|" + rom.path + "|" + rom.inner + "|" + std::to_string(s.st_size) + "|" + std::to_string((long long)s.st_mtime) + "|" + (pf ? pf->name + "|" + std::to_string((long long)t.st_mtime) + "|" + std::to_string(t.st_size) : use_own ? "own" : "none") + "|" + std::to_string(allow) + "|" + std::to_string(crc32_of((const uint8_t*)(conf + filter).data(), conf.size() + filter.size()));
         Bytes old; if (try_read(stamp, old) && std::string(old.begin(), old.end()) == key && is_file(run_nro) && is_file(run_rom)) { out = run_nro; note = run_rom; return; } }
     say("롬을 읽는 중", .02f); Bytes raw = load_rom(rom), made; bool ko = false; const uint32_t crc = crc32_of(raw.data(), raw.size());
     if (pf) {       // 사용자가 넣은 패치. 들어 있는 첫 패치 위에 덧입히는 것이면 그것부터 적용한다
@@ -126,11 +143,11 @@ void Job::go() {
         else try { made = raw; for (size_t i = k; i < n; i++) { Patched r = patch_apply(own_file(i), made); if (!r.exact && !(n == 1 && marked(own, r.data))) throw Fail("이 롬에 맞지 않습니다"); made = std::move(r.data); } ko = true; } catch (const Fail&) { if (allow & 2) made = raw; else throw Ask{own.name + "\n\n" + (own.why.empty() ? "이 롬에는 들어 있는 한글 패치가 맞지 않습니다." : own.why) + "\n패치 없이 원본 그대로 계속할까요?", 2}; }
     } else made = std::move(raw);
     Bytes().swap(raw); if (!normalize_rom(made) || rom_id(&made[0]) != g.id) throw Fail("패치 결과가 " + g.title + " 롬이 아닙니다"); if (std::find(g.sizes.begin(), g.sizes.end(), made.size()) == g.sizes.end()) throw Fail("롬 크기가 다릅니다 (" + mb(made.size()) + ")");
-    say("엔진을 준비하는 중", .25f); const Bytes engine = nso_with_slots(read_file(D + "/" + g.engine + ".main"), filter, conf, ko ? g.flags : 0); const GameInfo info{g.tid, set.title.empty() ? g.title : set.title, "루카", g.version};
+    say("엔진을 준비하는 중", .25f); const Bytes engine = nso_with_slots(engine_file(g, g.main, ".main"), filter, conf, ko ? g.flags : 0); const GameInfo info{g.tid, set.title.empty() ? g.title : set.title, "루카", g.version};
     if (work == Work::Run) {
         mkdir((R + "/run").c_str(), 0777); remove(stamp.c_str()); { const Bytes n = nso_to_nro(engine, icon, make_nacp(info)); say("실행 준비 중", .35f); write_file(run_nro, {&n}); } write_file(run_rom, {&made}, [&](float p) { progress = .4f + p * .58f; }); const Bytes k(key.begin(), key.end()); write_file(stamp, {&k}); out = run_nro; note = run_rom; return;
     }
-    say("설치할 파일을 만드는 중", .3f); const Package p = build_package(info, icon, engine, read_file(D + "/" + g.engine + ".npdm"), made, keys, [&](float q) { progress = .3f + q * .35f; }); Bytes().swap(made); uint64_t total = 0; for (auto* n : nsp_order(p)) total += n->data.size();
+    say("설치할 파일을 만드는 중", .3f); const Package p = build_package(info, icon, engine, engine_file(g, g.npdm, ".npdm"), made, keys, [&](float q) { progress = .3f + q * .35f; }); Bytes().swap(made); uint64_t total = 0; for (auto* n : nsp_order(p)) total += n->data.size();
     if (work == Work::Install) { const bool nand = set.where == "nand"; const int64_t room = plat::free_space(nand); if (room >= 0 && uint64_t(room) < total + 0x1000000) throw Fail(std::string(nand ? "본체 저장 공간" : "SD카드") + "에 빈 공간이 모자랍니다.\n" + mb(total) + "쯤 필요합니다."); say("설치하는 중", .66f); plat::install(p, info, nand, [&](float q) { progress = .66f + q * .33f; }); progress = 1; return; }
     say("NSP를 저장하는 중", .66f); mkdir((R + "/nsp").c_str(), 0777); std::string safe; for (char c : info.title) if (!strchr("\\/:*?\"<>|", c) && (unsigned char)c >= 32) safe += c; if (safe.empty()) safe = g.id; uint8_t id[8]; for (int k = 0; k < 8; k++) id[k] = uint8_t(g.tid >> (56 - k * 8)); std::string t = hex(id, 8); for (auto& c : t) c = char(toupper(c));
     out = R + "/nsp/" + safe + " " + t + " v" + g.version + ".nsp"; const Bytes head = nsp_head(p); write_file(out, {&head, &p.prog.data, &p.control.data, &p.meta.data}, [&](float q) { progress = .66f + q * .33f; }); progress = 1;
