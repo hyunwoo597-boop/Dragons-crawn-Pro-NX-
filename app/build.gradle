@@ -30,7 +30,7 @@ android {
     sourceSets {
         main {
             assets.srcDirs += ["engine/assets"]
-            jniLibs.srcDirs += ["engine/jniLibs", "asr/jniLibs", "mt/jniLibs", "hq/jniLibs", "cb/jniLibs"]
+            jniLibs.srcDirs += ["engine/jniLibs", "asr/jniLibs", "mt/jniLibs", "hq/jniLibs", "cb/jniLibs", "cv/jniLibs"]
         }
     }
     signingConfigs {

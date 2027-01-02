@@ -1,0 +1,44 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 2f2a8a2..0fe2725 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1,7 +1,6 @@
+ cmake_minimum_required(VERSION 3.28)
+ project(cosyvoice VERSION 0.3.0 LANGUAGES C CXX)
+ 
+-set(CMAKE_INTERPROCEDURAL_OPTIMIZATION TRUE)
+ 
+ # ClangCL (clang-cl) uses the MSVC ABI, so CMake sets MSVC=TRUE even though
+ # the frontend is Clang and accepts GNU-style flags (-Wno-*, -m<isa>). Track
+@@ -87,7 +86,7 @@ add_subdirectory(src)
+ # -----------------------------------------------------------------------------
+ # Tools (Executables)
+ # -----------------------------------------------------------------------------
+-add_subdirectory(tools)
++# tools are not needed inside the app
+ 
+ option(COSYVOICE_BUILD_TESTS "Build model-backed regression tests" OFF)
+ if(COSYVOICE_BUILD_TESTS)
+@@ -97,4 +96,4 @@ endif()
+ # -----------------------------------------------------------------------------
+ # Post-Build & Installation Rules
+ # -----------------------------------------------------------------------------
+-include(cmake/Install.cmake)
++# nothing to install inside the app
+diff --git a/src/cosyvoice-model.cpp b/src/cosyvoice-model.cpp
+index 3b1ec1e..92bbaa6 100644
+--- a/src/cosyvoice-model.cpp
++++ b/src/cosyvoice-model.cpp
+@@ -614,9 +614,11 @@ cleanup:
+     worker->stop_flag.store(false, std::memory_order_release);
+ }
+ 
++std::atomic<bool> vccv_stop{ false };   // set from the app's cancel button without waiting
++
+ bool cosyvoice_model::is_stop_requested()
+ {
+-    return worker->stop_flag.load(std::memory_order_acquire);
++    return vccv_stop.load(std::memory_order_acquire) || worker->stop_flag.load(std::memory_order_acquire);
+ }
+ 
+ uint32_t cosyvoice_model::llm_get_kv_cache_len()
