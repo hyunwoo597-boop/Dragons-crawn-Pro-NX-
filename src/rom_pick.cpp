@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <sys/stat.h>
 #include <vector>
 #include <string>
 #include "plat.hpp"
@@ -49,10 +50,14 @@ static int check(const std::vector<uint8_t>& d, bool any, int& total, std::strin
     for (auto& r : rom_ranges) one(r);
     return bad;
 }
+static std::vector<std::filesystem::path> candidates(const std::string& p) {     // 폴더면 그 안의 파일들, 파일이면 그것 하나 (울트라64NX가 고른 롬)
+    std::error_code ec; std::vector<std::filesystem::path> v; struct stat s; if (!stat(p.c_str(), &s) && S_ISREG(s.st_mode)) return {p};
+    for (auto& e : std::filesystem::directory_iterator(p.back() == ':' ? p + "/" : p, ec)) v.push_back(e.path()); return v;
+}
 bool ob_pick_rom(const std::string& dir, uint64_t& hash_out, bool any_ver) {
     std::error_code ec; std::string best; int best_bad = 1000; bool any = false;
-    for (auto& e : std::filesystem::directory_iterator(dir.back() == ':' ? dir + "/" : dir, ec)) {
-        std::string p = e.path().string(), name = e.path().filename().string(), x = e.path().extension().string(); for (auto& c : x) c = tolower(c);
+    for (auto& e : candidates(dir)) {
+        std::string p = e.string(), name = e.filename().string(), x = e.extension().string(); for (auto& c : x) c = tolower(c);
         if (x != ".z64" && x != ".n64" && x != ".v64") continue;
         any = true; std::vector<uint8_t> d; std::string why; int bad = 999;
         if (read_all(p, d, why)) {

@@ -62,7 +62,7 @@ bool ob_pick_rom(const std::string& dir, uint64_t& hash_out, bool any_ver); cons
 void ob_save_commit() { plat_commit(plat_dir()); }
 std::string ob_data_dir(); std::filesystem::path ob_mod_base() { return ob_data_dir(); }
 int main(int argc, char** argv) {
-    plat_init(); const std::string dir = plat_dir(), assets = plat_asset_dir(); std::string err;
+    plat_init(); const std::string dir = plat_dir(), assets = argc > 1 && !plat_installed() ? argv[1] : plat_asset_dir(); std::string err;
     uint64_t rom_hash = 0; bool picked = false; const std::string mod = assets + "/ob64kr_game.bin";
     std::error_code ec; if (std::filesystem::exists(mod, ec)) {
         g_mod = ob_load_module(mod.c_str(), err);
