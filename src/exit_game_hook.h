@@ -38,6 +38,9 @@ void exit_game_set_handler(ExitGameHandler handler);
 void exit_game_set_clock(ExitGameClock clock);
 void exit_game_reset(void);
 
+/* PS4NX: the narrators whose voice a mod replaces (exit_game_text_name_narrators); set before the game starts. */
+void exit_game_set_narrator_voices(const unsigned char *voices);
+
 /* Whether the Exit Game row was reported selected within the last few frames. */
 void exit_game_set_selected(int selected);
 int exit_game_selected(void);

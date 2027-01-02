@@ -149,6 +149,82 @@ ExitGameTextStatus exit_game_text_patch(uint8_t *sheet, size_t size, const ExitG
     return EXIT_GAME_TEXT_UNKNOWN;
 }
 
+const int narrator_records[NARRATOR_COUNT] = {405, 407, 408, 409, 410, 411, 412};
+
+/* The sheet's records: the one at `index`, and the end of the last. 0 when it is not a whole UTF-8 sheet with that record. */
+static int walk_records(uint8_t *sheet, size_t size, uint32_t index, uint8_t **record, uint8_t **strings_end, uint8_t **sheet_end) {
+    if (size < SHEET_TABLE_OFFSET + 4 || memcmp(sheet, "FMSB", 4) || sheet[0x18] != SHEET_TYPE_UTF8) return 0;
+    const uint32_t count = read_u32(sheet + 0x14);
+    const size_t end = (size_t)read_u32(sheet + 4) + SHEET_TABLE_OFFSET;
+    const size_t first = SHEET_TABLE_OFFSET + (size_t)count * 8;
+    if (index >= count || count > 100000 || end > size - 4 || end <= first || memcmp(sheet + end, "FEOC", 4)) return 0;
+    uint8_t *p = sheet + first;
+    for (uint32_t i = 0; i < count; ++i) {
+        if (i == index) *record = p;
+        while (p < sheet + end && *p) ++p;
+        if (p >= sheet + end) return 0;
+        ++p;
+    }
+    *strings_end = p;
+    *sheet_end = sheet + end;
+    return 1;
+}
+
+int exit_game_text_set_record(uint8_t *sheet, size_t size, uint32_t index, const char *text) {
+    uint8_t *record, *strings_end, *end;
+    if (!walk_records(sheet, size, index, &record, &strings_end, &end)) return 0;
+    const size_t old_length = strlen((const char *)record), length = strlen(text);
+    if (length > old_length) {
+        size_t zeros = 0;
+        while (strings_end + zeros < end && !strings_end[zeros]) ++zeros;
+        if (zeros < length - old_length) return 0;
+    }
+    uint8_t *after = record + old_length + 1;
+    memmove(record + length + 1, after, (size_t)(strings_end - after));
+    memcpy(record, text, length + 1);
+    if (length < old_length) memset(strings_end - (old_length - length), 0, old_length - length);
+    return 1;
+}
+
+/* A Hangul syllable, U+AC00 to U+D7A3, anywhere in the text. */
+static int has_hangul(const char *text) {
+    for (const uint8_t *p = (const uint8_t *)text; *p; ++p)
+        if ((*p == 0xea && p[1] >= 0xb0) || *p == 0xeb || *p == 0xec || (*p == 0xed && p[1] && p[1] <= 0x9e)) return 1;
+    return 0;
+}
+
+int exit_game_text_name_narrators(uint8_t *sheet, size_t size, const unsigned char voices[NARRATOR_COUNT]) {
+    if (size < SHEET_TABLE_OFFSET || read_u32(sheet + 0x14) != EXIT_GAME_SYSTEM_MSG_COUNT) return 0;
+    int several = 0, named = 0;
+    for (int i = 0; i < NARRATOR_COUNT; ++i) several += voices[i] != 0;
+    for (int i = 0; i < NARRATOR_COUNT; ++i) {
+        uint8_t *record, *strings_end, *end;
+        if (!voices[i] || !walk_records(sheet, size, (uint32_t)narrator_records[i], &record, &strings_end, &end)) continue;
+        const char *old = (const char *)record;
+        /* The font of another language has no Hangul. */
+        const char *voice = has_hangul(old) ? (voices[i] == 2 ? "한국어 음성" : "모드 음성") : voices[i] == 2 ? "Korean Voice" : "Mod Voice";
+        if (!strncmp(old, voice, strlen(voice))) continue; /* a sheet already gone through */
+        char text[96];
+        size_t used = strlen(voice);
+        memcpy(text, voice, used + 1);
+        /* Two or more: whose place each has, as the game names it: "아마존 (일본어)" gives "한국어 음성 (아마존)". */
+        if (several > 1) {
+            size_t who = strcspn(old, "(");
+            for (const char *wide = strstr(old, "\xef\xbc\x88"); wide && (size_t)(wide - old) < who;) who = (size_t)(wide - old);
+            while (who && old[who - 1] == ' ') --who;
+            if (who && used + who + 4 <= sizeof(text)) {
+                memcpy(text + used, " (", 2);
+                memcpy(text + used + 2, old, who);
+                memcpy(text + used + 2 + who, ")", 2);
+            }
+        }
+        if (exit_game_text_set_record(sheet, size, (uint32_t)narrator_records[i], text) ||
+            exit_game_text_set_record(sheet, size, (uint32_t)narrator_records[i], voice))
+            ++named;
+    }
+    return named;
+}
+
 const char *exit_game_text_status_text(ExitGameTextStatus status) {
     switch (status) {
     case EXIT_GAME_TEXT_PATCHED: return "patched";

@@ -99,6 +99,13 @@ int exit_game_requested(void) {
     return __atomic_load_n(&requested, __ATOMIC_ACQUIRE);
 }
 
+static unsigned char narrator_voices[NARRATOR_COUNT];
+static int narrators_logged;
+
+void exit_game_set_narrator_voices(const unsigned char *voices) {
+    memcpy(narrator_voices, voices, sizeof(narrator_voices));
+}
+
 /* PS4NX: renamed game text in any UTF-8 sheet. A sheet's strings follow its table one after the other (the fill walks
  * them; the table keeps no offsets), so a longer one moves the rest up into the zeros the sheet keeps before FEOC. */
 static const struct { const char *from, *to; } kRenames[] = {
@@ -161,6 +168,13 @@ void GUEST_HOOK_ABI exit_game_sheet_hook(GuestRegs *regs) {
     rename_text(data, (size_t)length + SHEET_HEADER + 4);
     const ExitGameLanguage *language = NULL;
     const ExitGameTextStatus status = exit_game_text_patch(data, (size_t)length + SHEET_HEADER + 4, &language);
+    if (status == EXIT_GAME_TEXT_PATCHED || status == EXIT_GAME_TEXT_ALREADY) {
+        const int named = exit_game_text_name_narrators(data, (size_t)length + SHEET_HEADER + 4, narrator_voices);
+        if (named && !narrators_logged) {
+            narrators_logged = 1;
+            printf("Voice mod: %d narrator(s) renamed in the game's Options\n", named);
+        }
+    }
     if (status == EXIT_GAME_TEXT_PATCHED && !text_logged) {
         text_logged = 1;
         printf("Exit Game: title text installed (%s)\n", language->language);

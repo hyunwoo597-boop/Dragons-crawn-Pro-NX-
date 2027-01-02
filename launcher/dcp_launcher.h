@@ -125,6 +125,9 @@ const char *dcp_text_stage_overlay(uint64_t *length, DcpFilePatch **patches, siz
 int dcp_mods_overlay(const char *app0, const char *mods_dir, const char *archive_name, uint64_t base_length,
                      const DcpFilePatch *base_patches, size_t base_count, uint64_t *length, DcpFilePatch **patches,
                      size_t *count, char *message, size_t message_size);
+/* The narrator voice files (snd/narration_gm<20000..80000>.awb) the mods laid over the archives so far replace, one entry
+ * per narrator: 0 none, 1 replaced, 2 by a mod whose folder name says Korean (KR, Korean, 한국어). */
+const unsigned char *dcp_mods_narrator_voices(void);
 
 /* After dcp_text_translation: a DefaultBone record as the translated archive serves it; NULL without one. */
 const char *dcp_text_default_bone(unsigned record);

@@ -761,6 +761,7 @@ static void install_mods(const char *app0, const char *user_dir) {
         if (replaced && !(base_length ? extend_archive(archives[i],length,patches,count) : overlay_archive(archives[i],length,patches,count)))
             printf("Mods: %s could not be overlaid\n",archives[i]);
     }
+    exit_game_set_narrator_voices(dcp_mods_narrator_voices());
 }
 #endif
 #ifdef __SWITCH__

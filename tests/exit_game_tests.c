@@ -768,7 +768,59 @@ static void test_install(void) {
     free(image);
 }
 
+/* The narrators a mod gives another voice are named so in the game's Options; every other record stays as it was. */
+static void test_narrator_names(void) {
+    static const char *const korean[NARRATOR_COUNT] = {"기본 (일본어)", "파이터 (일본어)", "아마존 (일본어)", "엘프(일본어)",
+                                                       "드워프（일본어）", "소서리스 (일본어)", "위저드"};
+    enum { kSpare = 256 };
+    uint8_t *sheet = calloc(1, SHEET_BYTES + kSpare), *before = malloc(SHEET_BYTES + kSpare);
+    CHECK(sheet && before);
+    if (!sheet || !before) return;
+    for (int spare = 0; spare <= 200; spare += 200) {
+        for (int mode = 0; mode < 5; ++mode) {
+            size_t size = build_sheet(sheet, &exit_game_languages[mode == 3 ? 0 : EXIT_GAME_LANGUAGE_COUNT - 1], 1);
+            /* the padding the game's own sheets keep before the trailer */
+            memmove(sheet + size - 4 + spare, sheet + size - 4, 4);
+            memset(sheet + size - 4, 0, (size_t)spare);
+            if (spare) memcpy(sheet + size - 4 + spare, "FEOC", 4);
+            size += (size_t)spare;
+            put_u32(sheet + 4, (uint32_t)(size - 4 - 0x20));
+            /* long names first made room for by emptying a record that is not looked at */
+            CHECK(exit_game_text_set_record(sheet, size, BOSS_BATTLE_INN_HELP_RECORD, ""));
+            for (int i = 0; i < NARRATOR_COUNT; ++i)
+                CHECK(exit_game_text_set_record(sheet, size, (uint32_t)narrator_records[i], mode == 3 ? "Amazon (Japanese)" : korean[i]));
+            memcpy(before, sheet, size);
+            unsigned char voices[NARRATOR_COUNT] = {0};
+            if (mode) voices[2] = mode == 2 ? 1 : 2;
+            if (mode == 4) voices[3] = voices[4] = voices[6] = 2;
+            const int expected = mode == 0 ? 0 : mode == 4 ? 4 : 1;
+            CHECK(exit_game_text_name_narrators(sheet, size, voices) == expected);
+            CHECK(exit_game_text_name_narrators(sheet, size, voices) == 0); /* the same sheet again */
+            for (int r = 0; r < EXIT_GAME_SYSTEM_MSG_COUNT; ++r) {
+                const char *want = record_at(before, r);
+                if (mode == 4 && r == 409) want = "한국어 음성 (엘프)";
+                if (mode == 4 && r == 410) want = "한국어 음성 (드워프)";
+                if (mode == 4 && r == 412) want = "한국어 음성 (위저드)";
+                if (r == 408 && mode) want = mode == 1 ? "한국어 음성" : mode == 2 ? "모드 음성" : mode == 3 ? "Korean Voice" : "한국어 음성 (아마존)";
+                CHECK(!strcmp(record_at(sheet, r), want));
+            }
+            CHECK(!memcmp(sheet + size - 4, "FEOC", 4));
+            CHECK(!memcmp(sheet, before, 0x20 + EXIT_GAME_SYSTEM_MSG_COUNT * 8));
+        }
+    }
+    /* no room, not a sheet, no such record: untouched */
+    size_t size = build_sheet(sheet, &exit_game_languages[0], 1);
+    memcpy(before, sheet, size);
+    CHECK(!exit_game_text_set_record(sheet, size, 408, "a text longer than the record it replaces"));
+    CHECK(!exit_game_text_set_record(sheet, size, EXIT_GAME_SYSTEM_MSG_COUNT, "x"));
+    CHECK(!exit_game_text_set_record(sheet, 16, 0, "x"));
+    CHECK(!memcmp(before, sheet, size));
+    free(sheet);
+    free(before);
+}
+
 int main(void) {
+    test_narrator_names();
     test_language_table();
     test_text_every_language();
     test_text_inn_fallback();

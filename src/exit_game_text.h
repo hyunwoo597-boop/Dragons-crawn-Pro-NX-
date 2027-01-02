@@ -46,6 +46,21 @@ typedef enum {
 /* Rewrites the rows of a loaded UTF-8 SystemMsg sheet (FMSB, `size` bytes) whose strings are a language's originals. */
 ExitGameTextStatus exit_game_text_patch(uint8_t *sheet, size_t size, const ExitGameLanguage **language);
 
+/* PS4NX: the System Options "Narrator" values of a loaded SystemMsg: the default voice, then one per class, in the order of
+ * the narrators' own numbers (snd/narration_gm<number>.awb, 20000 to 80000). */
+#define NARRATOR_COUNT 7
+#define NARRATOR_FIRST_NUMBER 20000
+#define NARRATOR_NUMBER_STEP 10000
+extern const int narrator_records[NARRATOR_COUNT];
+
+/* Puts `text` in record `index` of a loaded UTF-8 sheet. The records after it move, into the zeros the sheet keeps after its
+ * last one when the text is longer. 0 when the sheet is not one or has no room; the sheet is then untouched. */
+int exit_game_text_set_record(uint8_t *sheet, size_t size, uint32_t index, const char *text);
+
+/* Names the narrators a mod has given another voice: `voices` has one entry per narrator, 0 untouched, 1 another voice,
+ * 2 a Korean one. Returns how many values were renamed. */
+int exit_game_text_name_narrators(uint8_t *sheet, size_t size, const unsigned char voices[NARRATOR_COUNT]);
+
 const char *exit_game_text_status_text(ExitGameTextStatus status);
 
 #ifdef __cplusplus

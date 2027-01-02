@@ -3,11 +3,13 @@
 // the archive itself is never written. A file whose path the archive does not hold is skipped and named in the log.
 // PS4NX: mods/<pack>/<ARCHIVE.CPK>/... folders are mod packs switched on and off in the Options menu (mod_packs.h).
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <list>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <vector>
 
@@ -25,10 +27,29 @@ dcp::ArchiveOverlay OverlayOfPatches(uint64_t length, const DcpFilePatch* patche
     return overlay;
 }
 
+unsigned char narrator_voices[7];
+
+bool KoreanPack(const std::string& name) {
+    std::string low = name;
+    for (char& c : low) c = char(std::tolower(static_cast<unsigned char>(c)));
+    return low.starts_with("kr_") || low.find("korean") != std::string::npos || name.find("한국어") != std::string::npos ||
+           name.find("한글") != std::string::npos;
+}
+
+// snd/narration_gm40000.awb: the voice of narrator 2 of the game's seven.
+void NoteNarrator(const std::string& path, const std::string& pack) {
+    constexpr std::string_view kHead = "snd/narration_gm", kTail = "0000.awb";
+    if (path.size() != kHead.size() + 1 + kTail.size() || !path.starts_with(kHead) || !path.ends_with(kTail)) return;
+    const int index = path[kHead.size()] - '2';
+    if (index >= 0 && index < int(sizeof(narrator_voices))) narrator_voices[index] = KoreanPack(pack) ? 2 : 1;
+}
+
 constexpr uint64_t kMaxFile = 64ull << 20;   // one entry
 constexpr uint64_t kMaxTotal = 192ull << 20; // everything a session holds in memory
 
 } // namespace
+
+extern "C" const unsigned char* dcp_mods_narrator_voices(void) { return narrator_voices; }
 
 extern "C" int dcp_mods_overlay(const char* app0, const char* mods_dir, const char* archive_name, uint64_t base_length,
                                 const DcpFilePatch* base_patches, size_t base_count, uint64_t* length,
@@ -80,6 +101,7 @@ extern "C" int dcp_mods_overlay(const char* app0, const char* mods_dir, const ch
             }
             total += size;
             note(entry->path + from + " (" + std::to_string(size) + " bytes)");
+            NoteNarrator(entry->path, pack);
             replaced.emplace_back(entry->path, std::move(data));
         }
         ec.clear();
