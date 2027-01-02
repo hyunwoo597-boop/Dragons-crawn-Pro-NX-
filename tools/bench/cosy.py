@@ -8,7 +8,7 @@ def clips(l,part):
     subprocess.run(f'mkdir -p {l}{part}; curl -fsSL --retry 3 {H}{l}/audio/{part}.tar.gz | tar xz -C {l}{part}; curl -fsSL --retry 3 -o {l}{part}.tsv {H}{l}/{part}.tsv',shell=True,check=True);o=[]
     for r in csv.reader(open(f'{l}{part}.tsv',encoding='utf-8'),delimiter='\t',quoting=csv.QUOTE_NONE):
         f=glob.glob(f'{l}{part}/**/{r[1]}',recursive=True)
-        if f and r[-1].strip().upper()=='FEMALE': x,q=sf.read(f[0]);o.append((trim(x,q),q,r[1]))
+        if f and r[-1].strip().upper()=='FEMALE': x,q=sf.read(f[0]);o.append((trim(x,q),q,r[1],r[2]))
     return o
 def clean(c):   # 말소리와 바탕 잡음의 차이(dB). 클수록 깨끗한 녹음
     x=c[0];n=c[1]//50;e=np.sort([np.sqrt(np.mean(x[i:i+n]**2))+1e-6 for i in range(0,len(x)-n,n)]);return 20*np.log10(e[int(len(e)*.9)]/e[int(len(e)*.05)])
@@ -19,9 +19,9 @@ sf.write('ref.wav',rs(c[0],c[1],24000),24000);me=emb(rs(c[0],c[1],16000).astype(
 CLI=glob.glob('cb/**/cosyvoice-cli',recursive=True)[0];base=[CLI,'--model','cv.gguf','--threads','4']
 def run(a):
     r=subprocess.run(a,capture_output=True,text=True,errors='replace')
-    if r.returncode: print('OUT 실패',r.returncode,(r.stdout+r.stderr)[-700:],flush=True)
+    if r.returncode: print('OUT 실패',r.returncode,(r.stdout+r.stderr)[:900],flush=True)
     return r.returncode==0
-assert run([CLI,'--frontend-only','--speech-tokenizer','st.onnx','--campplus','cp.onnx','--prompt-audio','ref.wav','--prompt-speech-output','ref.gguf'])
+assert run([CLI,'--frontend-only','--speech-tokenizer','st.onnx','--campplus','cp.onnx','--prompt-audio','ref.wav','--prompt-text',c[3],'--prompt-speech-output','ref.gguf'])
 def say(ins,t,seed):
     if os.path.exists('q.wav'): os.remove('q.wav')
     b=time.time();ok=run(base+['--prompt-speech','ref.gguf','--text',t,'--output','q.wav','--seed',str(seed)]+(['--mode','instruct','--instruction',ins] if ins else ['--mode','cross-lingual']))
